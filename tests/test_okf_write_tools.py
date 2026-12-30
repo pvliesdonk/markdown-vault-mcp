@@ -335,9 +335,10 @@ class TestOkfVerifyElicit:
 
     @pytest.mark.usefixtures("signed_in")
     async def test_unsupported_client_fails_closed(self, enforced_env: Path) -> None:
-        # On the modern protocol the client drives the returned input request;
-        # with no handler it refuses before issuing a continuation call.
-        with pytest.raises(MCPError, match="Elicitation not supported"):
+        # A client with no handler cannot answer the input request. fastmcp's
+        # server refuses to send it from 4.2.12 on; before, the client refused
+        # it. The two texts share only this word (#3203).
+        with pytest.raises(MCPError, match=r"(?i)elicitation"):
             await _call("okf_verify", {"path": _NOTE})
         assert "verified" not in _meta(enforced_env / _NOTE)
 

@@ -2,6 +2,10 @@
 
 ## 2026-12-30
 
+- Updated: [FastMCP 4 protocol and server behaviour](fastmcp-4.md) for #3203,
+  from PrefectHQ/fastmcp#7785: from 4.2.12 on, the server refuses to ask for
+  input the client did not declare. The refusal was observed on 4.2.11 and
+  4.2.12; the error code was read, not observed.
 - Updated: [GitHub planning objects](github-planning-objects.md) for #3191, with
   what fastmcp-server-template#910 found: `state_reason` and `merged_at` on
   listed members, and a filtered listing that missed members the milestone

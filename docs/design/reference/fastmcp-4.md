@@ -21,6 +21,10 @@ sources:
     title: FastMCP, Elicitation, at commit 7129236c
     resource: https://github.com/jlowin/fastmcp/blob/7129236c770e14d52e6bd14af1100f7c9450769c/docs/servers/elicitation.mdx
     accessed: 2026-09-13
+  - id: input-capabilities
+    title: "FastMCP, Don't ask a client for input it didn't declare (#7785), at commit 175ef361"
+    resource: https://github.com/PrefectHQ/fastmcp/commit/175ef361fdfcc899c24117a4db97161a060c9764
+    accessed: 2026-12-30
   - id: resources
     title: FastMCP, Resources and Templates, at commit 7129236c
     resource: https://github.com/jlowin/fastmcp/blob/7129236c770e14d52e6bd14af1100f7c9450769c/docs/servers/resources.mdx
@@ -112,6 +116,12 @@ does not attempt to catalogue the rest of FastMCP's API.
   reading `content`; decline and cancel answers may carry no content.
   [source: elicitation]
   [pins: tests/test_okf_write_tools.py::TestOkfVerifyElicit::test_declined_elicitation_writes_nothing, tests/test_okf_write_tools.py::TestOkfVerifyElicit::test_negative_reply_writes_nothing]
+- From FastMCP 4.2.12 on, the server does not send an `InputRequiredResult`
+  that asks for input the client did not declare. It answers with an MCP
+  error, code `MISSING_REQUIRED_CLIENT_CAPABILITY`, that names what is
+  missing. Before 4.2.12 the server sent the request and the client refused
+  it. [source: input-capabilities]
+  [pins: tests/test_okf_write_tools.py::TestOkfVerifyElicit::test_unsupported_client_fails_closed]
 
 ### Resource-template path screening
 
