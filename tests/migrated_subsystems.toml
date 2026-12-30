@@ -544,3 +544,8 @@ tests = [
     "tests/test_postgres_image_currency.py",
     "tests/test_postgres_range_workflow.py",
 ]
+
+[[subsystem]]
+name = "operating-envelope"
+issue = 3118
+tests = ["tests/test_envelope_parts.py", "tests/test_envelope_runner.py"]
