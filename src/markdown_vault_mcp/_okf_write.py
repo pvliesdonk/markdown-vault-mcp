@@ -3,7 +3,7 @@
 The enforced-write layer (design §6) stamps ``generated`` provenance on concept
 writes, attributing it to the authenticated identity, and keeps ``verified`` as
 history (OKF 0.3 §5.3; #2405).
-That identity is a FastMCP request-context dependency (``get_subject``), so it is
+The server reads that identity from the MCP request, so it is
 resolvable only inside a tool handler — but the write path runs deep under
 ``asyncio.to_thread``. The actor (and a *suppress* flag for ``okf_verify``, which
 records a verification and must not restamp ``generated``) therefore travel via
@@ -24,9 +24,9 @@ Actor resolution rules (design §6):
 Those rules are applied once, in :mod:`markdown_vault_mcp._identity` —
 including that a caller without a token has no human identity even when
 ``get_subject()`` returns the no-auth sentinel ``"local"``. An actual token
-subject with that spelling is distinct. This module reads a ``Principal``
-and never the request context directly (#1231); a second copy of the rules is a second thing to keep
-in agreement.
+subject with that spelling is distinct. This module is given a ``Principal``
+and never looks one up (#1231, #2018); a second copy of the rules is a second
+thing to keep in agreement.
 """
 
 from __future__ import annotations
@@ -41,12 +41,12 @@ from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
 from typing import TYPE_CHECKING, Protocol
 
-from markdown_vault_mcp._identity import current_principal, resolve_mcp_principal
 from markdown_vault_mcp.okf import apply_okf_write_stamp, is_written_concept
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from markdown_vault_mcp._identity import Principal
     from markdown_vault_mcp.okf import OkfDetector
     from markdown_vault_mcp.types import WriteOperation
 
@@ -149,35 +149,35 @@ def tool_actor(version: str) -> str:
     return f"markdown-vault-mcp/{version}"
 
 
-def resolve_human_subject() -> str | None:
-    """Return the authenticated human subject, or ``None`` if unattributable.
+def resolve_human_subject(principal: Principal) -> str | None:
+    """Return *principal*'s human subject, or ``None`` if unattributable.
 
-    Used by ``okf_verify`` to decide whether a verification is attributable
-    (``None`` for service credentials or when no human subject is present).
+    Used by ``okf_verify`` to decide whether a verification is attributable.
+    What counts as human is decided where the principal is made
+    (:func:`~markdown_vault_mcp._identity.principal_from_claims`, #1231), so
+    this reads only its ``kind``.
 
-    Prefers the principal bound at the tool edge (#1160), whose ``kind``
-    distinguishes human attribution from a service identifier. With none bound —
-    a driver that
-    is not the MCP server, or a call outside ``write_identity_scope`` — it
-    resolves one from the request context rather than re-deriving the rules
-    here, so the rule that decides what counts as a human subject — including
-    the ``"local"`` sentinel — is applied in exactly one place (#1231).
+    Args:
+        principal: Who is recording the verification.
+
+    Returns:
+        The subject of a ``"human"`` principal, ``None`` for any other kind.
     """
-    principal = current_principal()
-    if principal is None:
-        principal = resolve_mcp_principal()
     return principal.subject if principal.kind == "human" else None
 
 
-def resolve_verify_subject() -> str:
+def resolve_verify_subject(principal: Principal) -> str:
     """Return the subject to stamp once an elicit-mode review is confirmed.
 
     The human principal's subject when present, else the ``local`` sentinel. Under
     ``OKF_VERIFY=elicit`` the elicitation — not the token — is the
     human-presence proof, so a human using no auth or a service credential
     records an attributable ``human:local`` entry after confirming through the client UI.
+
+    Args:
+        principal: Who confirmed the review.
     """
-    return resolve_human_subject() or _LOCAL_SUBJECT
+    return resolve_human_subject(principal) or _LOCAL_SUBJECT
 
 
 def build_okf_write_enrich(

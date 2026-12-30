@@ -4970,10 +4970,14 @@ acting" is resolved **once, at the MCP tool edge**, into a frozen
 `Principal` (`_identity.py`: `subject`, `display_name`, `email`,
 `kind: human|service|local`) — credentials (`GIT_TOKEN`) and permissions
 (`read_only`) deliberately stay off it; they are service configuration, not
-properties of the caller. `resolve_mcp_principal()` performs the single
-request-context read (`_subject.get_subject()` + `get_claims()`,
-applying the claim keys registered at startup via
-`configure_identity_claims()`), and the write tools bind the result on a
+properties of the caller. `_subject.resolve_mcp_principal()` performs the single
+request-context read (`get_subject()` + `get_claims()`) and hands the result to
+`_identity.principal_from_claims()`, which classifies the caller and applies the
+claim keys registered at startup via `configure_identity_claims()`. The split
+follows the [library north star](library-north-star.md): `_identity.py` is
+library code and never imports the server or its framework, not even inside a
+function, and `tests/test_library_imports.py` checks that for every module the
+library reaches (#2018). The write tools bind the result on a
 contextvar (`write_identity_scope()` in `_tools/writer.py`) around
 their `asyncio.to_thread` call, together with the OKF write intent whose
 actor derives from the **same** Principal. OKF uses the subject classification;
@@ -5008,7 +5012,7 @@ same claim and each deserves its own line; the memory is cleared by
 Only the resolution site can distinguish an unusable configured claim from
 an intentionally static author identity.
 
-`resolve_mcp_principal()` is the **only** place the subject rules live
+`principal_from_claims()` is the **only** place the subject rules live
 (#1231, #1463). A usable token `sub` retains `human:<subject>` attribution
 unless the issuer marks the token as an application's (below);
 a subject obtained only from the client-ID fallback is a `service` principal
@@ -5016,7 +5020,7 @@ that retains its identifier but stamps the tool actor. This covers single,
 custom and mapped bearer credentials, including their use alongside OIDC.
 Without an attributable token the principal is `local` with no subject.
 A real token `sub` spelled `local` is distinct from the no-auth sentinel.
-`resolve_human_subject()` checks the kind, so `trust-auth` refuses service
+`resolve_human_subject(principal)` checks the kind, so `trust-auth` refuses service
 credentials; an affirmative elicitation instead records `human:local`.
 The external contract is in [authenticated subjects](reference/authenticated-subjects.md).
 OAuth `sub` can also identify a service. A token with a `sub` is a `service`
@@ -5031,8 +5035,8 @@ assumption, as is the marker check itself where client and user IDs share a
 namespace (RFC 9700 §4.15.1 makes avoiding that the issuer's job). Keycloak, authentik and Zitadel issue client-credentials tokens
 to a service account with no marker, and those are recorded as human unless
 listed. Name/email claim extraction is independent. `_okf_write.py` used to re-derive them in a fallback branch that
-read `get_subject()` itself; it now resolves a `Principal` instead, so the
-rules cannot drift between two copies. The dead `resolve_write_actor()` went
+read `get_subject()` itself; its resolvers now take the `Principal` the tool
+resolved, so the rules cannot drift between two copies. The dead `resolve_write_actor()` went
 with that branch: since #1160 the write tools stamp
 `principal.okf_actor(...)` directly. Registering the claim keys likewise
 moved out of the git-strategy builder into `to_vault_instances`, so

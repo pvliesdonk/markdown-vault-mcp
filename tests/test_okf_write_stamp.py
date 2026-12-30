@@ -14,6 +14,7 @@ import frontmatter as fm
 import pytest
 
 from markdown_vault_mcp import _okf_write
+from markdown_vault_mcp._identity import Principal
 from markdown_vault_mcp._okf_write import (
     OkfWriteIntent,
     build_okf_write_enrich,
@@ -299,34 +300,21 @@ class TestActorResolution:
     def test_tool_actor_format(self) -> None:
         assert tool_actor("1.2.3") == "markdown-vault-mcp/1.2.3"
 
-    def test_resolve_human_subject_present(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr("markdown_vault_mcp._subject.get_subject", lambda: "peter")
-        monkeypatch.setattr(
-            "markdown_vault_mcp._subject.get_claims", lambda: {"sub": "peter"}
-        )
-        assert resolve_human_subject() == "peter"
-
-    @pytest.mark.parametrize("value", [None, "local"])
-    def test_resolve_human_subject_unattributable(
-        self, monkeypatch: pytest.MonkeyPatch, value: str | None
-    ) -> None:
-        monkeypatch.setattr("markdown_vault_mcp._subject.get_subject", lambda: value)
-        assert resolve_human_subject() is None
-
     @pytest.mark.parametrize(
-        ("signed_in", "expected"), [("peter", "peter"), (None, "local")]
+        ("principal", "human", "confirmed"),
+        [
+            (Principal("peter", None, None, "human"), "peter", "peter"),
+            (Principal("agent", None, None, "service"), None, "local"),
+            (Principal(None, None, None, "local"), None, "local"),
+        ],
+        ids=["human", "service", "local"],
     )
-    def test_a_confirmed_review_without_an_identity_is_local(
-        self, monkeypatch: pytest.MonkeyPatch, signed_in: str | None, expected: str
+    def test_only_a_human_principal_signs_a_verification(
+        self, principal: Principal, human: str | None, confirmed: str
     ) -> None:
-        monkeypatch.setattr(
-            "markdown_vault_mcp._subject.get_subject", lambda: signed_in
-        )
-        claims = {"sub": signed_in} if signed_in else None
-        monkeypatch.setattr("markdown_vault_mcp._subject.get_claims", lambda: claims)
-        assert resolve_verify_subject() == expected
+        """Anyone else signs as ``local``, and only once a review is confirmed."""
+        assert resolve_human_subject(principal) == human
+        assert resolve_verify_subject(principal) == confirmed
 
 
 @pytest.mark.small

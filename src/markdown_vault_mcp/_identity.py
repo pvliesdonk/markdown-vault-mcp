@@ -13,9 +13,12 @@ This module replaces both reads with a single resolution at the tool edge:
   and kind. Credentials (``GIT_TOKEN``) and permissions (``read_only``) are
   deliberately excluded: they are service-level configuration, not properties
   of the caller, and a Principal must stay boundary-serializable.
-- :func:`resolve_mcp_principal` performs the one MCP-context read (subject +
-  claims), applying the claim keys registered via
-  :func:`configure_identity_claims`.
+- :func:`principal_from_claims` classifies a request's subject and claims,
+  applying the claim keys registered via :func:`configure_identity_claims`.
+  Reading the request is the server's part, done once in
+  :func:`markdown_vault_mcp._subject.resolve_mcp_principal`: this module
+  belongs to the library, which never imports the server or its framework
+  (``docs/design/library-north-star.md``, #2018).
 - :func:`bound_principal` / :func:`current_principal` carry the resolved value
   across ``asyncio.to_thread`` on a contextvar (the same pattern as
   ``_okf_write``'s intent), and
@@ -75,7 +78,7 @@ def configure_identity_claims(
 
     Called once during config assembly with the
     ``GIT_COMMIT_NAME_CLAIM`` / ``GIT_COMMIT_EMAIL_CLAIM`` settings so
-    :func:`resolve_mcp_principal` knows which claims to read.
+    :func:`principal_from_claims` knows which claims to read.
 
     Args:
         name_claim: Claim key for the human-readable display name, or ``None``
@@ -93,7 +96,7 @@ def configure_service_subjects(subjects: Collection[str] | None) -> None:
 
     Called once during config assembly with the ``SERVICE_SUBJECTS``
     setting. A token whose ``sub`` is listed resolves to a ``"service"``
-    principal in :func:`resolve_mcp_principal`, whatever its claims say.
+    principal in :func:`principal_from_claims`, whatever its claims say.
 
     Args:
         subjects: The declared ``sub`` values, or ``None`` for none.
@@ -139,8 +142,8 @@ class Principal:
         Args:
             version: Package version used for the tool actor.
         """
-        # Function-local imports keep the module graph acyclic: _okf_write
-        # imports this module at load time for current_principal().
+        # Function-local, so that importing this module does not load the OKF
+        # parser; config assembly imports it to register the claim keys.
         from markdown_vault_mcp._okf_write import tool_actor
         from markdown_vault_mcp.okf import _HUMAN_ACTOR_PREFIX
 
@@ -236,7 +239,7 @@ def _is_application_token(claims: dict[str, Any]) -> bool:
     a person's where an issuer lets client and user IDs collide, which
     RFC 9700 tells it to prevent. Tokens without a marker, including the
     service accounts some issuers mint, are not application tokens here;
-    :func:`resolve_mcp_principal` still makes them services when
+    :func:`principal_from_claims` still makes them services when
     :func:`configure_service_subjects` lists their subject (#1480; the
     issuer survey is in ``docs/design/reference/authenticated-subjects.md``).
     """
@@ -248,11 +251,13 @@ def _is_application_token(claims: dict[str, Any]) -> bool:
     return any(claims.get(key) == value for key, value in _APPLICATION_TOKEN_MARKERS)
 
 
-def resolve_mcp_principal() -> Principal:
-    """Resolve the caller's :class:`Principal` from the MCP request context.
+def principal_from_claims(
+    subject: str | None, claims: dict[str, Any] | None
+) -> Principal:
+    """Classify an authenticated caller as a :class:`Principal`.
 
-    Call inside a tool handler (it reads the request context). Subject rules
-    retain the authenticated identifier from ``_subject.get_subject``.
+    The caller supplies what its request says about identity; the MCP server
+    does so in :func:`markdown_vault_mcp._subject.resolve_mcp_principal`.
     A usable token ``sub`` retains human attribution unless the issuer marks
     the token as issued to an application: its ``sub`` equals the client's
     ID, or it carries Entra ID's ``idtyp: app`` or Auth0's
@@ -265,18 +270,15 @@ def resolve_mcp_principal() -> Principal:
     claim an authenticated caller's token does not carry is reported once
     per process (#1331).
 
+    Args:
+        subject: The request's authenticated identifier, or ``None``.
+        claims: The token's claims, or ``None`` when there is no token. A
+            *subject* without a token is not an authenticated one.
+
     Returns:
-        The resolved principal. Never ``None`` — an unauthenticated caller
+        The classified principal. Never ``None`` — an unauthenticated caller
         resolves to a ``"local"`` principal with every field ``None``.
     """
-    # Function-local imports are deliberate and load-bearing: tests monkeypatch
-    # ``markdown_vault_mcp._subject.get_subject`` / ``get_claims`` as module attributes,
-    # which only takes effect when the lookup happens at call time (the same
-    # pattern as ``_okf_write``).
-    from markdown_vault_mcp._subject import get_claims, get_subject
-
-    subject = get_subject()
-    claims = get_claims()
     display_name = _resolve_claim(claims, _name_claim, "display_name")
     email = _resolve_claim(claims, _email_claim, "email")
     if subject and claims is not None:

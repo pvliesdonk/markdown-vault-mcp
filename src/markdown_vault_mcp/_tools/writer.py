@@ -56,7 +56,7 @@ from markdown_vault_mcp.utils.text import decode_utf8
 from markdown_vault_mcp.vault import Vault
 
 from .._icons import _TOOL_ICONS
-from .._identity import bound_principal, resolve_mcp_principal
+from .._identity import bound_principal
 from .._okf_write import (
     OkfWriteIntent,
     okf_write_intent,
@@ -65,6 +65,7 @@ from .._okf_write import (
     resolve_human_subject,
     resolve_verify_subject,
 )
+from .._subject import resolve_mcp_principal
 from ..domain import get_config, get_vault
 from ._common import attach_conventions, attach_remote_health
 
@@ -241,7 +242,7 @@ async def _resolve_verify_mode_subject(
         ToolError: If the mode's gate is not satisfied.
     """
     if mode == "trust-auth":
-        subject = resolve_human_subject()
+        subject = resolve_human_subject(resolve_mcp_principal())
         if subject is None:
             raise ToolError(
                 "okf_verify attributes a review to the authenticated person, and "
@@ -260,7 +261,7 @@ async def _resolve_verify_mode_subject(
             return request
     else:
         await _require_review_elicitation(ctx, path)
-    return resolve_verify_subject()
+    return resolve_verify_subject(resolve_mcp_principal())
 
 
 def _write_payload(
