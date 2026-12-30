@@ -1,8 +1,13 @@
+"""Promoting the staged release notes to the page of their release series.
+
+The promotion itself takes and returns text. Which files it reads is decided
+in ``plan_promotion``, and the script writes and stages them.
+"""
+
 from __future__ import annotations
 
 import importlib
 import subprocess
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -10,8 +15,6 @@ import pytest
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.promote_release_notes import (
     PromotionError,
@@ -21,6 +24,8 @@ from scripts.promote_release_notes import (
     main,
     normalize_target,
     plan_promotion,
+    promote_new_page,
+    promote_patch_page,
 )
 
 NEXT = """# Next release
@@ -94,6 +99,24 @@ Earlier patch evidence.
     )
 
 
+ROOT = Path("/repository")
+PAGE = ROOT / "docs/releases/2.4.md"
+INDEX_PAGE = ROOT / "docs/releases/index.md"
+STAGED_PAGE = ROOT / "docs/releases/next.md"
+
+
+def promote_new(index: str = INDEX, staged: str = NEXT) -> PromotionPlan:
+    """The plan for v2.4.0, the first release of its series."""
+    return promote_new_page(ROOT, normalize_target("2.4.0"), staged, index)
+
+
+def promote_patch(version: str, page: str, staged: str = NEXT) -> str:
+    """The page of the 2.4 series after *staged* is promoted into it."""
+    plan = promote_patch_page(ROOT, normalize_target(version), staged, page)
+    assert plan.deletes == (STAGED_PAGE,)
+    return plan.writes[PAGE]
+
+
 def snapshot(root: Path) -> dict[Path, bytes]:
     return {
         path.relative_to(root): path.read_bytes()
@@ -129,6 +152,7 @@ def cached_status(root: Path, *, detect_renames: bool = True) -> list[str]:
     ).stdout.splitlines()
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("version", "tag", "minor"),
     [
@@ -147,6 +171,7 @@ def test_normalize_target(version: str, tag: str, minor: str) -> None:
     )
 
 
+@pytest.mark.medium
 def test_target_present_without_next_is_a_noop(tmp_path: Path) -> None:
     write(tmp_path / "docs/releases/2.4.md", canonical())
     plan = plan_promotion(tmp_path, "2.4.0-rc.2")
@@ -155,6 +180,7 @@ def test_target_present_without_next_is_a_noop(tmp_path: Path) -> None:
     assert plan.stage_paths == ()
 
 
+@pytest.mark.medium
 def test_missing_target_with_next_plans_promotion(tmp_path: Path) -> None:
     write(tmp_path / "docs/releases/next.md", NEXT)
     write(tmp_path / "docs/releases/index.md", INDEX)
@@ -163,11 +189,20 @@ def test_missing_target_with_next_plans_promotion(tmp_path: Path) -> None:
     assert plan.deletes == (tmp_path / "docs/releases/next.md",)
 
 
+@pytest.mark.medium
 def test_missing_target_and_next_refuses(tmp_path: Path) -> None:
     with pytest.raises(PromotionError, match="no reviewed release notes"):
         plan_promotion(tmp_path, "2.4.0")
 
 
+@pytest.mark.medium
+def test_a_new_series_needs_the_index(tmp_path: Path) -> None:
+    write(tmp_path / "docs/releases/next.md", NEXT)
+    with pytest.raises(PromotionError, match=r"index\.md is required"):
+        plan_promotion(tmp_path, "2.4.0")
+
+
+@pytest.mark.medium
 def test_target_and_next_together_refuse(tmp_path: Path) -> None:
     write(tmp_path / "docs/releases/2.4.md", canonical())
     write(tmp_path / "docs/releases/next.md", NEXT)
@@ -175,6 +210,7 @@ def test_target_and_next_together_refuse(tmp_path: Path) -> None:
         plan_promotion(tmp_path, "2.4.0-rc.2")
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "version",
     ["", "2.4", "02.4.0", "2.04.0", "2.4.00", "2.4.0-rc.01", "2.4.0-beta.1"],
@@ -184,14 +220,12 @@ def test_invalid_release_version_refuses(version: str) -> None:
         normalize_target(version)
 
 
-def test_new_minor_page_promotion(tmp_path: Path) -> None:
-    write(tmp_path / "docs/releases/next.md", NEXT)
-    write(tmp_path / "docs/releases/index.md", INDEX)
-
-    plan = plan_promotion(tmp_path, "2.4.0-rc.1")
+@pytest.mark.small
+def test_new_minor_page_promotion() -> None:
+    plan = promote_new()
 
     assert (
-        plan.writes[tmp_path / "docs/releases/2.4.md"]
+        plan.writes[PAGE]
         == """---
 description: "Release notes for the 2.4 series, with the steps to upgrade to it."
 kind: how-to
@@ -214,7 +248,7 @@ The server reloads credentials after the configured interval ([#42](https://gith
 """
     )
     assert (
-        plan.writes[tmp_path / "docs/releases/index.md"]
+        plan.writes[INDEX_PAGE]
         == """# Release Notes
 
 <!-- RELEASE-PAGES-START: newest series first; one list entry per page.
@@ -225,93 +259,92 @@ The server reloads credentials after the configured interval ([#42](https://gith
     )
 
 
-def test_new_minor_index_entry_precedes_existing_series(tmp_path: Path) -> None:
-    write(tmp_path / "docs/releases/next.md", NEXT)
-    write(tmp_path / "docs/releases/index.md", INDEX_WITH_EXISTING)
-
-    index = plan_promotion(tmp_path, "2.4.0").writes[
-        tmp_path / "docs/releases/index.md"
-    ]
+@pytest.mark.small
+def test_new_minor_index_entry_precedes_existing_series() -> None:
+    index = promote_new(INDEX_WITH_EXISTING).writes[INDEX_PAGE]
 
     assert index.index("-->\n- [2.4](2.4.md)") < index.index("- [2.3](2.3.md)")
 
 
-def test_existing_minor_index_link_refuses(tmp_path: Path) -> None:
-    write(tmp_path / "docs/releases/next.md", NEXT)
-    write(
-        tmp_path / "docs/releases/index.md",
-        INDEX_WITH_EXISTING.replace("2.3", "2.4"),
-    )
-    before = snapshot(tmp_path)
-
-    with pytest.raises(PromotionError, match="already links"):
-        plan_promotion(tmp_path, "2.4.0")
-
-    assert snapshot(tmp_path) == before
+INDEX_START = INDEX[INDEX.index("<!-- RELEASE-PAGES-START") : INDEX.index("No release")]
+INDEX_END = "<!-- RELEASE-PAGES-END -->\n"
+PLACEHOLDER = INDEX[INDEX.index("No release") : INDEX.index(INDEX_END)]
 
 
-def test_duplicate_target_summary_refuses(tmp_path: Path) -> None:
-    write(tmp_path / "docs/releases/2.4.md", canonical() + canonical())
-    before = snapshot(tmp_path)
-
-    with pytest.raises(PromotionError, match="target summary"):
-        plan_promotion(tmp_path, "2.4.0")
-
-    assert snapshot(tmp_path) == before
-
-
-def test_reversed_target_summary_refuses(tmp_path: Path) -> None:
-    block = """<!-- RELEASE-SUMMARY v2.4.0 START -->
-Existing reviewed summary.
-<!-- RELEASE-SUMMARY v2.4.0 END -->"""
-    reversed_block = """<!-- RELEASE-SUMMARY v2.4.0 END -->
-Existing reviewed summary.
-<!-- RELEASE-SUMMARY v2.4.0 START -->"""
-    write(tmp_path / "docs/releases/2.4.md", canonical().replace(block, reversed_block))
-
-    with pytest.raises(PromotionError, match="target summary"):
-        plan_promotion(tmp_path, "2.4.0")
-
-
-def test_empty_target_summary_refuses(tmp_path: Path) -> None:
-    write(
-        tmp_path / "docs/releases/2.4.md",
-        canonical().replace("Existing reviewed summary.", ""),
-    )
-
-    with pytest.raises(PromotionError, match="target summary"):
-        plan_promotion(tmp_path, "2.4.0")
-
-
+@pytest.mark.small
 @pytest.mark.parametrize(
-    ("indent", "fence"), [("", "```"), ("   ", "```"), ("", "~~~"), ("   ", "~~~")]
+    ("index", "message"),
+    [
+        (INDEX_WITH_EXISTING.replace("2.3", "2.4"), r"already links to 2\.4\.md"),
+        (INDEX.replace(INDEX_START, ""), "start must occur exactly once; found 0"),
+        (INDEX + INDEX_START, "start must occur exactly once; found 2"),
+        (INDEX.replace(INDEX_END, ""), "end must occur exactly once; found 0"),
+        (INDEX + INDEX_END, "end must occur exactly once; found 2"),
+        (INDEX_END + INDEX.replace(INDEX_END, ""), "START must precede END"),
+        (INDEX + PLACEHOLDER, "placeholder must occur at most once"),
+    ],
+    ids=[
+        "already-listed",
+        "no-start",
+        "second-start",
+        "no-end",
+        "second-end",
+        "end-before-start",
+        "second-placeholder",
+    ],
 )
-def test_target_summary_ignores_marker_examples_in_fenced_code(
-    tmp_path: Path,
-    indent: str,
-    fence: str,
+def test_malformed_index_refuses(index: str, message: str) -> None:
+    with pytest.raises(PromotionError, match=message):
+        promote_new(index)
+
+
+SUMMARY_START = "<!-- RELEASE-SUMMARY v2.4.0 START -->"
+SUMMARY_END = "<!-- RELEASE-SUMMARY v2.4.0 END -->"
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    ("page", "message"),
+    [
+        (canonical() + canonical(), "exactly one complete START/END pair"),
+        (canonical().replace(SUMMARY_END, ""), "exactly one complete START/END pair"),
+        (
+            canonical()
+            .replace(SUMMARY_START, "@")
+            .replace(SUMMARY_END, SUMMARY_START)
+            .replace("@", SUMMARY_END),
+            "START must precede END",
+        ),
+        (canonical().replace("Existing reviewed summary.", ""), "must not be empty"),
+    ],
+    ids=["second-block", "no-end", "end-before-start", "empty"],
+)
+def test_malformed_summary_of_the_target_refuses(
+    tmp_path: Path, page: str, message: str
 ) -> None:
+    write(tmp_path / "docs/releases/2.4.md", page)
+
+    with pytest.raises(PromotionError, match=f"target summary.* {message}"):
+        plan_promotion(tmp_path, "2.4.0")
+
+
+@pytest.mark.medium
+def test_target_summary_ignores_marker_examples_in_fenced_code(tmp_path: Path) -> None:
     fenced_example = f"""
-{indent}{fence}markdown
-<!-- RELEASE-SUMMARY v2.4.0 START -->
+```markdown
+{SUMMARY_START}
 Example text is not a second reviewed block.
-<!-- RELEASE-SUMMARY v2.4.0 END -->
-{indent}{fence}
+{SUMMARY_END}
+```
 """
     write(tmp_path / "docs/releases/2.4.md", canonical() + fenced_example)
 
-    plan = plan_promotion(tmp_path, "2.4.0")
-
-    assert plan.stage_paths == ()
+    assert plan_promotion(tmp_path, "2.4.0").stage_paths == ()
 
 
-def test_patch_section_is_inserted_before_patch_end(tmp_path: Path) -> None:
-    write(tmp_path / "docs/releases/2.4.md", canonical("v2.4.0"))
-    write(tmp_path / "docs/releases/next.md", NEXT)
-
-    page = plan_promotion(tmp_path, "2.4.1-rc.1").writes[
-        tmp_path / "docs/releases/2.4.md"
-    ]
+@pytest.mark.small
+def test_patch_section_is_inserted_before_patch_end() -> None:
+    page = promote_patch("2.4.1-rc.1", canonical("v2.4.0"))
 
     assert "## v2.4.1\n" in page
     assert "### Credential rotation\n" in page
@@ -328,94 +361,77 @@ kind: how-to
 """
 
 
-def test_new_minor_page_satisfies_the_docs_structure_check(tmp_path: Path) -> None:
+@pytest.mark.small
+def test_new_minor_page_satisfies_the_docs_structure_check() -> None:
     # The structure check's W2 asks every published page for front matter,
     # and a release page is published (#759). Imported at run time so the
     # type check does not follow it into the script's own sys.path imports.
     structure = importlib.import_module("scripts.check_docs_structure")
 
-    write(tmp_path / "docs/releases/next.md", NEXT)
-    write(tmp_path / "docs/releases/index.md", INDEX)
-    page = plan_promotion(tmp_path, "2.4.0").writes[tmp_path / "docs/releases/2.4.md"]
-    front = structure._front_matter(page)
+    front = structure._front_matter(promote_new().writes[PAGE])
     assert front.get("description")
     assert front.get("kind") in structure.KINDS
 
 
-def test_patch_promotion_keeps_the_page_front_matter(tmp_path: Path) -> None:
-    write(tmp_path / "docs/releases/2.4.md", FRONT_MATTER + with_patch("v2.4.1"))
-    write(tmp_path / "docs/releases/next.md", NEXT)
-
-    page = plan_promotion(tmp_path, "2.4.2").writes[tmp_path / "docs/releases/2.4.md"]
+@pytest.mark.small
+def test_patch_promotion_keeps_the_page_front_matter() -> None:
+    page = promote_patch("2.4.2", FRONT_MATTER + with_patch("v2.4.1"))
 
     assert page.startswith(FRONT_MATTER + "# 2.4\n")
     assert page.index("## v2.4.1") < page.index("## v2.4.2")
 
 
-def test_front_matter_does_not_excuse_a_missing_title(tmp_path: Path) -> None:
-    write(
-        tmp_path / "docs/releases/2.4.md",
-        FRONT_MATTER + "Intro.\n\n" + canonical(),
-    )
-    write(tmp_path / "docs/releases/next.md", NEXT)
-
+@pytest.mark.small
+def test_front_matter_does_not_excuse_a_missing_title() -> None:
     with pytest.raises(PromotionError, match="title"):
-        plan_promotion(tmp_path, "2.4.1")
+        promote_patch("2.4.1", FRONT_MATTER + "Intro.\n\n" + canonical())
 
 
-def test_next_watermark_must_be_standalone_metadata(tmp_path: Path) -> None:
+@pytest.mark.small
+def test_next_watermark_must_be_standalone_metadata() -> None:
     watermark = "<!-- notes-range-end: 0123456789abcdef0123456789abcdef01234567 -->"
-    write(tmp_path / "docs/releases/2.4.md", canonical())
-    write(
-        tmp_path / "docs/releases/next.md",
-        NEXT.replace(watermark, f"Inline example: {watermark}"),
-    )
 
     with pytest.raises(PromotionError, match="watermark"):
-        plan_promotion(tmp_path, "2.4.1")
+        promote_patch(
+            "2.4.1",
+            canonical(),
+            NEXT.replace(watermark, f"Inline example: {watermark}"),
+        )
 
 
-def test_extra_malformed_watermark_lookalike_refuses(tmp_path: Path) -> None:
-    write(tmp_path / "docs/releases/2.4.md", canonical())
-    write(
-        tmp_path / "docs/releases/next.md",
-        NEXT + "\n<!-- notes-range-end: not-a-commit -->\n",
-    )
-
+@pytest.mark.small
+def test_extra_malformed_watermark_lookalike_refuses() -> None:
     with pytest.raises(PromotionError, match="watermark"):
-        plan_promotion(tmp_path, "2.4.1")
+        promote_patch(
+            "2.4.1", canonical(), NEXT + "\n<!-- notes-range-end: not-a-commit -->\n"
+        )
 
 
-def test_malformed_backtick_opener_cannot_hide_extra_watermark(
-    tmp_path: Path,
-) -> None:
+@pytest.mark.small
+def test_malformed_backtick_opener_cannot_hide_extra_watermark() -> None:
     extra = "<!-- notes-range-end: 2222222222222222222222222222222222222222 -->"
     staged = NEXT + f"\n```markdown`invalid\n{extra}\n```\n"
-    write(tmp_path / "docs/releases/2.4.md", canonical())
-    write(tmp_path / "docs/releases/next.md", staged)
 
     with pytest.raises(PromotionError, match="watermark"):
-        plan_promotion(tmp_path, "2.4.1")
+        promote_patch("2.4.1", canonical(), staged)
 
 
-def test_fenced_only_canonical_watermark_refuses(tmp_path: Path) -> None:
+@pytest.mark.small
+def test_fenced_only_canonical_watermark_refuses() -> None:
     watermark = "<!-- notes-range-end: 1111111111111111111111111111111111111111 -->"
     page = canonical().replace(watermark, "")
     page += f"\n```markdown\n{watermark}\n```\n"
-    write(tmp_path / "docs/releases/2.4.md", page)
-    write(tmp_path / "docs/releases/next.md", NEXT)
 
     with pytest.raises(PromotionError, match="watermark"):
-        plan_promotion(tmp_path, "2.4.1")
+        promote_patch("2.4.1", page)
 
 
-def test_fenced_watermark_example_survives_metadata_promotion(tmp_path: Path) -> None:
+@pytest.mark.small
+def test_fenced_watermark_example_survives_metadata_promotion() -> None:
     example = "<!-- notes-range-end: 2222222222222222222222222222222222222222 -->"
     staged = NEXT + f"\n```markdown\n{example}\n```\n"
-    write(tmp_path / "docs/releases/2.4.md", canonical())
-    write(tmp_path / "docs/releases/next.md", staged)
 
-    page = plan_promotion(tmp_path, "2.4.1").writes[tmp_path / "docs/releases/2.4.md"]
+    page = promote_patch("2.4.1", canonical(), staged)
 
     assert (
         page.count("<!-- notes-range-end: 0123456789abcdef0123456789abcdef01234567 -->")
@@ -425,34 +441,30 @@ def test_fenced_watermark_example_survives_metadata_promotion(tmp_path: Path) ->
     assert "notes-range-end: 1111111111111111111111111111111111111111" not in page
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("fence", ["```", "~~~"])
-def test_heading_conversion_ignores_fenced_code(tmp_path: Path, fence: str) -> None:
+def test_heading_conversion_ignores_fenced_code(fence: str) -> None:
     staged = NEXT + f"\n{fence}markdown\n## literal example\n{fence}\n"
-    write(tmp_path / "docs/releases/2.4.md", canonical("v2.4.0"))
-    write(tmp_path / "docs/releases/next.md", staged)
 
-    page = plan_promotion(tmp_path, "2.4.1").writes[tmp_path / "docs/releases/2.4.md"]
+    page = promote_patch("2.4.1", canonical("v2.4.0"), staged)
 
     assert "### Credential rotation" in page
     assert "## literal example" in page
     assert "### literal example" not in page
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("fence", ["```", "~~~"])
-def test_heading_conversion_recognizes_three_space_indented_fences(
-    tmp_path: Path,
-    fence: str,
-) -> None:
+def test_heading_conversion_recognizes_three_space_indented_fences(fence: str) -> None:
     staged = NEXT + f"\n   {fence}markdown\n## literal example\n   {fence}\n"
-    write(tmp_path / "docs/releases/2.4.md", canonical("v2.4.0"))
-    write(tmp_path / "docs/releases/next.md", staged)
 
-    page = plan_promotion(tmp_path, "2.4.1").writes[tmp_path / "docs/releases/2.4.md"]
+    page = promote_patch("2.4.1", canonical("v2.4.0"), staged)
 
     assert "## literal example" in page
     assert "### literal example" not in page
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("staged_heading", "promoted_heading"),
     [
@@ -463,129 +475,112 @@ def test_heading_conversion_recognizes_three_space_indented_fences(
     ],
 )
 def test_heading_conversion_preserves_commonmark_atx_indentation(
-    tmp_path: Path,
     staged_heading: str,
     promoted_heading: str,
 ) -> None:
     staged = NEXT.replace("## Credential rotation", staged_heading)
-    write(tmp_path / "docs/releases/2.4.md", canonical("v2.4.0"))
-    write(tmp_path / "docs/releases/next.md", staged)
 
-    page = plan_promotion(tmp_path, "2.4.1").writes[tmp_path / "docs/releases/2.4.md"]
+    page = promote_patch("2.4.1", canonical("v2.4.0"), staged)
 
     assert promoted_heading in page.splitlines()
 
 
-def test_patch_sections_remain_ascending_and_undated(tmp_path: Path) -> None:
-    write(tmp_path / "docs/releases/2.4.md", with_patch("v2.4.1"))
-    write(tmp_path / "docs/releases/next.md", NEXT)
+@pytest.mark.small
+def test_heading_conversion_leaves_the_deepest_level() -> None:
+    page = promote_patch("2.4.1", canonical(), NEXT + "\n##### Five\n\n###### Six\n")
 
-    page = plan_promotion(tmp_path, "2.4.2").writes[tmp_path / "docs/releases/2.4.md"]
+    assert "\n###### Five\n\n###### Six\n" in page
+
+
+@pytest.mark.small
+def test_patch_sections_remain_ascending_and_undated() -> None:
+    page = promote_patch("2.4.2", with_patch("v2.4.1"))
 
     assert page.index("## v2.4.1") < page.index("## v2.4.2")
     assert "## v2.4.2 (" not in page
 
 
-def test_indented_patch_sections_participate_in_order_validation(
-    tmp_path: Path,
-) -> None:
+@pytest.mark.small
+def test_indented_patch_sections_participate_in_order_validation() -> None:
     page = with_patch("v2.4.2").replace("## v2.4.2", "   ## v2.4.2 ###")
-    write(tmp_path / "docs/releases/2.4.md", page)
-    write(tmp_path / "docs/releases/next.md", NEXT)
 
     with pytest.raises(PromotionError, match="ascending"):
-        plan_promotion(tmp_path, "2.4.1")
+        promote_patch("2.4.1", page)
 
 
-def test_indented_patch_sections_participate_in_series_validation(
-    tmp_path: Path,
-) -> None:
+@pytest.mark.small
+def test_indented_patch_sections_participate_in_series_validation() -> None:
     page = with_patch("v9.9.1").replace("## v9.9.1", "  ## v9.9.1")
-    write(tmp_path / "docs/releases/2.4.md", page)
-    write(tmp_path / "docs/releases/next.md", NEXT)
 
     with pytest.raises(PromotionError, match="canonical minor series"):
-        plan_promotion(tmp_path, "2.4.2")
+        promote_patch("2.4.2", page)
 
 
-def test_out_of_order_patch_refuses(tmp_path: Path) -> None:
-    write(tmp_path / "docs/releases/2.4.md", with_patch("v2.4.2"))
-    write(tmp_path / "docs/releases/next.md", NEXT)
-    before = snapshot(tmp_path)
-
+@pytest.mark.small
+def test_out_of_order_patch_refuses() -> None:
     with pytest.raises(PromotionError, match="ascending"):
-        plan_promotion(tmp_path, "2.4.1")
-
-    assert snapshot(tmp_path) == before
+        promote_patch("2.4.1", with_patch("v2.4.2"))
 
 
-def test_dated_patch_heading_refuses(tmp_path: Path) -> None:
-    write(
-        tmp_path / "docs/releases/2.4.md",
-        with_patch("v2.4.1").replace("## v2.4.1", "## v2.4.1 (2026-08-24)"),
+@pytest.mark.small
+def test_a_page_with_its_patches_out_of_order_refuses() -> None:
+    page = with_patch("v2.4.2").replace(
+        "<!-- PATCH-RELEASES-END -->", "## v2.4.1\n\n<!-- PATCH-RELEASES-END -->"
     )
-    write(tmp_path / "docs/releases/next.md", NEXT)
-    before = snapshot(tmp_path)
 
+    with pytest.raises(PromotionError, match="existing patch sections"):
+        promote_patch("2.4.3", page)
+
+
+@pytest.mark.small
+def test_dated_patch_heading_refuses() -> None:
     with pytest.raises(PromotionError, match="undated"):
-        plan_promotion(tmp_path, "2.4.2")
+        promote_patch(
+            "2.4.2", with_patch("v2.4.1").replace("## v2.4.1", "## v2.4.1 (2026-08-24)")
+        )
 
-    assert snapshot(tmp_path) == before
 
-
+@pytest.mark.small
 @pytest.mark.parametrize("fence", ["```", "~~~"])
-def test_patch_order_ignores_fenced_heading_examples(
-    tmp_path: Path,
-    fence: str,
-) -> None:
+def test_patch_order_ignores_fenced_heading_examples(fence: str) -> None:
     example = f"   {fence}markdown\n## v9.9.9\n   {fence}\n\n"
     page = with_patch("v2.4.1").replace(
         "<!-- PATCH-RELEASES-END -->",
         example + "<!-- PATCH-RELEASES-END -->",
     )
-    write(tmp_path / "docs/releases/2.4.md", page)
-    write(tmp_path / "docs/releases/next.md", NEXT)
 
-    promoted = plan_promotion(tmp_path, "2.4.2").writes[
-        tmp_path / "docs/releases/2.4.md"
-    ]
+    promoted = promote_patch("2.4.2", page)
 
     assert promoted.index("## v2.4.1") < promoted.index("## v2.4.2")
     assert "## v9.9.9" in promoted
 
 
-def test_malformed_backtick_opener_cannot_hide_patch_heading(
-    tmp_path: Path,
-) -> None:
+@pytest.mark.small
+def test_malformed_backtick_opener_cannot_hide_patch_heading() -> None:
     example = "```markdown`invalid\n## v9.9.9\n```\n\n"
     page = with_patch("v2.4.1").replace(
         "<!-- PATCH-RELEASES-END -->",
         example + "<!-- PATCH-RELEASES-END -->",
     )
-    write(tmp_path / "docs/releases/2.4.md", page)
-    write(tmp_path / "docs/releases/next.md", NEXT)
 
     with pytest.raises(PromotionError, match="patch headings"):
-        plan_promotion(tmp_path, "2.4.2")
+        promote_patch("2.4.2", page)
 
 
-def test_tilde_fence_info_string_may_contain_backticks(tmp_path: Path) -> None:
+@pytest.mark.small
+def test_tilde_fence_info_string_may_contain_backticks() -> None:
     example = "~~~markdown`valid\n## v9.9.9\n~~~\n\n"
     page = with_patch("v2.4.1").replace(
         "<!-- PATCH-RELEASES-END -->",
         example + "<!-- PATCH-RELEASES-END -->",
     )
-    write(tmp_path / "docs/releases/2.4.md", page)
-    write(tmp_path / "docs/releases/next.md", NEXT)
 
-    promoted = plan_promotion(tmp_path, "2.4.2").writes[
-        tmp_path / "docs/releases/2.4.md"
-    ]
+    promoted = promote_patch("2.4.2", page)
 
     assert "## v9.9.9" in promoted
 
 
-@pytest.mark.medium
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("mutate", "message"),
     [
@@ -626,6 +621,14 @@ def test_tilde_fence_info_string_may_contain_backticks(tmp_path: Path) -> None:
             ),
             "must not be empty",
         ),
+        (
+            lambda text: (
+                text.replace("NEXT START", "@")
+                .replace("NEXT END", "NEXT START")
+                .replace("@", "NEXT END")
+            ),
+            "START must precede END",
+        ),
     ],
     ids=[
         "no-start-heading",
@@ -637,24 +640,18 @@ def test_tilde_fence_info_string_may_contain_backticks(tmp_path: Path) -> None:
         "no-summary-end",
         "second-summary-end",
         "empty-summary",
+        "end-before-start",
     ],
 )
-def test_malformed_next_refuses_without_changes(
-    tmp_path: Path,
+def test_malformed_next_refuses(
     mutate: Callable[[str], str],
     message: str,
 ) -> None:
-    write(tmp_path / "docs/releases/2.4.md", canonical())
-    write(tmp_path / "docs/releases/next.md", mutate(NEXT))
-    before = snapshot(tmp_path)
-
     with pytest.raises(PromotionError, match=message):
-        plan_promotion(tmp_path, "2.4.1")
-
-    assert snapshot(tmp_path) == before
+        promote_patch("2.4.1", canonical(), mutate(NEXT))
 
 
-@pytest.mark.medium
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("mutate", "message"),
     [
@@ -682,6 +679,14 @@ def test_malformed_next_refuses_without_changes(
         (lambda text: text + "\n<!-- PATCH-RELEASES-START -->\n", "patch start"),
         (lambda text: text.replace("<!-- PATCH-RELEASES-END -->", "", 1), "patch end"),
         (lambda text: text + "\n<!-- PATCH-RELEASES-END -->\n", "patch end"),
+        (
+            lambda text: (
+                text.replace("RELEASES-START", "@")
+                .replace("RELEASES-END", "RELEASES-START")
+                .replace("@", "RELEASES-END")
+            ),
+            "must precede END",
+        ),
     ],
     ids=[
         "renamed-version-heading",
@@ -692,23 +697,24 @@ def test_malformed_next_refuses_without_changes(
         "second-patch-start",
         "no-patch-end",
         "second-patch-end",
+        "patch-end-before-start",
     ],
 )
-def test_malformed_canonical_page_refuses_without_changes(
-    tmp_path: Path,
+def test_malformed_canonical_page_refuses(
     mutate: Callable[[str], str],
     message: str,
 ) -> None:
-    write(tmp_path / "docs/releases/2.4.md", mutate(canonical()))
-    write(tmp_path / "docs/releases/next.md", NEXT)
-    before = snapshot(tmp_path)
-
     with pytest.raises(PromotionError, match=message):
-        plan_promotion(tmp_path, "2.4.1")
-
-    assert snapshot(tmp_path) == before
+        promote_patch("2.4.1", mutate(canonical()))
 
 
+@pytest.mark.small
+def test_a_page_that_exists_takes_no_new_minor_release() -> None:
+    with pytest.raises(PromotionError, match=r"cannot accept a new \.0 release"):
+        promote_patch("2.4.0", canonical())
+
+
+@pytest.mark.medium
 def test_apply_plan_writes_and_deletes_without_staging(tmp_path: Path) -> None:
     old = tmp_path / "old.md"
     new = tmp_path / "nested/new.md"
@@ -721,6 +727,19 @@ def test_apply_plan_writes_and_deletes_without_staging(tmp_path: Path) -> None:
     assert not (new.parent / ".new.md.tmp").exists()
 
 
+@pytest.mark.medium
+def test_a_write_that_fails_leaves_no_file_behind(tmp_path: Path) -> None:
+    write(tmp_path / "file", "in the way\n")
+    before = snapshot(tmp_path)
+    writes = {tmp_path / "first.md": "new\n", tmp_path / "file" / "second.md": "new\n"}
+
+    with pytest.raises(FileExistsError):
+        apply_plan(PromotionPlan(tmp_path, writes, (), ()))
+
+    assert snapshot(tmp_path) == before
+
+
+@pytest.mark.medium
 def test_patch_cli_applies_and_stages_only_release_paths(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -751,6 +770,7 @@ def test_patch_cli_applies_and_stages_only_release_paths(
     assert (tmp_path / "untracked.txt").read_text(encoding="utf-8") == "untracked\n"
 
 
+@pytest.mark.medium
 def test_new_series_cli_applies_and_stages_exact_paths(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -769,6 +789,7 @@ def test_new_series_cli_applies_and_stages_exact_paths(
     ]
 
 
+@pytest.mark.medium
 def test_existing_target_cli_is_a_noop(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -784,67 +805,13 @@ def test_existing_target_cli_is_a_noop(
     assert "nothing to do" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize(
-    "staged",
-    [
-        NEXT.replace("# Next release", "# Upcoming release", 1),
-        NEXT + "\n# Next release\n",
-        NEXT.replace(
-            "<!-- notes-range-end: 0123456789abcdef0123456789abcdef01234567 -->",
-            "",
-            1,
-        ),
-        NEXT + "\n<!-- notes-range-end: 2222222222222222222222222222222222222222 -->\n",
-        NEXT.replace("<!-- RELEASE-SUMMARY NEXT START -->", "", 1),
-        NEXT + "\n<!-- RELEASE-SUMMARY NEXT START -->\n",
-        NEXT.replace("<!-- RELEASE-SUMMARY NEXT END -->", "", 1),
-        NEXT + "\n<!-- RELEASE-SUMMARY NEXT END -->\n",
-        NEXT.replace(
-            "Operators can now rotate credentials without restarting the server.", ""
-        ),
-    ],
-)
-def test_cli_next_refusals_preserve_every_source_byte(
+@pytest.mark.medium
+def test_a_refusal_changes_and_stages_nothing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    staged: str,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    write(tmp_path / "docs/releases/2.4.md", canonical())
-    write(tmp_path / "docs/releases/next.md", staged)
-    init_repository(tmp_path)
-    before = snapshot(tmp_path)
-    monkeypatch.chdir(tmp_path)
-
-    assert main(["2.4.1"]) == 1
-
-    assert snapshot(tmp_path) == before
-    assert cached_status(tmp_path) == []
-
-
-@pytest.mark.parametrize(
-    "page",
-    [
-        canonical().replace("# 2.4", "# 2.4 release", 1),
-        canonical() + "\n# 2.4\n",
-        canonical().replace(
-            "<!-- notes-range-end: 1111111111111111111111111111111111111111 -->",
-            "",
-            1,
-        ),
-        canonical()
-        + "\n<!-- notes-range-end: 2222222222222222222222222222222222222222 -->\n",
-        canonical().replace("<!-- PATCH-RELEASES-START -->", "", 1),
-        canonical() + "\n<!-- PATCH-RELEASES-START -->\n",
-        canonical().replace("<!-- PATCH-RELEASES-END -->", "", 1),
-        canonical() + "\n<!-- PATCH-RELEASES-END -->\n",
-    ],
-)
-def test_cli_canonical_refusals_preserve_every_source_byte(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    page: str,
-) -> None:
-    write(tmp_path / "docs/releases/2.4.md", page)
+    write(tmp_path / "docs/releases/2.4.md", canonical() + "\n# 2.4\n")
     write(tmp_path / "docs/releases/next.md", NEXT)
     init_repository(tmp_path)
     before = snapshot(tmp_path)
@@ -852,10 +819,21 @@ def test_cli_canonical_refusals_preserve_every_source_byte(
 
     assert main(["2.4.1"]) == 1
 
+    assert "REFUSING: canonical page title must be" in capsys.readouterr().err
     assert snapshot(tmp_path) == before
     assert cached_status(tmp_path) == []
 
 
+@pytest.mark.small
+@pytest.mark.parametrize("arguments", [[], ["2.4.0", "2.4.1"]], ids=["none", "two"])
+def test_the_command_takes_one_version(
+    capsys: pytest.CaptureFixture[str], arguments: list[str]
+) -> None:
+    assert main(arguments) == 2
+    assert "usage: promote_release_notes.py VERSION" in capsys.readouterr().err
+
+
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("line", "expected"),
     [

@@ -6,6 +6,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
+# Both tests read CHANGELOG.md.
+pytestmark = pytest.mark.medium
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 

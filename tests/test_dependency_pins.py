@@ -9,24 +9,21 @@ issue is closed; this test runs its offline half against the committed
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 import pytest
+from scripts.check_pins import findings, main, parse_pins
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO_ROOT))
-
-from scripts.check_pins import findings, main, parse_pins  # noqa: E402
-
-PYPROJECT = REPO_ROOT / "pyproject.toml"
+PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 
 
+@pytest.mark.medium
 def test_every_tool_uv_pin_has_an_exit_condition() -> None:
     problems = findings(PYPROJECT.read_text(encoding="utf-8"), state_of=None)
     assert not problems, "\n".join(problems)
 
 
+@pytest.mark.small
 def test_untracked_pin_is_named() -> None:
     text = (
         '[project]\nname = "x"\nversion = "0"\ndependencies = ["numpy>=1.20"]\n\n'
@@ -37,6 +34,7 @@ def test_untracked_pin_is_named() -> None:
     assert any("also carries a version bound under" in p for p in problems)
 
 
+@pytest.mark.small
 def test_tracked_transitive_pin_is_clean() -> None:
     text = (
         '[project]\nname = "x"\nversion = "0"\ndependencies = ["numpy>=1.20"]\n\n'
@@ -53,6 +51,7 @@ _ONLINE = (
 )
 
 
+@pytest.mark.small
 def test_resolved_issue_warns_without_failing() -> None:
     """An upstream fix lands outside any PR, so it must not fail one (#825)."""
     warnings: list[str] = []
@@ -70,6 +69,7 @@ def test_resolved_issue_warns_without_failing() -> None:
     assert open_warnings == []
 
 
+@pytest.mark.small
 def test_abandoned_issue_asks_for_a_live_one() -> None:
     warnings: list[str] = []
     assert (
@@ -79,6 +79,7 @@ def test_abandoned_issue_asks_for_a_live_one() -> None:
     assert "closed without a fix" in warning
 
 
+@pytest.mark.medium
 def test_resolved_issue_is_an_annotation_and_exit_zero(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -95,6 +96,7 @@ def test_resolved_issue_is_an_annotation_and_exit_zero(
     assert "check_pins: OK (1 [tool.uv] pin(s), 1 warning(s) above)" in out
 
 
+@pytest.mark.small
 def test_lookup_failure_warns_but_does_not_fail() -> None:
     warnings: list[str] = []
 
@@ -105,6 +107,7 @@ def test_lookup_failure_warns_but_does_not_fail() -> None:
     assert warnings and "assuming still open" in warnings[0]
 
 
+@pytest.mark.small
 def test_parser_edge_cases() -> None:
     text = (
         '[project]\nname = "x"\nversion = "0"\ndependencies = ["numpy", "foo>=1"]\n\n'
@@ -123,6 +126,7 @@ def test_parser_edge_cases() -> None:
     assert problems == [], "\n".join(problems)
 
 
+@pytest.mark.small
 def test_until_on_the_opening_line_covers_the_array() -> None:
     text = (
         '[project]\nname = "x"\nversion = "0"\n\n[tool.uv]\n'
@@ -140,6 +144,7 @@ def test_until_on_the_opening_line_covers_the_array() -> None:
     assert seen == {"issues/4": 1, "issues/5": 1}
 
 
+@pytest.mark.small
 def test_until_on_the_closing_line_is_diagnosed() -> None:
     text = (
         '[project]\nname = "x"\nversion = "0"\n\n[tool.uv]\n'
@@ -150,6 +155,7 @@ def test_until_on_the_closing_line_is_diagnosed() -> None:
     assert any("'a<1': no exit condition" in p for p in problems), problems
 
 
+@pytest.mark.medium
 def test_pyproject_option_reads_only_a_pyproject(tmp_path: Path) -> None:
     """`--pyproject` names the file this checker parses, nothing else (#694)."""
     secret = tmp_path / "secret.txt"
@@ -158,6 +164,7 @@ def test_pyproject_option_reads_only_a_pyproject(tmp_path: Path) -> None:
         main(["--offline", "--pyproject", str(secret)])
 
 
+@pytest.mark.medium
 def test_pyproject_option_accepts_a_pyproject_in_the_working_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -167,6 +174,7 @@ def test_pyproject_option_accepts_a_pyproject_in_the_working_directory(
     assert main(["--offline", "--pyproject", str(pyproject)]) == 0
 
 
+@pytest.mark.medium
 def test_pyproject_option_refuses_a_path_outside_the_working_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

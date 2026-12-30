@@ -6,13 +6,12 @@ import copy
 import json
 import subprocess
 import sys
-from pathlib import Path
 from typing import Any
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts import package_milestones as packages
+
+pytestmark = pytest.mark.small
 
 
 def milestone(number: int, title: str, state: str = "open") -> dict[str, Any]:
@@ -89,12 +88,20 @@ def test_completed_retry_never_closes_next_package(tracker: Tracker) -> None:
     assert tracker.milestones[0]["state"] == "open"
 
 
-@pytest.mark.parametrize("failure", ["fail_removal", "ignore_removal", "fail_close"])
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    [
+        ("fail_removal", "non-zero exit status"),
+        # GitHub answers a write it did not apply with the item unchanged.
+        ("ignore_removal", "Milestone removal for #31 was not applied"),
+        ("fail_close", "non-zero exit status"),
+    ],
+)
 def test_partial_failure_leaves_package_open_and_retry_resumes(
-    tracker: Tracker, failure: str
+    tracker: Tracker, failure: str, message: str
 ) -> None:
     setattr(tracker, failure, True)
-    with pytest.raises((ValueError, subprocess.CalledProcessError)):
+    with pytest.raises((ValueError, subprocess.CalledProcessError), match=message):
         packages.run("close", "owner/repo", "4.3.0")
     assert tracker.milestones[2]["state"] == "open"
     assert tracker.milestones[2]["title"] == "v4.3.0 first"
