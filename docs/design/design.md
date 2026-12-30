@@ -9317,10 +9317,9 @@ combined diff.
 The release model is trunk-based: `main` is trunk, every change merges
 there, and **merging is not releasing**. A merge rebuilds only the
 rolling `edge` channel, once its CI passes; a release is a **reviewed release pull request**
-(the knope release-PR flow — authoritative design in
-[`release-vision.md`](release-vision.md), migration record in
-[`release-migration.md`](release-migration.md)). Two workflows implement
-it: `Release Prepare` (`release-prepare.yml`, `workflow_dispatch` on the
+(the knope release-PR flow). The [release north star](release-north-star.md)
+says where the system is going; this section describes what is built. Two
+workflows implement it: `Release Prepare` (`release-prepare.yml`, `workflow_dispatch` on the
 ref to release from — `main` or `release/X.Y`) has knope compute the
 version from conventional commits since the last reachable release tag,
 write the `CHANGELOG.md` section, stamp the version-coupled files, and
@@ -9443,12 +9442,13 @@ so check the base there before merging.
 ships atomically makes trunk unreleasable while it is open: preparing a
 release on `main` would ship HEAD mid-story. Whether trunk is
 quiescent is judged from a queryable signal recorded on the epic —
-preferably a **release milestone** named for the target version (`X.Y`)
-with no open issues, and the **`ships-atomically` label** as the
-fallback when no milestone names the release yet. `release-prepare.yml`
+preferably the **current package**, the lowest open `NNN content-name`
+milestone, with no open issues, and the **`ships-atomically` label** as the
+fallback when no package is committed yet. `release-prepare.yml`
 carries an **advisory step** on every `main` dispatch that surfaces both
-signals — a release-named milestone that still has open issues, and each
-open `ships-atomically` epic (with a count of its still-open native
+signals — a current package (or an older version-named milestone) that
+still has open issues, and each open `ships-atomically` epic (with a
+count of its still-open native
 sub-issues, so a cross-repo epic whose children live elsewhere stays
 visible) — and it warns without blocking, since the cut may be
 intentional. An open atomic epic with unclosed children means either
@@ -9456,10 +9456,11 @@ releasing from a commit before the epic started (a `release/X.Y` branch
 cut from there) or waiting.
 
 **Stable** runs the full pipeline: the merged release PR carries the
-version in `pyproject.toml`/`uv.lock` (knope `versioned_files`) and the
-committed pins in `server.json` plus the two Claude-plugin manifests
-(stamped by `scripts/stamp_manifests.py` on stable prepares only —
-fail-loud, never warn-and-continue); on merge, knope cuts the `vX.Y.Z`
+version in `pyproject.toml` (knope's only versioned file), in `uv.lock`
+(stamped by `scripts/stamp_manifests.py` on every prepare) and in the
+committed pins of `server.json` plus the two Claude-plugin manifests
+(stamped by the same script on stable prepares only — fail-loud, never
+warn-and-continue); on merge, knope cuts the `vX.Y.Z`
 tag and GitHub release, PyPI receives the wheel + sdist, the Docker
 image publishes `:vX.Y.Z`
 plus the rolling `:latest`/`:vX`/`:vX.Y`, `.deb`/`.rpm` packages attach
@@ -9478,15 +9479,17 @@ from an old `release/X.Y` never repoints them backwards; the immutable
 
 **rc** exercises the pipeline without touching public catalogs: knope
 cuts a `vX.Y.Z-rc.N` tag and marks the GitHub Release as a pre-release,
-the Docker image publishes `:vX.Y.Z-rc.N` only (`edge` is the sole
-rolling unstable tag — no `:latest`/`:vX.Y`/`:vX` movement), and the
+the Docker image publishes `:vX.Y.Z-rc.N` and moves the rolling `:rc` tag
+while the candidate is ahead of the newest stable (no
+`:latest`/`:vX.Y`/`:vX` movement), PyPI receives the wheel and sdist
+because the rc's mcpb bundle installs from there, and the
 mcpb bundle and `.deb`/`.rpm` packages are built from the merge commit
 and attached for manual smoke-test (an rc package's postinstall pulls
-the wheel from the release itself, since the version is not on PyPI).
-PyPI, the Claude Code catalog publish, and
-the MCP Registry publish are all skipped; rc prepares leave the
+the wheel from the release itself, so it does not wait for PyPI).
+The Claude Code catalog publish and
+the MCP Registry publish are skipped; rc prepares leave the
 `server.json`/plugin pins untouched at the last published stable, since
-the versions those pins name only exist for stable releases.
+the registry and the marketplace serve stable releases only.
 
 **There is no merge-back of features.** A stable released from a
 `release/*` branch is followed by an automated **bookkeeping port PR**
@@ -9886,7 +9889,7 @@ Later decisions (2026-08-18, #1082/#1086):
 
 | # | Topic | Decision | Rationale |
 |-|-|-|-|
-| 24 | Release mechanics — how a release is cut | The knope release-PR flow replaces python-semantic-release: `Release Prepare` computes the version into a reviewed release PR, merging the PR tags and publishes, promotion is a plain stable prepare guarded by the same-source promotion guard, and a bookkeeping port PR replaces the mandatory merge-back. Decision 23's channel model (trunk-first, short-lived `release/X.Y`, rolling `edge`) survives intact; superseded within it are the semantic-release branch groups, the `finalize`/`force` inputs, the merge-back, and the rc-only-from-branch rule (an rc may continue a reachable series from quiescent trunk) | The version becomes a reviewed decision instead of a publish-time computation, and the "already released forever" failure class dies with the reachability requirement. Authoritative pair: [`release-vision.md`](release-vision.md) (target design) and [`release-migration.md`](release-migration.md) (decisions M1–M6 and the migration record); the implemented behaviour is summarised under [Release channels](#release-channels) above |
+| 24 | Release mechanics — how a release is cut | The knope release-PR flow replaces python-semantic-release: `Release Prepare` computes the version into a reviewed release PR, merging the PR tags and publishes, promotion is a plain stable prepare guarded by the same-source promotion guard, and a bookkeeping port PR replaces the mandatory merge-back. Decision 23's channel model (trunk-first, short-lived `release/X.Y`, rolling `edge`) survives intact; superseded within it are the semantic-release branch groups, the `finalize`/`force` inputs, the merge-back, and the rc-only-from-branch rule (an rc may continue a reachable series from quiescent trunk) | The version becomes a reviewed decision instead of a publish-time computation, and the "already released forever" failure class dies with the reachability requirement. The [release north star](release-north-star.md) governs since its adoption; [`release-vision.md`](release-vision.md) (the unadopted target design) and [`release-migration.md`](release-migration.md) (decisions M1–M6 and the migration record) are historical. The implemented behaviour is summarised under [Release channels](#release-channels) above |
 | 25 | OKF ownership — how an operator declares what the server may write into a shared bundle | Independent boolean switches, each default off and none implying another (`OKF_WRITE` stamps own writes; `OKF_MAINTAIN_INDEX` keeps `index.md` listings and `OKF_MAINTAIN_LOG` keeps `log.md`, split in #2380; proposed `OKF_RECONCILE` repairs external notes), not a single ladder | The three writes collide with different things and an operator may want any combination (a git-hook-stamped vault still wants the listing maintained); a ladder forbids valid combinations and forces an enum with aliases; a default that follows another switch is the ladder's mistake in a smaller form. How shipped `OKF_WRITE=true` deployments get there is the epic's plan, not the design (`docs/design/okf.md` §6.0, 2026-09-09) |
 
 Later decisions (2026-09-19, #1535):

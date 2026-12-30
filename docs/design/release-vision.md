@@ -1,5 +1,7 @@
 # Release system vision: the release is a pull request
 
+> **Historical.** The [release north star](release-north-star.md) replaces this document and wins wherever the two differ. It is kept as the record of the 2026 move to the release pull request.
+
 - **Status:** proposal v4, 2026-08-18. v2 revised the vision per maintainer review (conventional commits retained, adopt-not-build, stable equals last rc); v3 folded in a hands-on comparison of knope and release-please and the notes-placement direction; v4 re-weighs that comparison per maintainer findings (rc.0 numbering is cosmetic; the manifest invariant is per-surface resolvability, not committed pins; changelog fidelity lives in the notes page) and recommends knope. Amended after the PR's critical review (promotion guard ordering pinned pre-tag, regeneration semantics scored consistently across both finalists, `uv.lock`'s stamp scope clarified) and after the two-stage spike — local, then a live scratch GitHub repository — verifying §9.1 end to end. Not yet adopted; no machinery changes in this document.
 - **Relates to:** epic #1082 (supersedes its design iterations), epic #1054 (closed, superseded), #1055 (cut 4.0.0).
 - **Scope:** the intended end-state flow only. How to migrate from the current PSR machinery — sequencing, issue breakdown, the fate of `v4.0.0-rc.1` — is deliberately out of scope and comes after this vision is agreed.

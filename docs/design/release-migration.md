@@ -1,5 +1,7 @@
 # Release system migration: from PSR to the release-PR flow
 
+> **Historical.** The [release north star](release-north-star.md) replaces this document and wins wherever the two differ. It is kept as the record of the 2026 move to the release pull request.
+
 - **Status:** proposal v2, 2026-08-18. v1 sequenced the move to the model in [`release-vision.md`](release-vision.md) (merged via #1088); v2 is amended after a three-source critical review (two adversarial passes against the real machinery plus the PR review) — the substantive changes are M4's honest knope-conventions delta, the new M6 guard-scope decision resolving the notes/guard collision, the P1 inertness interlock, the contract-test respecification, and the emergency-release path (§3).
 - **Relates to:** epic #1082 (this migration is its resolution), #1055 (cut 4.0.0), #1086 (downstream adoption), fastmcp-server-template#370/#371/#387 (resolved or absorbed below).
 - **Ground rules carried over:** template-first (the release machinery is copier-owned; an mvm-first build is clobbered by the next `copier update`); the old machinery stays fully functional until the swap phase, so there is never a moment with no release path; each phase lands green and shippable on its own.

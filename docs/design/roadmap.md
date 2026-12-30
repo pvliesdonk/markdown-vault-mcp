@@ -220,8 +220,8 @@ release support for several distributions ([#3186][3186]), import independence
 is unblocked, and the #1473 experiment showed it is small. It also proves the
 library can stand alone before anything is renamed. The distribution split
 ([#2019][2019]) waits on it, on the library north star ([#2540][2540]) and on
-release support for several distributions ([#3186][3186]), which waits on the
-release north star ([#2547][2547]). The declared surface
+release support for several distributions ([#3186][3186]), which follows the
+[release north star](release-north-star.md). The declared surface
 ([#1436][1436]) and the consumer documentation ([#2021][2021]) follow the split,
 so they describe the library's own import package rather than paths that move.
 The client distribution ([#2000][2000]) follows in a later package
@@ -253,9 +253,9 @@ subsystem is always made against its adopted north star, a decision the north
 star does not support reopens it instead of being settled in one session or
 pull request, and any contributor or agent working from a clone meets that
 rule in the repository. OKF, version control, and storage and search have
-adopted north stars, and so has the library. The release system (whose vision
-document was never adopted) and the documentation system each have an issue
-for writing theirs, and vault views has none by the owner's choice
+adopted north stars, and so have the library and the release system. The
+documentation system has an issue for writing its own, and vault views has none
+by the owner's choice
 ([registry](north-stars.md)). [Refinement #2461][2461] decides
 which subsystems need one, in what order, and how the rule is enforced. Each
 candidate gets a review first: OKF ([#2459][2459], which reopens the existing
@@ -264,8 +264,8 @@ star), storage and search ([#2463][2463], which led to
 [#2538][2538], writing its north star), the
 library and its public surface ([#2464][2464], which led to the
 [library north star](library-north-star.md)), the release system
-([#2465][2465], whose vision document was never adopted; it led to
-[#2547][2547]), vault views
+([#2465][2465], which led to the
+[release north star](release-north-star.md)), vault views
 ([#2466][2466], which decided against one) and the documentation system
 ([#2467][2467], which led to [#2557][2557]).
 
@@ -2139,6 +2139,21 @@ main questions one issue at a time. Refinement [#2251][2251] stays open until
 the release north star is adopted and the features again cover [#1471][1471]'s
 **Done when**.
 
+### 30 December 2026 — the release north star
+
+`stated` — The owner agreed to the agent's proposals, with one correction (30
+December 2026, recorded on [#2547][2547]): "A stable release should be closing
+all completed package  milestones already". The
+[release north star](release-north-star.md) states them. It replaces the
+unadopted [release-vision.md](release-vision.md).
+
+`derived` — For `029`:
+- release support for several distributions ([#3186][3186]) can now be
+  refined, and so can the rest of the package under [#2251][2251];
+- today's workflow departs from the north star in the order of building and
+  tagging, in what a re-run does after a partial upload, and in closing one
+  package per release ([#3191][3191]).
+
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859
 [1198]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/1198
@@ -2465,3 +2480,4 @@ the release north star is adopted and the features again cover [#1471][1471]'s
 [3181]: https://github.com/pvliesdonk/markdown-vault-mcp/pull/3181
 [3182]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3182
 [3186]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3186
+[3191]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3191
