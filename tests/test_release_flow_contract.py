@@ -1226,9 +1226,11 @@ def test_the_job_that_runs_the_wheel_hands_nothing_over() -> None:
     runners = [
         name
         for name, job in jobs.items()
-        if any("uv run" in step.get("run", "") for step in job["steps"])
+        if any("uv pip install" in step.get("run", "") for step in job["steps"])
     ]
     assert runners == ["python-check"]
+    script = "\n".join(step.get("run", "") for step in jobs["python-check"]["steps"])
+    assert "--require-hashes" in script, "only the reviewed dependencies may run"
     assert "actions/upload-artifact" not in _uses(jobs["python-check"])
 
 

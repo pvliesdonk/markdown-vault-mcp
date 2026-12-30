@@ -105,15 +105,21 @@ jobs:
       - name: Verify the publisher accepts the built package
         run: bash scripts/check_publishable.sh dist
 
-      # The way a user gets it: the wheel alone, its dependencies resolved
-      # from PyPI and not from uv.lock, with the extra that the desktop bundle
-      # installs.
+      # The wheel, not the source tree, with the locked dependencies: only
+      # reviewed code runs here, and a re-run installs the same.
+      # `uv pip check` compares them with what the wheel itself declares.
       - name: Install the wheel and start its command
         run: |
-          wheel=$(ls "$PWD"/dist/*.whl)
-          cd "$RUNNER_TEMP"
-          uv run --isolated --no-project --python 3.12 \
-            --with "${wheel}[all]" markdown-vault-mcp --help
+          venv="${RUNNER_TEMP}/wheel-check"
+          uv export --quiet --frozen --no-dev --extra all --no-emit-project \
+            --output-file "${RUNNER_TEMP}/locked.txt"
+          uv venv --python 3.12 "$venv"
+          # --no-config: pyproject.toml's own constraints carry no hash.
+          uv pip install --no-config --python "$venv" --require-hashes \
+            -r "${RUNNER_TEMP}/locked.txt"
+          uv pip install --python "$venv" --no-deps dist/*.whl
+          uv pip check --python "$venv"
+          "$venv/bin/markdown-vault-mcp" --help
 
   mcpb:
     runs-on: ubuntu-latest

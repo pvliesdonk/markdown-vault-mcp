@@ -9562,7 +9562,7 @@ What the build checks:
 
 | Artifact | Check |
 | --- | --- |
-| Wheel and `sdist` | `twine check` with the version the pinned PyPI publisher bundles (`scripts/check_publishable.sh`, which CI runs too); the wheel is installed on its own and its command started, in a job that hands over no files |
+| Wheel and `sdist` | `twine check` with the version the pinned PyPI publisher bundles (`scripts/check_publishable.sh`, which CI runs too); the wheel is installed with the locked dependencies and its command started, in a job that hands over no files |
 | Desktop bundle | The `build-mcpb` composite renders the version into the manifest, validates, packs and inspects the bundle; `packaging/pre-release-checks.sh` asserts the plugin manifests and the vault screen |
 | Plugin zip | The `build-plugin-zip` composite vendors the wheel and verifies the packed zip |
 | Linux packages | Name, service unit and the version in the post-install script are read from the package. They are not installed: the script installs a version that is not published yet |
