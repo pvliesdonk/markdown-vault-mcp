@@ -1,23 +1,37 @@
-"""The library never reaches the MCP server stack through an import (#2018).
+"""What the library imports, and that it runs without the MCP server stack (#2018).
 
 The library north star (``docs/design/library-north-star.md``) rules out any
 import from library code to the server or its framework, "not even inside a
 function". An import check at run time sees only what a given call reached, so
-this one reads the source: it follows every first-party import from the
+the first two tests read the source: they follow every first-party import from the
 modules a library caller starts from, function-local ones and parent packages
-included. It leaves out what only a type checker reads, and it cannot see a
-module named in a string, such as an ``importlib.import_module`` argument.
+included. They leave out what only a type checker reads, and cannot see a
+module named in a string, such as an ``importlib.import_module`` argument. The
+last test uses the library with the server stack out of reach.
 """
 
 from __future__ import annotations
 
 import ast
+import re
+import subprocess
+import sys
+import textwrap
+import tomllib
+from importlib.metadata import packages_distributions
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
+from tests.fixtures.git import _run_git
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
 PACKAGE = "markdown_vault_mcp"
-ROOT = Path(__file__).resolve().parents[1] / "src" / PACKAGE
+REPO_ROOT = Path(__file__).resolve().parents[1]
+ROOT = REPO_ROOT / "src" / PACKAGE
 
 #: The modules a library caller imports from, per ``docs/reference/api/``,
 #: without the server's configuration.
@@ -83,22 +97,136 @@ def _with_parents(name: str) -> list[str]:
     return [".".join(parts[:end]) for end in range(1, len(parts) + 1)]
 
 
-@pytest.mark.medium  # parses every module of the library
-def test_no_library_module_reaches_the_server_stack() -> None:
-    """Report each offending import with the chain that leads to it."""
+def _library_imports() -> dict[str, str]:
+    """Return what the library imports from outside the package.
+
+    Returns:
+        Each imported name, with the chain of modules that leads to it.
+    """
     chains = {PACKAGE: PACKAGE} | {f"{PACKAGE}.{name}": name for name in ENTRY_POINTS}
     pending = list(chains)
-    offending: list[str] = []
+    external: dict[str, str] = {}
     while pending:
         module = pending.pop()
         path = _source(module)
         assert path is not None, f"{module} is not a module"
         for imported in sorted(_imported(module, path)):
-            if imported.partition(".")[0] in SERVER_STACK:
-                offending.append(f"{chains[module]} -> {imported}")
-            elif imported.partition(".")[0] == PACKAGE:
-                for name in _with_parents(imported):
-                    if name not in chains and _source(name):
-                        chains[name] = f"{chains[module]} -> {name.partition('.')[2]}"
-                        pending.append(name)
+            if imported.partition(".")[0] != PACKAGE:
+                external.setdefault(imported, f"{chains[module]} -> {imported}")
+                continue
+            for name in _with_parents(imported):
+                if name not in chains and _source(name):
+                    chains[name] = f"{chains[module]} -> {name.partition('.')[2]}"
+                    pending.append(name)
+    return external
+
+
+def _normalized(requirement: str) -> str:
+    """Return the distribution a requirement names, normalized as PEP 503 says."""
+    name = re.split(r"[^A-Za-z0-9._-]", requirement, maxsplit=1)[0]
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _declared_distributions() -> set[str]:
+    """Return what ``pyproject.toml`` declares, the optional extras included."""
+    text = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    project = tomllib.loads(text)["project"]
+    groups: Iterable[list[str]] = (
+        project["dependencies"],
+        *project["optional-dependencies"].values(),
+    )
+    return {_normalized(requirement) for group in groups for requirement in group}
+
+
+@pytest.mark.medium  # parses every module of the library
+def test_no_library_module_reaches_the_server_stack() -> None:
+    """Report each offending import with the chain that leads to it."""
+    offending = [
+        chain
+        for name, chain in _library_imports().items()
+        if name.partition(".")[0] in SERVER_STACK
+    ]
     assert not offending, "\n".join(offending)
+
+
+@pytest.mark.medium  # parses every module of the library
+def test_every_package_the_library_imports_is_declared() -> None:
+    """A package that only arrives through another one can leave with it."""
+    installed = packages_distributions()
+    declared = _declared_distributions()
+    undeclared = [
+        chain
+        for name, chain in _library_imports().items()
+        if (top := name.partition(".")[0]) not in sys.stdlib_module_names
+        and declared.isdisjoint(map(_normalized, installed.get(top, [])))
+    ]
+    assert not undeclared, "\n".join(undeclared)
+
+
+#: One vault's life, run by an interpreter in which importing any module of the
+#: server stack fails as it does where the stack is not installed.
+_LIFECYCLE = """
+    import sys
+    from pathlib import Path
+
+    blocked = set(sys.argv[2:])
+    sys.modules.update(dict.fromkeys(blocked))
+
+    from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
+    from markdown_vault_mcp.vault import Vault, VaultSettings
+    from tests.fixtures.embedding_provider import MockEmbeddingProvider
+
+    root = Path(sys.argv[1])
+    strategy = GitWriteStrategy(
+        GitWriteSettings(enable_pull=False, enable_push=False), repo_path=root
+    )
+    vault = Vault(
+        source_dir=root,
+        settings=VaultSettings(
+            read_only=False, embeddings_path=root.parent / "vectors"
+        ),
+        embedding_provider=MockEmbeddingProvider(),
+        git_strategy=strategy,
+        on_write=strategy,
+    )
+    vault.index.build_index()
+    vault.index.build_embeddings()
+    vault.writer.write("new.md", "# New\\n\\nA walrus, see [old](old.md).\\n")
+    assert vault.index.wait_for_drain(timeout=30)
+    for mode in ("keyword", "hybrid"):
+        found = [hit.path for hit in vault.reader.search("walrus", mode=mode)]
+        assert "new.md" in found, (mode, found)
+    assert "walrus" in vault.reader.read("new.md").content
+    links = vault.graph.get_backlinks("old.md")
+    assert [link.source_path for link in links] == ["new.md"], links
+    vault.close()
+    strategy.close()
+
+    loaded = {name.partition(".")[0] for name, module in sys.modules.items() if module}
+    assert not loaded & blocked, loaded & blocked
+"""
+
+
+@pytest.mark.medium
+@pytest.mark.usefixtures("isolated_git")
+def test_a_vault_lives_without_the_server_stack(tmp_path: Path) -> None:
+    """Index, search, write, read, follow links, commit and close."""
+    root = tmp_path / "vault"
+    root.mkdir()
+    (root / "old.md").write_text("# Old\n", encoding="utf-8")
+    _run_git(root, "init", "-q")
+    run = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            textwrap.dedent(_LIFECYCLE),
+            str(root),
+            *sorted(SERVER_STACK),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=REPO_ROOT,
+    )
+    assert run.returncode == 0, run.stderr
+    assert _run_git(root, "log", "--format=", "--name-only").split() == ["new.md"]

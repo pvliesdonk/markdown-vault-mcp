@@ -85,6 +85,9 @@ dependencies = [
     # fetch tells the remote site's HTTP errors apart from a server fault (#1608).
     "httpx>=0.25",
     "python-frontmatter>=1.0",
+    # The library parses and writes frontmatter with yaml itself (#2018); it
+    # also arrives through python-frontmatter, which could drop it.
+    "pyyaml>=6",
     "markdown-it-py>=3,<5",
     "requests>=2.33.0",
     # PROJECT-DEPS-END

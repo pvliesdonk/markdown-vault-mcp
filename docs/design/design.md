@@ -7854,6 +7854,7 @@ name = "markdown-vault-mcp"
 requires-python = ">=3.11"
 dependencies = [
     "python-frontmatter>=1.0",
+    "pyyaml>=6",
 ]
 
 [project.optional-dependencies]
@@ -7878,8 +7879,12 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 ```
 
-Note: `pyyaml` is not listed as a direct dependency; it is a transitive
-dependency of `python-frontmatter`.
+Every third-party package a library module imports is declared here, in the
+dependencies or in the extra that needs it, also when another dependency brings
+it along. `pyyaml` is an example: `python-frontmatter` depends on it too. The
+library needs none of the server's packages (`fastmcp`, `mcp`, `starlette`,
+`typer`, `uvicorn`) to index, search, read, write, commit and close.
+`tests/test_library_imports.py` checks both (#2018).
 
 ## Deployment
 
