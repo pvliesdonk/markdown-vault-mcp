@@ -2,14 +2,12 @@
 
 Covers the frozen :class:`~markdown_vault_mcp._identity.Principal` value, its
 OKF actor derivation, the contextvar binding helpers, and
-:func:`~markdown_vault_mcp._identity.resolve_mcp_principal` — including the
+:func:`~markdown_vault_mcp._identity.principal_from_claims` — including the
 claim-extraction edge cases previously pinned on the git strategy's deleted
 ``_extract_claim`` (absent claim, empty string, non-string value, no
 configured key, no token).
 
-The monkeypatch targets are the ``markdown_vault_mcp._subject`` attributes —
-enabled by the deliberate function-local imports in ``_identity`` (the same
-pattern ``_okf_write`` uses).
+``test_subject.py`` covers reading the subject and claims from a request.
 """
 
 from __future__ import annotations
@@ -26,7 +24,7 @@ from markdown_vault_mcp._identity import (
     configure_identity_claims,
     configure_service_subjects,
     current_principal,
-    resolve_mcp_principal,
+    principal_from_claims,
 )
 
 if TYPE_CHECKING:
@@ -39,16 +37,6 @@ def _reset_identity_claims() -> Iterator[None]:
     yield
     configure_identity_claims(name_claim=None, email_claim=None)
     configure_service_subjects(None)
-
-
-def _patch_context(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    subject: str | None,
-    claims: dict[str, Any] | None,
-) -> None:
-    monkeypatch.setattr("markdown_vault_mcp._subject.get_subject", lambda: subject)
-    monkeypatch.setattr("markdown_vault_mcp._subject.get_claims", lambda: claims)
 
 
 @pytest.mark.small
@@ -92,50 +80,37 @@ class TestPrincipalContextVar:
 
 
 @pytest.mark.small
-class TestResolveMcpPrincipal:
-    """resolve_mcp_principal: subject rules + configured-claim extraction."""
+class TestPrincipalFromClaims:
+    """principal_from_claims: subject rules + configured-claim extraction."""
 
-    def test_authenticated_subject_makes_human_principal(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        _patch_context(monkeypatch, subject="peter", claims={"sub": "peter"})
-        p = resolve_mcp_principal()
+    def test_authenticated_subject_makes_human_principal(self) -> None:
+        p = principal_from_claims("peter", {"sub": "peter"})
         assert p.kind == "human"
         assert p.subject == "peter"
 
-    def test_local_sentinel_makes_local_principal(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_local_sentinel_makes_local_principal(self) -> None:
         """The auth-mode-none sentinel maps to kind='local', subject=None."""
-        _patch_context(monkeypatch, subject="local", claims=None)
-        p = resolve_mcp_principal()
+        p = principal_from_claims("local", None)
         assert p.kind == "local"
         assert p.subject is None
 
-    def test_no_subject_makes_local_principal(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        _patch_context(monkeypatch, subject=None, claims=None)
-        p = resolve_mcp_principal()
+    def test_no_subject_makes_local_principal(self) -> None:
+        p = principal_from_claims(None, None)
         assert p.kind == "local"
         assert p.subject is None
         assert p.display_name is None
         assert p.email is None
 
-    def test_configured_claims_populate_name_and_email(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_configured_claims_populate_name_and_email(self) -> None:
         configure_identity_claims(name_claim="name", email_claim="email")
-        _patch_context(
-            monkeypatch,
-            subject="user123",
-            claims={
+        p = principal_from_claims(
+            "user123",
+            {
                 "sub": "user123",
                 "name": "Alice Human",
                 "email": "alice@humans.org",
             },
         )
-        p = resolve_mcp_principal()
         assert p == Principal(
             subject="user123",
             display_name="Alice Human",
@@ -143,47 +118,37 @@ class TestResolveMcpPrincipal:
             kind="human",
         )
 
-    def test_unconfigured_claims_stay_none(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_unconfigured_claims_stay_none(self) -> None:
         """Without registered claim keys, name/email are never read."""
-        _patch_context(
-            monkeypatch, subject="user123", claims={"name": "Alice", "email": "a@b"}
-        )
-        p = resolve_mcp_principal()
+        p = principal_from_claims("user123", {"name": "Alice", "email": "a@b"})
         assert p.display_name is None
         assert p.email is None
 
-    def test_absent_claim_is_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_absent_claim_is_none(self) -> None:
         configure_identity_claims(name_claim="name", email_claim="email")
-        _patch_context(monkeypatch, subject="user123", claims={"sub": "user123"})
-        p = resolve_mcp_principal()
+        p = principal_from_claims("user123", {"sub": "user123"})
         assert p.display_name is None
         assert p.email is None
 
-    def test_empty_string_claim_is_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_empty_string_claim_is_none(self) -> None:
         configure_identity_claims(name_claim="name", email_claim=None)
-        _patch_context(monkeypatch, subject="user123", claims={"name": ""})
-        assert resolve_mcp_principal().display_name is None
+        assert principal_from_claims("user123", {"name": ""}).display_name is None
 
-    def test_non_string_claim_is_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_non_string_claim_is_none(self) -> None:
         configure_identity_claims(name_claim="email_verified", email_claim=None)
-        _patch_context(monkeypatch, subject="user123", claims={"email_verified": True})
-        assert resolve_mcp_principal().display_name is None
+        assert (
+            principal_from_claims("user123", {"email_verified": True}).display_name
+            is None
+        )
 
-    def test_no_token_claims_none_is_handled(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_no_token_claims_none_is_handled(self) -> None:
         """get_claims() -> None (no token) yields None name/email."""
         configure_identity_claims(name_claim="name", email_claim="email")
-        _patch_context(monkeypatch, subject="local", claims=None)
-        p = resolve_mcp_principal()
+        p = principal_from_claims("local", None)
         assert p.display_name is None
         assert p.email is None
 
-    def test_claims_without_subject_still_populate_fields(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_claims_without_subject_still_populate_fields(self) -> None:
         """A token with claims but no usable subject keeps the claim fields.
 
         Matches the pre-#1160 behaviour where the git author claims and the
@@ -191,48 +156,18 @@ class TestResolveMcpPrincipal:
         the claims even when OKF attribution falls back to the tool actor.
         """
         configure_identity_claims(name_claim="name", email_claim=None)
-        _patch_context(monkeypatch, subject=None, claims={"name": "Alice"})
-        p = resolve_mcp_principal()
+        p = principal_from_claims(None, {"name": "Alice"})
         assert p.kind == "local"
         assert p.display_name == "Alice"
 
 
 @pytest.mark.small
-class TestOkfResolversPreferBoundPrincipal:
-    """_okf_write's resolvers use the bound Principal when one exists (#1160).
-
-    The context-reading fallback path is pinned — unmodified — by
-    ``tests/test_okf_write_stamp.py``; these tests cover the new preferred branch.
-    """
-
-    def test_resolve_human_subject_uses_principal(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from markdown_vault_mcp._okf_write import resolve_human_subject
-
-        monkeypatch.setattr("markdown_vault_mcp._subject.get_subject", lambda: "other")
-        p = Principal(subject="peter", display_name=None, email=None, kind="human")
-        with bound_principal(p):
-            assert resolve_human_subject() == "peter"
-
-    def test_resolve_human_subject_local_principal_is_none(self) -> None:
-        from markdown_vault_mcp._okf_write import resolve_human_subject
-
-        p = Principal(subject=None, display_name=None, email=None, kind="local")
-        with bound_principal(p):
-            assert resolve_human_subject() is None
-
-
-@pytest.mark.small
 class TestConfigureIdentityClaims:
-    def test_registration_is_read_by_resolution(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        _patch_context(monkeypatch, subject="u", claims={"nickname": "Al"})
+    def test_registration_is_read_by_resolution(self) -> None:
         configure_identity_claims(name_claim="nickname", email_claim=None)
-        assert resolve_mcp_principal().display_name == "Al"
+        assert principal_from_claims("u", {"nickname": "Al"}).display_name == "Al"
         configure_identity_claims(name_claim=None, email_claim=None)
-        assert resolve_mcp_principal().display_name is None
+        assert principal_from_claims("u", {"nickname": "Al"}).display_name is None
 
     def test_module_state_is_set(self) -> None:
         configure_identity_claims(name_claim="a", email_claim="b")
@@ -260,13 +195,12 @@ class TestAbsentCommitClaimIsReported:
     """
 
     def test_absent_claim_warns_once_and_falls_back(
-        self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
         configure_identity_claims(name_claim="name", email_claim=None)
-        _patch_context(monkeypatch, subject="sub-1", claims={"sub": "sub-1"})
         with caplog.at_level(logging.WARNING):
-            first = resolve_mcp_principal()
-            second = resolve_mcp_principal()
+            first = principal_from_claims("sub-1", {"sub": "sub-1"})
+            second = principal_from_claims("sub-1", {"sub": "sub-1"})
         assert first.display_name is None
         assert second.display_name is None
         lines = _claim_lines(caplog)
@@ -274,81 +208,73 @@ class TestAbsentCommitClaimIsReported:
         assert lines[0].args[-1] == "absent"
 
     def test_an_empty_claim_is_reported_as_empty(
-        self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
         """Present but empty has the same effect and a distinguishable cause."""
         configure_identity_claims(name_claim="name", email_claim=None)
-        _patch_context(monkeypatch, subject="sub-1", claims={"name": ""})
         with caplog.at_level(logging.WARNING):
-            resolve_mcp_principal()
+            principal_from_claims("sub-1", {"name": ""})
         assert _claim_lines(caplog)[0].args[-1] == "empty"
 
     def test_a_non_string_claim_is_reported_as_such(
-        self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
         configure_identity_claims(name_claim="name", email_claim=None)
-        _patch_context(monkeypatch, subject="sub-1", claims={"name": 123})
         with caplog.at_level(logging.WARNING):
-            assert resolve_mcp_principal().display_name is None
+            assert principal_from_claims("sub-1", {"name": 123}).display_name is None
         assert _claim_lines(caplog)[0].args[-1] == "not_a_string"
 
     def test_both_fields_are_reported_independently(
-        self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
         configure_identity_claims(name_claim="name", email_claim="email")
-        _patch_context(monkeypatch, subject="sub-1", claims={"sub": "sub-1"})
         with caplog.at_level(logging.WARNING):
-            resolve_mcp_principal()
+            principal_from_claims("sub-1", {"sub": "sub-1"})
         assert {r.args[0] for r in _claim_lines(caplog)} == {"display_name", "email"}
 
     def test_both_fields_on_the_same_claim_are_both_reported(
-        self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
         """Dedup is per field, so a shared key cannot hide the second field."""
         configure_identity_claims(name_claim="name", email_claim="name")
-        _patch_context(monkeypatch, subject="sub-1", claims={"sub": "sub-1"})
         with caplog.at_level(logging.WARNING):
-            resolve_mcp_principal()
+            principal_from_claims("sub-1", {"sub": "sub-1"})
         assert [r.args[0] for r in _claim_lines(caplog)] == ["display_name", "email"]
 
     def test_a_present_claim_says_nothing(
-        self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
         configure_identity_claims(name_claim="name", email_claim=None)
-        _patch_context(monkeypatch, subject="sub-1", claims={"name": "Ada"})
         with caplog.at_level(logging.WARNING):
-            assert resolve_mcp_principal().display_name == "Ada"
+            assert principal_from_claims("sub-1", {"name": "Ada"}).display_name == "Ada"
         assert _claim_lines(caplog) == []
 
     def test_an_unauthenticated_caller_says_nothing(
-        self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
         """No token means no claims to be missing; the fallback is intended."""
         configure_identity_claims(name_claim="name", email_claim=None)
-        _patch_context(monkeypatch, subject=None, claims=None)
         with caplog.at_level(logging.WARNING):
-            resolve_mcp_principal()
+            principal_from_claims(None, None)
         assert _claim_lines(caplog) == []
 
     def test_no_configured_claim_says_nothing(
-        self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
         configure_identity_claims(name_claim=None, email_claim=None)
-        _patch_context(monkeypatch, subject="sub-1", claims={"sub": "sub-1"})
         with caplog.at_level(logging.WARNING):
-            resolve_mcp_principal()
+            principal_from_claims("sub-1", {"sub": "sub-1"})
         assert _claim_lines(caplog) == []
 
     def test_reconfiguring_clears_the_warned_set(
-        self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
         """A reconfiguration is a new question and deserves a fresh answer."""
-        _patch_context(monkeypatch, subject="sub-1", claims={"sub": "sub-1"})
         with caplog.at_level(logging.WARNING):
             configure_identity_claims(name_claim="name", email_claim=None)
-            resolve_mcp_principal()
+            principal_from_claims("sub-1", {"sub": "sub-1"})
             configure_identity_claims(name_claim="name", email_claim=None)
-            resolve_mcp_principal()
+            principal_from_claims("sub-1", {"sub": "sub-1"})
         assert len(_claim_lines(caplog)) == 2
 
 
@@ -360,7 +286,11 @@ class TestServicePrincipals:
         from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 
         from markdown_vault_mcp._auth import build_bearer_auth
-        from markdown_vault_mcp._subject import get_claims, get_subject
+        from markdown_vault_mcp._subject import (
+            get_claims,
+            get_subject,
+            resolve_mcp_principal,
+        )
         from markdown_vault_mcp.config_sections.server import ServerConfig
 
         verifier = build_bearer_auth(
@@ -380,33 +310,16 @@ class TestServicePrincipals:
         assert principal.okf_actor("test") == "markdown-vault-mcp/test"
 
     @pytest.mark.parametrize("sub", [None, "", 7, False, [], {}])
-    def test_unusable_sub_never_promotes_client_identity(
-        self, monkeypatch: pytest.MonkeyPatch, sub: Any
-    ) -> None:
+    def test_unusable_sub_never_promotes_client_identity(self, sub: Any) -> None:
         configure_identity_claims(name_claim="name", email_claim="email")
-        _patch_context(
-            monkeypatch,
-            subject="client",
-            claims={"sub": sub, "client_id": "client", "name": "Agent", "email": "a@b"},
+        principal = principal_from_claims(
+            "client",
+            {"sub": sub, "client_id": "client", "name": "Agent", "email": "a@b"},
         )
-        principal = resolve_mcp_principal()
         assert principal == Principal("client", "Agent", "a@b", "service")
 
-    def test_authenticated_local_sub_is_not_the_no_auth_sentinel(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        _patch_context(monkeypatch, subject="local", claims={"sub": "local"})
-        assert resolve_mcp_principal().kind == "human"
-
-    def test_bound_service_subject_cannot_attest_as_human(self) -> None:
-        from markdown_vault_mcp._okf_write import (
-            resolve_human_subject,
-            resolve_verify_subject,
-        )
-
-        with bound_principal(Principal("service", None, None, "service")):
-            assert resolve_human_subject() is None
-            assert resolve_verify_subject() == "local"
+    def test_authenticated_local_sub_is_not_the_no_auth_sentinel(self) -> None:
+        assert principal_from_claims("local", {"sub": "local"}).kind == "human"
 
 
 @pytest.mark.small
@@ -431,11 +344,8 @@ class TestIssuerServiceMarkers:
             ),
         ],
     )
-    def test_application_token_is_a_service(
-        self, monkeypatch: pytest.MonkeyPatch, claims: dict[str, Any]
-    ) -> None:
-        _patch_context(monkeypatch, subject=claims["sub"], claims=claims)
-        principal = resolve_mcp_principal()
+    def test_application_token_is_a_service(self, claims: dict[str, Any]) -> None:
+        principal = principal_from_claims(claims["sub"], claims)
         assert principal == Principal(claims["sub"], None, None, "service")
         assert principal.okf_actor("test") == "markdown-vault-mcp/test"
 
@@ -456,54 +366,30 @@ class TestIssuerServiceMarkers:
             pytest.param({"sub": "user-7", "idtyp": ["app"]}, id="non-string-marker"),
         ],
     )
-    def test_user_token_stays_human(
-        self, monkeypatch: pytest.MonkeyPatch, claims: dict[str, Any]
-    ) -> None:
-        _patch_context(monkeypatch, subject="user-7", claims=claims)
-        assert resolve_mcp_principal() == Principal("user-7", None, None, "human")
-
-    def test_application_token_cannot_attest_as_human(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from markdown_vault_mcp._okf_write import resolve_human_subject
-
-        _patch_context(
-            monkeypatch, subject="app-1", claims={"sub": "app-1", "client_id": "app-1"}
+    def test_user_token_stays_human(self, claims: dict[str, Any]) -> None:
+        assert principal_from_claims("user-7", claims) == Principal(
+            "user-7", None, None, "human"
         )
-        with bound_principal(resolve_mcp_principal()):
-            assert resolve_human_subject() is None
 
 
 @pytest.mark.small
 class TestDeclaredServiceSubjects:
     """A subject the operator declares is a service, whatever the token says (#1480)."""
 
-    def test_declared_subject_is_a_service(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_declared_subject_is_a_service(self) -> None:
         configure_service_subjects(("4f7e-sa", "other"))
-        _patch_context(
-            monkeypatch,
-            subject="4f7e-sa",
-            claims={"sub": "4f7e-sa", "azp": "reporting-job"},
+        principal = principal_from_claims(
+            "4f7e-sa", {"sub": "4f7e-sa", "azp": "reporting-job"}
         )
-        principal = resolve_mcp_principal()
         assert principal == Principal("4f7e-sa", None, None, "service")
         assert principal.okf_actor("test") == "markdown-vault-mcp/test"
 
-    def test_declared_subject_keeps_git_attribution_claims(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_declared_subject_keeps_git_attribution_claims(self) -> None:
         configure_identity_claims(name_claim="name", email_claim="email")
         configure_service_subjects(("4f7e-sa",))
-        _patch_context(
-            monkeypatch,
-            subject="4f7e-sa",
-            claims={"sub": "4f7e-sa", "name": "Reports", "email": "r@example.org"},
-        )
-        assert resolve_mcp_principal() == Principal(
-            "4f7e-sa", "Reports", "r@example.org", "service"
-        )
+        assert principal_from_claims(
+            "4f7e-sa", {"sub": "4f7e-sa", "name": "Reports", "email": "r@example.org"}
+        ) == Principal("4f7e-sa", "Reports", "r@example.org", "service")
 
     def test_configuring_logs_the_count_not_the_subjects(
         self, caplog: pytest.LogCaptureFixture
@@ -513,29 +399,14 @@ class TestDeclaredServiceSubjects:
         assert "service_subjects_configured count=2" in caplog.text
         assert "4f7e-sa" not in caplog.text
 
-    def test_undeclared_subject_stays_human(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_undeclared_subject_stays_human(self) -> None:
         configure_service_subjects(("4f7e-sa",))
-        _patch_context(
-            monkeypatch, subject="user-7", claims={"sub": "user-7", "azp": "app"}
+        assert (
+            principal_from_claims("user-7", {"sub": "user-7", "azp": "app"}).kind
+            == "human"
         )
-        assert resolve_mcp_principal().kind == "human"
 
-    def test_reconfiguring_replaces_the_list(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        _patch_context(monkeypatch, subject="4f7e-sa", claims={"sub": "4f7e-sa"})
+    def test_reconfiguring_replaces_the_list(self) -> None:
         configure_service_subjects(("4f7e-sa",))
         configure_service_subjects(None)
-        assert resolve_mcp_principal().kind == "human"
-
-    def test_declared_subject_cannot_attest_as_human(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from markdown_vault_mcp._okf_write import resolve_human_subject
-
-        configure_service_subjects(("4f7e-sa",))
-        _patch_context(monkeypatch, subject="4f7e-sa", claims={"sub": "4f7e-sa"})
-        with bound_principal(resolve_mcp_principal()):
-            assert resolve_human_subject() is None
+        assert principal_from_claims("4f7e-sa", {"sub": "4f7e-sa"}).kind == "human"
