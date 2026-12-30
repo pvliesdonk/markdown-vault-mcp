@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import fnmatch
 import logging
 import re
 from pathlib import Path
@@ -11,6 +12,8 @@ from unittest.mock import MagicMock
 
 import pytest
 from fastmcp.exceptions import ToolError
+from hypothesis import given
+from hypothesis import strategies as st
 
 from markdown_vault_mcp._path_policy import (
     PathPolicy,
@@ -511,8 +514,6 @@ def test_closes_resolved_judges_the_spelling_and_the_given_real_location(
     ],
 )
 def test_glob_matcher_answers_as_fnmatch_does(name: str) -> None:
-    import fnmatch
-
     from markdown_vault_mcp._path_policy import closed_patterns
     from markdown_vault_mcp.utils import glob_matcher
 
@@ -520,3 +521,22 @@ def test_glob_matcher_answers_as_fnmatch_does(name: str) -> None:
     expected = any(fnmatch.fnmatch(name, p) for p in patterns)
     assert glob_matcher(patterns)(name) is expected
     assert glob_matcher(())(name) is False
+
+
+# Medium: Hypothesis reads files of its own.
+@pytest.mark.medium
+@given(
+    st.sampled_from(["[", "[!"]),
+    # No "!" here: fnmatch negates the set when an empty range precedes one.
+    st.text(alphabet="][-^aBz_", min_size=1, max_size=6),
+)
+def test_a_bracket_pattern_closes_what_fnmatch_matches_in_any_case(
+    opening: str, rest: str
+) -> None:
+    pattern = opening + rest
+    policy = PathPolicy(no_access=[pattern])
+    reference = re.compile(fnmatch.translate(pattern), re.IGNORECASE)
+    names = [*"[]!-^_abyzABYZ5", pattern, pattern.swapcase()]
+    assert [n for n in names if policy.closes(n)] == [
+        n for n in names if reference.match(n)
+    ]

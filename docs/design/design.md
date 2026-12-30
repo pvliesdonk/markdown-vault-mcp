@@ -2583,9 +2583,11 @@ is the one setting for what exists: an operator who sets it replaces the
 whole list, so `.obsidian/**,.trash/**` serves `.claude/` again (#828), and
 nothing is refused at startup. A folder matches when `<folder>/`
 does. Every pattern matches in any letter case (`any_case_glob` rewrites each
-letter to `[xX]`): a deny list fails closed, and on a case-insensitive file
-system, the macOS and Windows default, `.GIT/config` reaches the real `.git`
-and `Private/x.md` the real `private/`. On a case-sensitive file system this
+letter to `[xX]` and adds the other case of each letter in a bracket set, which
+it reads as `fnmatch` does, [reference](reference/python-fnmatch-sets.md)): a
+deny list fails closed, and on a case-insensitive file system, the macOS and
+Windows default, `.GIT/config` reaches the real `.git` and `Private/x.md` the
+real `private/`. On a case-sensitive file system this
 over-closes, which is the safe error. The real location catches a
 plain-named symbolic link into `.obsidian/`; a path whose real location is
 outside the vault is left to the containment guard below, and a vault that
