@@ -2618,6 +2618,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#when-a-release-fails" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a release fails
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#channels" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2838,6 +2849,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#when-a-release-fails" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a release fails
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#channels" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2972,23 +2994,43 @@ explains it.</p>
    compare its <code>notes-range-end</code> with the release delta so the notes cover
    every commit being released. Never press GitHub's "Update branch" on
    it; dispatch Release Prepare again instead.</li>
-<li><strong>Merge it.</strong> The merge is the release: the <strong>Release</strong> workflow tags
-   the commit, creates the GitHub release and publishes every channel.</li>
+<li><strong>Merge it.</strong> The merge is the release. The <strong>Release</strong> workflow first
+   builds and checks every artifact from the merged commit. Only when all of
+   that succeeds does it tag the commit, create the GitHub release and
+   publish. If a <code>check</code> or <code>build</code> job fails, nothing has been tagged or
+   published. See <a href="#when-a-release-fails">When a release fails</a>. Wait for
+   the tag before you dispatch Release Prepare again: until it exists, the
+   next version is computed from one that was never released.</li>
 <li><strong>Verify the fan-out.</strong> Each publish runs as its own job in the Release
-   workflow: <code>publish-pypi</code>, <code>publish-docker</code>, <code>publish-linux-packages</code> and
-   <code>publish-mcpb</code> on every release; <code>publish-plugin-zip</code> when the project
-   ships the Claude Code plugin channel; <code>publish-claude-plugin</code> and
-   <code>publish-registry</code> only for a stable release that is the newest one
-   (a release candidate, or a patch to an older series, skips both by
-   design). The documentation site deploys for the new version. A failed
-   publish job can be re-run from the workflow run; the tag and release
-   already exist, and every job derives from the reviewed version string,
-   so a re-run publishes the same artefacts.</li>
+   workflow: <code>publish-pypi</code>, <code>publish-docker</code> and <code>publish-github-assets</code>
+   (wheel, <code>sdist</code>, SBOM, <code>.deb</code>/<code>.rpm</code>, <code>.mcpb</code> bundle and plugin zip) on
+   every release; <code>publish-claude-plugin</code> and <code>publish-registry</code> only for a
+   stable release that is the newest one (a release candidate, or a patch
+   to an older series, skips both by design). The documentation site
+   deploys for the new version.</li>
 <li><strong>If the release was cut from a <code>release/X.Y</code> branch</strong>, expect the
    automated pull request that ports the release back to <code>main</code>, and
    merge it with a merge commit. See
    <a href="#stabilisation-branches">Stabilisation branches</a>.</li>
 </ol>
+<h2 id="when-a-release-fails">When a release fails<a class="headerlink" href="#when-a-release-fails" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Before the tag</strong> (a <code>check</code> or <code>build</code> job, or the promotion guard in
+  the <code>release</code> job): there is no tag and no GitHub release. If the cause
+  was outside the repository, such as a failed download, choose <strong>Re-run
+  failed jobs</strong> on the workflow run. If the code needs a fix, first merge a
+  revert of the release pull request, then the fix, and dispatch Release
+  Prepare again. Without the revert, Release Prepare counts from the version
+  that was never tagged and skips a number.</li>
+<li><strong>After the tag</strong> (a <code>publish-*</code> job): choose <strong>Re-run failed jobs</strong>. The
+  jobs upload the files that were built and checked before the tag. Don't
+  choose <strong>Re-run all jobs</strong>: it would build them again, so the <code>check</code> job
+  refuses a version that is already tagged.</li>
+</ul>
+<p>To rehearse a build before you merge, run <strong>Pre-release check</strong> from the
+Actions tab on any branch. It runs the same build and the same checks, and
+publishes nothing unless you ask it to attach the bundle to a throwaway
+pre-release.</p>
 <h2 id="channels">Channels<a class="headerlink" href="#channels" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -3085,9 +3127,10 @@ failure that was not the code.</p>
 <p>The release pull request is an ordinary pull request: full CI runs on it,
 and the reviewer checks the computed version against the breaking-change
 policy and reads the changelog section in the diff. Merging it is the
-release decision. On merge, the <strong>Release</strong> workflow tags the merge
-commit and creates the GitHub release, then hands off to the publish
-fan-out; every publish gate derives from the reviewed version string.</p>
+release decision. On merge, the <strong>Release</strong> workflow builds and checks
+everything from the merge commit, tags that commit and creates the GitHub
+release, then hands the built files to the publish fan-out. Every publish
+gate derives from the reviewed version string.</p>
 <p>Two rules keep the flow sound:</p>
 <ul>
 <li>Never press GitHub's "Update branch" button on a release pull request.
