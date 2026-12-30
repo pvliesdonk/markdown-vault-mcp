@@ -311,6 +311,7 @@ jobs:
       # or pending-marker deferral.  rc docs never deploy, so
       # rc bodies link the page at the tag on GitHub instead of the site.
       - name: Compose the release body (summary, docs, compare, changelog)
+        id: body
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.release.outputs.tag }}
@@ -329,6 +330,12 @@ jobs:
               | sort -V | awk -v t="$TAG" '$0 == t { print p; exit } { p = $0 }'
           )
           body=$(gh release view "$TAG" --json body --jq .body)
+          # A re-run of this job finds the body that the first run composed;
+          # knope's own section never links the changelog at the tag.
+          if [[ "$body" == *"/blob/${TAG}/CHANGELOG.md)"* ]]; then
+            echo "the body of ${TAG} is already composed"
+            exit 0
+          fi
           # The page's marked summary block for this release, if the page in
           # the tagged tree carries one.  The skill keys everything on the
           # target's STABLE version — an rc drafts its stable's page and
@@ -450,9 +457,13 @@ jobs:
       - name: Download build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
-          name: dist
+          artifact-ids: ${{ needs.build.outputs.dist-id }}
           path: dist/
 
+      # Safe to run again: PyPI answers 200 and changes nothing for a file it
+      # already has with the same contents.  `skip-existing` stays unset,
+      # because it goes by the file name alone and would pass over a file with
+      # other contents (docs/design/reference/repeated-publishing.md).
       - name: Publish to PyPI
         # v1.14.2 or newer is a hard floor, not a routine bump.  The action
         # runs `twine check` on every file before upload, using the twine it
@@ -676,7 +687,7 @@ jobs:
       - name: Download the image's SBOM
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
-          name: docker-sbom
+          artifact-ids: ${{ needs.build.outputs.docker-sbom-id }}
 
       - name: Attest Docker SBOM
         uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e  # v4
@@ -698,23 +709,23 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
-          name: dist
+          artifact-ids: ${{ needs.build.outputs.dist-id }}
           path: assets/
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
-          name: sbom
+          artifact-ids: ${{ needs.build.outputs.sbom-id }}
           path: assets/
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
-          name: mcpb-bundle
+          artifact-ids: ${{ needs.build.outputs.mcpb-bundle-id }}
           path: assets/
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
-          name: plugin-zip
+          artifact-ids: ${{ needs.build.outputs.plugin-zip-id }}
           path: assets/
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
-          name: linux-packages
+          artifact-ids: ${{ needs.build.outputs.linux-packages-id }}
           path: assets/
       - name: Upload to GitHub Release
         env:

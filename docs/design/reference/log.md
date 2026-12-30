@@ -2,6 +2,9 @@
 
 ## 2026-12-30
 
+- Added: [Publishing the same release a second time](repeated-publishing.md)
+  for #3195, from the source of PyPI, twine, knope and the MCP Registry and
+  from GitHub's documentation. Observed: knope's repeated `tag-release`.
 - Updated: [FastMCP 4 protocol and server behaviour](fastmcp-4.md) for #3203,
   from PrefectHQ/fastmcp#7785: from 4.2.12 on, the server refuses to ask for
   input the client did not declare. Observed: both refusals' texts, on 4.2.11
