@@ -1,10 +1,10 @@
-"""``[[tool.mypy.overrides]]`` only silences untyped third-party imports (template-owned).
+"""``[[tool.mypy.overrides]]`` only silences untyped third-party imports.
 
 ``pyproject.toml`` gives a project the ``PROJECT-MYPY-OVERRIDES`` block for
 the libraries it imports that ship no types.  An override there may set
 ``ignore_missing_imports = true`` and nothing else, and may not name this
 project's own package or ``tests``: anything more would loosen the
-``mypy src/ tests/`` gate the template ships.  Type a test helper instead of
+``mypy src/ tests/`` gate.  Type a test helper instead of
 relaxing ``tests.*``.
 """
 
@@ -53,6 +53,7 @@ def findings(config: dict[str, Any]) -> list[str]:
     return problems
 
 
+@pytest.mark.medium  # reads pyproject.toml
 @pytest.mark.xfail(
     strict=True,
     reason="tests.* keeps ignore_errors until the suite is typed (#2254)",
@@ -73,11 +74,13 @@ def _config(*overrides: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@pytest.mark.small
 def test_third_party_import_override_is_clean() -> None:
     override = {"module": ["lxml", "lxml.*"], "ignore_missing_imports": True}
     assert findings(_config(override)) == []
 
 
+@pytest.mark.small
 def test_relaxing_tests_is_named() -> None:
     override = {"module": "tests.*", "disable_error_code": ["no-untyped-def"]}
     problems = findings(_config(override))
@@ -85,11 +88,13 @@ def test_relaxing_tests_is_named() -> None:
     assert any("names tests.*" in p for p in problems)
 
 
+@pytest.mark.small
 def test_ignoring_own_package_is_named() -> None:
     override = {"module": ["my_server.legacy"], "ignore_missing_imports": True}
     assert any("names my_server.legacy" in p for p in findings(_config(override)))
 
 
+@pytest.mark.small
 def test_ignore_errors_is_named() -> None:
     override = {"module": "requests", "ignore_errors": True}
     problems = findings(_config(override))
