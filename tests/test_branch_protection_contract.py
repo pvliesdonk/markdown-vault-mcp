@@ -100,6 +100,7 @@ def test_other_branch_rulesets_do_not_require_up_to_date_branches(path: Path) ->
     )
 
 
+@pytest.mark.medium
 def test_integration_branches_require_ci_success_alone() -> None:
     ruleset = json.loads(
         (RULESETS / "protect-integration-branches.json").read_text(encoding="utf-8")
@@ -109,6 +110,7 @@ def test_integration_branches_require_ci_success_alone() -> None:
     assert contexts == ["CI Success"]
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("event", ["push", "pull_request"])
 def test_ci_runs_on_integration_branches(event: str) -> None:
     branches = _triggers("ci.yml")[event]["branches"]
@@ -118,6 +120,7 @@ def test_ci_runs_on_integration_branches(event: str) -> None:
     )
 
 
+@pytest.mark.medium
 def test_release_ignores_integration_branches() -> None:
     data = yaml.safe_load((WORKFLOWS / "release.yml").read_text(encoding="utf-8"))
     guards = " ".join(str(job.get("if", "")) for job in data["jobs"].values())
@@ -201,19 +204,13 @@ def test_the_merge_method_check_runs_on_pushes_to_main_alone() -> None:
 @pytest.mark.medium
 def test_no_push_to_main_goes_without_a_ci_run() -> None:
     # The merge-method job reads the commits of its own push only, so a push
-    # whose run is filtered out or cancelled is never read.
+    # whose run is filtered out is never read. That no such run is cancelled
+    # is checked in test_workflow_concurrency.py.
     data = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))
     push = data[True]["push"]  # PyYAML reads the key `on` as a boolean
 
     assert set(push) == {"branches"}
     assert "main" in push["branches"]
-    assert data["concurrency"] == {
-        "group": (
-            "${{ github.workflow }}-${{ github.event_name == 'pull_request'"
-            " && github.ref || github.sha }}"
-        ),
-        "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
-    }
 
 
 @pytest.mark.medium
