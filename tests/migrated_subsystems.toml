@@ -79,6 +79,7 @@ source = [
     "src/markdown_vault_mcp/_transfer_links.py",
     "src/markdown_vault_mcp/_transfer_routes.py",
     "src/markdown_vault_mcp/_transfer_store.py",
+    "src/markdown_vault_mcp/_url.py",
 ]
 tests = [
     "tests/test_auth_advertised_scopes.py",
@@ -390,4 +391,64 @@ source = [
 tests = [
     "tests/test_cli_*.py",
     "tests/test_http_logging.py",
+]
+
+# Left out of the source list, because most of what they do is disk, a thread
+# or a whole server, and their tests are medium for it:
+# - server.py and _server_wiring.py put a whole server together;
+# - prompts.py reads the prompt files from the disk;
+# - _transfer_sink.py hands the vault's work to a thread.
+# _jobs.py, domain.py and _tools/git.py are left out above, each with the
+# subsystem it works for.
+[[subsystem]]
+name = "mcp-layer"
+issue = 2868
+source = [
+    "src/markdown_vault_mcp/_debug.py",
+    "src/markdown_vault_mcp/_icons.py",
+    "src/markdown_vault_mcp/_instructions.py",
+    "src/markdown_vault_mcp/_instructions_builder.py",
+    "src/markdown_vault_mcp/_read_payloads.py",
+    "src/markdown_vault_mcp/_server_apps.py",
+    "src/markdown_vault_mcp/_server_deps.py",
+    "src/markdown_vault_mcp/_server_info.py",
+    "src/markdown_vault_mcp/_server_queryable.py",
+    "src/markdown_vault_mcp/_skills.py",
+    "src/markdown_vault_mcp/_tool_boundary.py",
+    "src/markdown_vault_mcp/_tool_visibility.py",
+    "src/markdown_vault_mcp/_tools/_common.py",
+    "src/markdown_vault_mcp/_tools/_outcomes.py",
+    "src/markdown_vault_mcp/_tools/graph.py",
+    "src/markdown_vault_mcp/_tools/index.py",
+    "src/markdown_vault_mcp/_tools/query.py",
+    "src/markdown_vault_mcp/_tools/reader.py",
+    "src/markdown_vault_mcp/_tools/summarize.py",
+    "src/markdown_vault_mcp/_tools/writer.py",
+    "src/markdown_vault_mcp/_vault_app_tools.py",
+    "src/markdown_vault_mcp/_vault_apps.py",
+    "src/markdown_vault_mcp/_write_tools.py",
+    "src/markdown_vault_mcp/resources.py",
+    "src/markdown_vault_mcp/tools.py",
+]
+tests = [
+    "tests/test_debug.py",
+    "tests/test_instructions.py",
+    "tests/test_instructions_builder.py",
+    "tests/test_model_facing_*.py",
+    "tests/test_prompts.py",
+    "tests/test_read_etag.py",
+    "tests/test_read_payloads.py",
+    "tests/test_resources.py",
+    "tests/test_served_skills.py",
+    "tests/test_server.py",
+    "tests/test_server_apps.py",
+    "tests/test_server_deps.py",
+    "tests/test_server_info.py",
+    "tests/test_server_queryable.py",
+    "tests/test_summarize_tool.py",
+    "tests/test_template_prompt.py",
+    "tests/test_tool_*.py",
+    "tests/test_tools_*.py",
+    "tests/test_vault_app*.py",
+    "tests/test_write_tool_enumeration.py",
 ]
