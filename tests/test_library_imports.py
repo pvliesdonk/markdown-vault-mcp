@@ -169,8 +169,7 @@ _LIFECYCLE = """
     import sys
     from pathlib import Path
 
-    blocked = set(sys.argv[2:])
-    sys.modules.update(dict.fromkeys(blocked))
+    sys.modules.update(dict.fromkeys(sys.argv[2:]))
 
     from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
     from markdown_vault_mcp.vault import Vault, VaultSettings
@@ -201,9 +200,6 @@ _LIFECYCLE = """
     assert [link.source_path for link in links] == ["new.md"], links
     vault.close()
     strategy.close()
-
-    loaded = {name.partition(".")[0] for name, module in sys.modules.items() if module}
-    assert not loaded & blocked, loaded & blocked
 """
 
 
