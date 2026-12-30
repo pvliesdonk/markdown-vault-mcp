@@ -7,9 +7,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 import markdown_vault_mcp._server_apps as apps
 
 
+@pytest.mark.small
 def test_all_view_modules_reach_served_html() -> None:
     """Every view partial's ``/*@@FILE:views/*.js@@*/`` marker must survive
     assembly into the served app.html.
@@ -28,6 +31,7 @@ def test_all_view_modules_reach_served_html() -> None:
         assert banner in html, f"view module missing from served HTML: {banner}"
 
 
+@pytest.mark.medium
 def test_build_check_is_clean() -> None:
     """The committed app.src.html matches the spa/ partials (offline --check)."""
     repo = Path(__file__).resolve().parent.parent
