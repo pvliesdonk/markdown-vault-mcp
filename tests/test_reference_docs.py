@@ -62,8 +62,8 @@ def _report_expired(references: list[Reference], today: dt.date) -> None:
         reason = expiry(ref, today)
         if reason:
             warnings.warn(
-                f"{ref.path.name} is {reason} — re-research it with the "
-                "researching-references skill rather than trusting it",
+                f"{ref.path.relative_to(REPO_ROOT)} is {reason} — re-research it "
+                "with the researching-references skill rather than trusting it",
                 stacklevel=1,
             )
 
@@ -80,7 +80,7 @@ def test_expired_references_are_surfaced_as_warnings() -> None:
 @_REPORTED
 def test_an_expired_reference_is_reported_without_failing_the_run() -> None:
     meta: dict[str, object] = {"stale_after": "2026-11-21"}
-    reference = Reference(path=Path("x.md"), meta=meta, body="")
+    reference = Reference(path=ROOT / "x.md", meta=meta, body="")
 
     # Where a warning is an error, the call raises instead of being recorded.
     with warnings.catch_warnings(record=True) as reported:
@@ -88,9 +88,9 @@ def test_an_expired_reference_is_reported_without_failing_the_run() -> None:
         assert reported == []
         _report_expired([reference], dt.date(2026, 11, 21))
 
-    assert [str(entry.message)[:32] for entry in reported] == [
-        "x.md is stale since 2026-11-21 ("
-    ]
+    (entry,) = reported
+    expired = "docs/design/reference/x.md is stale since 2026-11-21"
+    assert expired in str(entry.message)
 
 
 @pytest.mark.parametrize(
