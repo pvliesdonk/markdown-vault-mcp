@@ -9,7 +9,9 @@
 # A migration batch adds its subsystem in the same pull request that migrates
 # its tests. Patterns are repository-relative POSIX paths matched with
 # fnmatch, where `*` also matches `/`. A source file belongs to one
-# subsystem; every pattern must match a file. scripts/migrated_subsystems.py
+# subsystem; every pattern must match a file. An entry for tests of the
+# repository itself (its scripts, workflows and test tools) has no `source`:
+# patch coverage measures src/markdown_vault_mcp only (#3118). scripts/migrated_subsystems.py
 # reads this file; `git ls-files | python3 scripts/migrated_subsystems.py
 # --check` validates it, and tests/test_migrated_subsystems.py runs that check.
 #
@@ -451,4 +453,21 @@ tests = [
     "tests/test_tools_*.py",
     "tests/test_vault_app*.py",
     "tests/test_write_tool_enumeration.py",
+]
+
+[[subsystem]]
+name = "test-tooling"
+issue = 3118
+tests = [
+    "tests/test_check_property_test_run.py",
+    "tests/test_hypothesis_budget.py",
+    "tests/test_large_tests.py",
+    "tests/test_migrated_subsystems.py",
+    "tests/test_mypy_overrides.py",
+    "tests/test_mypy_probe.py",
+    "tests/test_quarantine.py",
+    "tests/test_size_guard.py",
+    "tests/test_structural_gate.py",
+    "tests/test_test_selection.py",
+    "tests/test_timer_guard.py",
 ]

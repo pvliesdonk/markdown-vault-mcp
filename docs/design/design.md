@@ -9649,7 +9649,9 @@ later test on the same worker and writes into the log that test captures
 
 `tests/migrated_subsystems.toml` lists the migrated subsystems, each by the
 source files it owns and its test files, as path patterns; a source file
-belongs to one subsystem (#2858). A migration batch adds its subsystem to the
+belongs to one subsystem (#2858). An entry for tests of the repository itself,
+such as its scripts, workflows and test tools, names no source files (#3118).
+A migration batch adds its subsystem to the
 list in the pull request that migrates its tests. From then on, the plugin
 `tests/fixtures/migrated_subsystems.py` fails collection when a test in one of
 the subsystem's test files carries no size marker, and the subsystem's source

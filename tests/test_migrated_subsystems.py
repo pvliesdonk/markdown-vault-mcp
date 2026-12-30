@@ -50,6 +50,15 @@ def test_an_entry_reads_as_a_subsystem() -> None:
 
 
 @pytest.mark.small
+def test_an_entry_for_tests_of_the_repository_names_no_source() -> None:
+    [entry] = parse('[[subsystem]]\nname = "x"\nissue = 1\ntests = ["tests/a.py"]\n')
+
+    assert is_migrated_test("tests/a.py", [entry])
+    assert source_files([entry], ["tests/a.py"]) == []
+    assert problems([entry], ["tests/a.py"]) == []
+
+
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("text", "message"),
     [
@@ -71,6 +80,10 @@ def test_an_entry_reads_as_a_subsystem() -> None:
             "tests must be a non-empty list",
         ),
         (
+            '[[subsystem]]\nname = "x"\nissue = 1\nsource = ["a"]\n',
+            "tests must be a non-empty list",
+        ),
+        (
             '[[subsystem]]\nname = "x"\nissue = 1\nsource = ["a"]\ntests = ["b"]\n'
             "owner = 1\n",
             "unknown keys",
@@ -86,6 +99,7 @@ def test_an_entry_reads_as_a_subsystem() -> None:
         "issue-not-a-number",
         "empty-source",
         "empty-pattern",
+        "no-tests",
         "unknown-entry-key",
         "duplicate-name",
     ],

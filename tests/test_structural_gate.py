@@ -1,9 +1,8 @@
-"""Structural-health gate: behavioural, wiring, and anti-drift tests.
+"""The structural gate: strict on changed lines, lenient on the rest.
 
-These run inside the rendered project's suite (and any downstream's suite that
-keeps the structural gate enabled), continuously verifying that this project's
-own rendered gate artifacts (pre-commit hook, CI job, pyproject, AGENTS.md) are
-wired correctly. Only rendered when ``enable_structural_gate`` is true.
+The rules it adds to the project's own ruff selection, that diff-quality hands
+them to ruff, and that the pre-push hook, CI and ``AGENTS.md`` use the one
+script.
 """
 
 from __future__ import annotations
@@ -12,10 +11,16 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
-# Canonical structural ruff selection — MUST stay byte-identical to the string
-# in .pre-commit-config.yaml, .github/workflows/ci.yml, and AGENTS.md. The
-# anti-drift test in this module enforces that.
+import pytest
+import yaml
+
+# Each test starts ruff, git or the script, or reads the repository's files.
+pytestmark = pytest.mark.medium
+
+# The rules the gate adds, as scripts/structural_gate.sh and AGENTS.md write
+# them; test_the_script_and_the_instructions_add_the_same_rules holds both.
 STRUCTURAL = "C901,PLR0911,PLR0912,PLR0913,PLR0915,S"
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -75,40 +80,24 @@ def _ruff(args: list[str], target: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_structural_rule_fires_only_as_overlay(tmp_path: Path) -> None:
-    """C901 fires under --extend-select but NOT under the base project config.
-
-    Guards the core invariant: strict-on-diff, lenient-on-repo. If someone
-    promotes these rules into the whole-repo `select`, the base run starts
-    reporting C901 and this test fails.
-    """
+@pytest.mark.parametrize(
+    ("rule", "code"),
+    [
+        ("C901", OVER_COMPLEX),
+        # Outside tests/, whose per-file ignores would allow the assert.
+        ("S101", "def check(x):\n    assert x\n    return x\n"),
+    ],
+    ids=["complexity", "security"],
+)
+def test_a_structural_rule_is_not_in_the_projects_own_selection(
+    tmp_path: Path, rule: str, code: str
+) -> None:
+    """In the project's selection it would report the whole repository."""
     target = tmp_path / "snippet.py"
-    target.write_text(OVER_COMPLEX)
+    target.write_text(code)
 
-    overlay = _ruff([f"--extend-select={STRUCTURAL}"], target)
-    base = _ruff([], target)
-
-    assert "C901" in overlay.stdout, f"overlay should flag C901:\n{overlay.stdout}"
-    assert "C901" not in base.stdout, f"base config must NOT flag C901:\n{base.stdout}"
-
-
-def test_security_rules_are_overlay_only(tmp_path: Path) -> None:
-    """The `S` (security) family fires under --extend-select but NOT under the
-    base config — the same strict-on-diff/lenient-on-repo invariant as C901, for
-    the other high-stakes cluster. If `S` were promoted into the whole-repo
-    `select`, the tests/** per-file-ignores would silently become load-bearing
-    for the entire repo lint, not just the gate; this test fails first.
-    """
-    target = tmp_path / "insecure.py"
-    # `assert` trips S101; the snippet lives outside tests/, so the tests/**
-    # per-file-ignores do not apply and the overlay's `S` is free to fire.
-    target.write_text("def check(x):\n    assert x\n    return x\n")
-
-    overlay = _ruff([f"--extend-select={STRUCTURAL}"], target)
-    base = _ruff([], target)
-
-    assert "S101" in overlay.stdout, f"overlay should flag S101:\n{overlay.stdout}"
-    assert "S101" not in base.stdout, f"base config must NOT flag S101:\n{base.stdout}"
+    assert rule in _ruff([f"--extend-select={STRUCTURAL}"], target).stdout
+    assert rule not in _ruff([], target).stdout
 
 
 def _git(args: list[str], cwd: Path) -> None:
@@ -172,76 +161,50 @@ def test_options_reach_ruff_and_gate_is_diff_scoped(tmp_path: Path) -> None:
     )
 
 
-def _structural_hook_block(text: str) -> str:
-    """The `structural-diff-gate` hook's own YAML block, sliced out of the config.
-
-    Whole-file `in text` checks are too weak here: `types: [python]`,
-    `language: system` and friends also appear in the ruff/mypy hooks, so
-    dropping one from THIS hook would still leave it present elsewhere and the
-    assertion would pass. Slice from this hook's `- id:` to the next one and
-    assert inside that window instead.
-    """
-    start = text.index("- id: structural-diff-gate")
-    # End at whichever comes first: the next hook, or the next repo block (this
-    # hook is currently last in `- repo: local`, so the repo boundary is the
-    # real terminator today).
-    ends = [
-        pos
-        for marker in ("\n      - id:", "\n  - repo:")
-        if (pos := text.find(marker, start)) != -1
-    ]
-    return text[start : min(ends)] if ends else text[start:]
+def _yaml(path: str) -> dict[Any, Any]:
+    loaded = yaml.safe_load((REPO_ROOT / path).read_text(encoding="utf-8"))
+    assert isinstance(loaded, dict)
+    return loaded
 
 
-def test_precommit_config_wires_pre_push_hook() -> None:
-    text = (REPO_ROOT / ".pre-commit-config.yaml").read_text()
-    assert "default_install_hook_types: [pre-commit, pre-push]" in text
-    assert "id: structural-diff-gate" in text
+def test_the_pre_push_hook_runs_the_script() -> None:
+    config = _yaml(".pre-commit-config.yaml")
+    hooks = {hook["id"]: hook for repo in config["repos"] for hook in repo["hooks"]}
+    hook = hooks["structural-diff-gate"]
 
-    block = _structural_hook_block(text)
-    assert "stages: [pre-push]" in block
-    assert "language: system" in block
-    # Mirrors the script's no-Python skip: no Python in the push → hook does
-    # not run.
-    assert "types: [python]" in block
-    # The hook delegates to the shared script (one implementation for hook and
-    # CI); the diff-quality command itself is asserted on the script below.
-    assert "entry: bash scripts/structural_gate.sh" in block
+    assert config["default_install_hook_types"] == ["pre-commit", "pre-push"]
+    assert hook["stages"] == ["pre-push"]
+    assert hook["language"] == "system"
+    assert hook["entry"] == "bash scripts/structural_gate.sh"
+    # Without Python in the push there is nothing to measure.
+    assert hook["types"] == ["python"]
 
 
-def test_ci_has_structure_job() -> None:
-    text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text()
-    assert "structure:" in text
-    # CI runs the same shared script as the pre-push hook, pinning the compare
-    # branch to the PR's real base via the script's env override.
-    assert "scripts/structural_gate.sh" in text
-    assert "STRUCTURAL_GATE_BASE" in text
-    # PR-only, like the diff-cover patch-coverage steps.
-    assert "github.event_name == 'pull_request'" in text
+def test_ci_runs_the_script_against_the_base_of_the_pull_request() -> None:
+    jobs = _yaml(".github/workflows/ci.yml")["jobs"]
+    job = jobs["structure"]
+    step = job["steps"][-1]
+
+    assert job["if"] == "github.event_name == 'pull_request'"
+    assert step["run"] == "bash scripts/structural_gate.sh"
+    assert step["env"] == {
+        "STRUCTURAL_GATE_BASE": "origin/${{ github.base_ref }}",
+    }
+    assert "structure" in jobs["ci-success"]["needs"]
 
 
-def test_claudemd_documents_the_gate_command() -> None:
-    text = (REPO_ROOT / "AGENTS.md").read_text()
-    assert "diff-quality" in text
-    assert f"--extend-select={STRUCTURAL}" in text
-    # Advisory audit + eyes content present. Split, not `and`-joined, so a
-    # failure names which tool went missing instead of a bare AssertionError.
-    assert "radon" in text
-    assert "vulture" in text
-    assert "Why it compounds" in text  # decay-issue template marker
+@pytest.mark.parametrize("path", ["scripts/structural_gate.sh", "AGENTS.md"])
+def test_the_script_and_the_instructions_add_the_same_rules(path: str) -> None:
+    text = (REPO_ROOT / path).read_text(encoding="utf-8")
+    assert "diff-quality --violations=ruff.check" in text
+    assert f'--options="--extend-select={STRUCTURAL}"' in text
 
 
-def test_structural_select_string_is_identical_across_surfaces() -> None:
-    """The select string lives in the shared script (which the pre-commit hook
-    and the CI job both execute) and in AGENTS.md's documented command; drift
-    between them is a silent gate weakening. Assert both carry the canonical
-    string verbatim.
-    """
-    needle = f"--extend-select={STRUCTURAL}"
-    script = (REPO_ROOT / "scripts" / "structural_gate.sh").read_text()
-    claudemd = (REPO_ROOT / "AGENTS.md").read_text()
-    for name, text in [("structural_gate.sh", script), ("AGENTS.md", claudemd)]:
-        assert needle in text, f"{name} missing canonical structural select"
+def test_the_instructions_name_the_audit_and_the_decay_form() -> None:
+    text = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    assert "radon cc" in text
+    assert "vulture src/" in text
+    assert "Why it compounds" in text
 
 
 def _print_base(repo: Path, env: dict[str, str] | None = None) -> str:
