@@ -9684,9 +9684,8 @@ marked `small` or `medium` fails collection (#2796).
 ### Interfaces
 
 - The package's export surface is strict: it is guarded by
-  `tests/public_import_surface.txt`, and the library north star called for in
-  [#2464](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2464)
-  defines it.
+  `tests/public_import_surface.txt`, and the
+  [library north star](library-north-star.md) says what belongs in it.
 - Internal units are tested too, including modules with a leading
   underscore. Each unit is tested through the interface it offers its
   callers, never through another unit's internals, and never by patching

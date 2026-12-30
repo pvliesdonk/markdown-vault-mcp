@@ -6,7 +6,7 @@
   - versioned vaults without Git ([#1474](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1474));
   - the [version-control north star](version-control-north-star.md), which says "Version control and storage are different things";
   - the [OKF north star](okf-north-star.md);
-  - the library north star ([#2540](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2540)).
+  - the [library north star](library-north-star.md).
 
 **The server serves a vault. What it serves is a representation, and the storage behind it is a choice.** The account holder's words: "the server *serves*/*presents* an okf bundle. That is just a representation of what is actually stored on disk, with a direct projection of the filesystem just *one* possible implementation. It could also come from a database" (28 November 2026). A tree of files is one store and a database another. Search, OKF and the tools work on what the server presents, not on how it is stored.
 
@@ -105,4 +105,4 @@ The measured operating envelope is the documented capacity, not a budget. The ac
 - **Version control** owns the vault's history and exchange. This document owns where content lives and what the server sees. The vault version control records is the vault the server serves, since the vault cannot hold anything the server does not see.
 
 - **OKF** owns what a bundle means. This document owns what the server sees, which is what the presented bundle is made from. The OKF north star separates the stored bundle from the presented one in the same pull request that adopts this document.
-- **The library** owns which of these contracts are public, and whether they are supported for anyone to implement ([#2540](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2540)). This document owns what the contracts mean.
+- **The library** owns which of these contracts are public, and whether they are supported for anyone to implement ([library north star](library-north-star.md)). This document owns what the contracts mean.

@@ -208,25 +208,23 @@ this (3 November 2026). The client depends on MCP only by convenience; a later
 version drops it, leaving shared protocol definitions ([#2015][2015]).
 
 `derived` — So the package splits into separate distributions in one repository:
-a library free of FastMCP and pvl-core, `markdown-vault-mcp` as the server, and a
-remote client, all at one version with exact pins. That needed template support
-([fastmcp-server-template#855](https://github.com/pvliesdonk/fastmcp-server-template/issues/855)),
-which this project now builds itself (§ Independence from the template and pvl-core),
-import independence (including [#2016][2016]) and a CLI whose local and remote
+a library free of FastMCP, `markdown-vault-mcp` as the server, and a remote
+client, all at one version with exact pins. The
+[library north star](library-north-star.md) holds that destination. It needs
+release support for several distributions ([#3186][3186]), import independence (including [#2016][2016]) and a CLI whose local and remote
 paths are separate. [Refinement #1472][1472] turned that into features under
 [epic #1471][1471]; GitHub holds them and their dependencies.
 
 `derived` — Order: import independence ([#2018][2018]) comes first because it
 is unblocked, and the #1473 experiment showed it is small. It also proves the
 library can stand alone before anything is renamed. The distribution split
-([#2019][2019]) waits on it and on the support for several distributions this
-project now builds itself (§ Independence from the template and pvl-core). The declared surface
+([#2019][2019]) waits on it, on the library north star ([#2540][2540]) and on
+release support for several distributions ([#3186][3186]), which waits on the
+release north star ([#2547][2547]). The declared surface
 ([#1436][1436]) and the consumer documentation ([#2021][2021]) follow the split,
 so they describe the library's own import package rather than paths that move.
-The client distribution ([#2000][2000]) stays in `020` because the owner wants
-it thought through together with the library. It ships only if
-[#2016][2016] and that support land in time; the release workflow
-unassigns it otherwise.
+The client distribution ([#2000][2000]) follows in a later package
+(§ Revisions, 30 December 2026).
 
 `derived` — The announced library removals in [#1225][1225] and [#1236][1236]
 shipped with `010`, so the declared contract in [#1436][1436] describes the
@@ -254,17 +252,17 @@ subsystem is always made against its adopted north star, a decision the north
 star does not support reopens it instead of being settled in one session or
 pull request, and any contributor or agent working from a clone meets that
 rule in the repository. OKF, version control, and storage and search have
-adopted north stars. The library, the release system (whose vision document
-was never adopted) and the documentation system each have an issue for
-writing theirs, and vault views has none by the owner's choice
+adopted north stars, and so has the library. The release system (whose vision
+document was never adopted) and the documentation system each have an issue
+for writing theirs, and vault views has none by the owner's choice
 ([registry](north-stars.md)). [Refinement #2461][2461] decides
 which subsystems need one, in what order, and how the rule is enforced. Each
 candidate gets a review first: OKF ([#2459][2459], which reopens the existing
 one), git integration ([#2462][2462], which led to the version-control north
 star), storage and search ([#2463][2463], which led to
 [#2538][2538], writing its north star), the
-library and its public surface ([#2464][2464], which led to
-[#2540][2540]), the release system
+library and its public surface ([#2464][2464], which led to the
+[library north star](library-north-star.md)), the release system
 ([#2465][2465], whose vision document was never adopted; it led to
 [#2547][2547]), vault views
 ([#2466][2466], which decided against one) and the documentation system
@@ -958,7 +956,8 @@ is one higher, so that OKF v0.3 conformance takes `025` (§ Revisions).
   vocabulary that names no engine ([#2502][2502], [#2506][2506]), with
   [#2224][2224] (§ Revisions, 9 December 2026).
 - **[029 first-class-library](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/13)**:
-  the `027` of the sections above.
+  (major) the `027` of the sections above, without the client distribution
+  (§ Revisions, 30 December 2026).
 - **[030 submodules-read](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/15)**:
   the `028` of the sections above.
 - **[032 okf-provenance](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/29)**
@@ -2113,6 +2112,31 @@ the measure for the size of one pull request.
 new branch from `main` (quoted in § Tests that are small and at the right
 level). The first branch therefore reached `main` before the epic was done.
 
+### 30 December 2026 — the library north star, and what it changes in `029`
+
+`stated` — The owner agreed to each of the agent's proposals (30 December 2026,
+recorded on [#2540][2540]). On the package:
+- the library north star is written before the rest of `029` is refined, and
+  [#2018][2018] goes ahead meanwhile;
+- a library, a server and a client at one version remain the destination after
+  the template detach;
+- the client distribution ([#2000][2000]) moves to a later package, which
+  replaces the 3 November choice to keep it with the library;
+- the release north star ([#2547][2547]) follows this one, and release support
+  for several distributions ([#3186][3186]) waits for it.
+
+On the library: its name and import package, no shims for the old imports, a
+server that uses only the public surface, a declared list as the only
+compatibility promise, and the MCP surface's rule. The
+[library north star](library-north-star.md) states them.
+
+`derived` — This settles the order the 29 November entry left open, with the
+library before release; documentation ([#2557][2557]) comes last. The split now
+waits on two north stars. That is slower, and it avoids deciding the package's
+main questions one issue at a time. Refinement [#2251][2251] stays open until
+the release north star is adopted and the features again cover [#1471][1471]'s
+**Done when**.
+
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859
 [1198]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/1198
@@ -2438,3 +2462,4 @@ level). The first branch therefore reached `main` before the epic was done.
 [3180]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3180
 [3181]: https://github.com/pvliesdonk/markdown-vault-mcp/pull/3181
 [3182]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3182
+[3186]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3186
