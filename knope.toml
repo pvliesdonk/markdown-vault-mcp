@@ -30,7 +30,8 @@
 # (knope's prepare commit stages only the release files).
 
 [package]
-# pyproject.toml is knope's ONLY versioned file.  uv.lock's self-version
+# The pyproject.toml of every distribution in distributions.toml, which knope
+# cannot read (a test compares the two).  Nothing else: uv.lock's self-version
 # entry is deliberately NOT here: uv rewrites that entry to the PEP 440
 # canonical spelling (`4.0.0rc1`) on any re-lock, while knope requires its
 # versioned_files to agree with pyproject.toml's SemVer spelling
@@ -58,11 +59,11 @@ name = "prepare-release"
 [[workflows.steps]]
 type = "PrepareRelease"
 
-# The stamp script runs on EVERY release: it rewrites uv.lock's self-version
-# entry (PEP 440 canonical spelling — see the versioned_files note above)
-# unconditionally, and the install-channel manifests (server.json and the
-# Claude plugin pair, when present) on stable versions only.  pyproject.toml
-# is knope's own `versioned_files` entry and the script never touches it.
+# The stamp script runs on EVERY release: for each distribution in
+# distributions.toml it rewrites the pins on the others and the uv.lock entry
+# (PEP 440 canonical spelling — see the versioned_files note above)
+# unconditionally, and the listed manifests on stable versions only.  The
+# version in a pyproject.toml is knope's, and the script never touches it.
 [[workflows.steps]]
 type = "Command"
 command = "python3 scripts/stamp_manifests.py $version"

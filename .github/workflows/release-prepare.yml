@@ -345,9 +345,10 @@ jobs:
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
       # knope's prepare-release workflow (knope.toml): PrepareRelease bumps
-      # pyproject.toml and writes the changelog section, the stamp Command
-      # rewrites uv.lock's self-version entry (every release, PEP 440
-      # canonical spelling) and the install-channel manifests (stable only),
+      # each pyproject.toml and writes the changelog section, the stamp Command
+      # rewrites the pins between the distributions and their uv.lock entries
+      # (every release, PEP 440 canonical spelling) and the install-channel
+      # manifests (stable only),
       # the notes promotion Command deterministically moves staging into the
       # canonical page, the commit Command creates the prep commit, and the
       # promotion guard then

@@ -9472,9 +9472,20 @@ intentional. An open atomic epic with unclosed children means either
 releasing from a commit before the epic started (a `release/X.Y` branch
 cut from there) or waiting.
 
+**The set is written down once** (#3186): `distributions.toml` lists each
+distribution's name, project file, dependencies within the set and stamped
+manifests, in publish order. `scripts/distributions.py` reads it for the
+stamper, the promotion guard and the port script. knope cannot read it, so
+`versioned_files` repeats the project files and a test compares the two. The
+stamper refuses the release when a project's requirements within the set
+differ from the list, or when one is not an exact pin. That check is ours,
+because `uv lock --check` passes a stale pin between members of a workspace
+(`docs/design/reference/python-packaging-boundaries.md`).
+
 **Stable** runs the full pipeline: the merged release PR carries the
-version in `pyproject.toml` (knope's only versioned file), in `uv.lock`
-(stamped by `scripts/stamp_manifests.py` on every prepare) and in the
+version in the `pyproject.toml` of every distribution (knope's only
+versioned files), in the pins between the distributions and in `uv.lock`
+(both stamped by `scripts/stamp_manifests.py` on every prepare) and in the
 committed pins of `server.json` plus the two Claude-plugin manifests
 (stamped by the same script on stable prepares only — fail-loud, never
 warn-and-continue); on merge, knope cuts the `vX.Y.Z`

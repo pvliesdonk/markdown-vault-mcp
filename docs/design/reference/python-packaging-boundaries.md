@@ -213,6 +213,16 @@ knope [source: knope-packages]:
 - With several packages, the `scopes` option attributes conventional-commit
   scopes to packages, and unscoped commits apply to every package.
 
+uv workspaces, for exact pins between members:
+
+- `uv.lock` records a member's requirement on another member without its
+  version specifier, so `uv lock --check` passes whatever version the pin
+  names, a stale one included. The built wheel's `Requires-Dist` carries the
+  pin as written in `pyproject.toml`. [observed: uv 0.14.0, a workspace of two
+  packages of which one requires the other with `==`, `uv lock --check` and
+  `uv build`, 2026-12-30]
+  [pins: tests/test_distributions.py::test_the_projects_agree_with_the_list]
+
 ### Install footprints measured for #1473
 
 Measured with `uv pip install` into fresh venvs, Python 3.14, uv 0.12.24, on
