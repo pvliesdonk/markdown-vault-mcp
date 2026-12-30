@@ -8,12 +8,13 @@
 #
 # A migration batch adds its subsystem in the same pull request that migrates
 # its tests. Patterns are repository-relative POSIX paths matched with
-# fnmatch, where `*` also matches `/`. A source file belongs to one
-# subsystem; every pattern must match a file. An entry for tests of the
-# repository itself (its scripts, workflows and test tools) has no `source`:
-# patch coverage measures src/markdown_vault_mcp only (#3118). scripts/migrated_subsystems.py
+# fnmatch, where `*` also matches `/`. A source file belongs to one subsystem;
+# every pattern must match a file. An entry for tests of the repository itself
+# (its scripts, workflows and test tools) has no `source`: patch coverage
+# measures src/markdown_vault_mcp only (#3118). scripts/migrated_subsystems.py
 # reads this file; `git ls-files | python3 scripts/migrated_subsystems.py
-# --check` validates it, and tests/test_migrated_subsystems.py runs that check.
+# --check` validates it, and tests/test_migrated_subsystems.py runs that
+# check.
 #
 # [[subsystem]]
 # name = "parsing"
@@ -470,4 +471,21 @@ tests = [
     "tests/test_structural_gate.py",
     "tests/test_test_selection.py",
     "tests/test_timer_guard.py",
+]
+
+[[subsystem]]
+name = "reviews-and-workflows"
+issue = 3118
+tests = [
+    "tests/test_agent_instructions.py",
+    "tests/test_branch_protection_contract.py",
+    "tests/test_check_merge_method.py",
+    "tests/test_check_protection.py",
+    "tests/test_check_self_review.py",
+    "tests/test_claude_review_workflow.py",
+    "tests/test_claude_workflow.py",
+    "tests/test_commit_conventions.py",
+    "tests/test_pr_body_check.py",
+    "tests/test_scheduled_failure_workflow.py",
+    "tests/test_workflow_concurrency.py",
 ]
