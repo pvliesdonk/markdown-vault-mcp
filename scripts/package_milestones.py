@@ -23,7 +23,10 @@ import subprocess
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 PACKAGE = re.compile(r"^([0-9]{3}) (\S.*)$")
 # Titles the previous helper stamped at a cut; one still open was never finished.
@@ -32,6 +35,8 @@ STAMPED = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+ ")
 REPO = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+")
 # Seconds before each re-read of a member listing short of the milestone's counts.
 RELISTS = (5, 15, 30)
+# What a refused, failed or malformed API answer raises.
+FAILURES = (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError)
 
 
 def api(path: str, *, fields: dict[str, Any] | None = None) -> Any:
@@ -137,6 +142,20 @@ def done_by(package: dict[str, Any], repo: str, cut: datetime | None) -> bool:
     )
 
 
+def each_package(
+    milestones: list[dict[str, Any]], action: Callable[[dict[str, Any]], None]
+) -> None:
+    """Apply `action` to every open package; raise what failed only at the end."""
+    failures = []
+    for package in packages(milestones):
+        try:
+            action(package)
+        except FAILURES as exc:
+            failures.append(f"{package['title']}: {exc}")
+    if failures:
+        raise ValueError("; ".join(failures))
+
+
 def warn(milestones: list[dict[str, Any]], repo: str) -> None:
     """Say which packages a stable cut now would close and which stay open."""
     for milestone in milestones:
@@ -146,7 +165,8 @@ def warn(milestones: list[dict[str, Any]], repo: str) -> None:
                 "release but left open; rename it back to NNN name or close it",
                 warning=True,
             )
-    for package in packages(milestones):
+
+    def announce(package: dict[str, Any]) -> None:
         if done_by(package, repo, None):
             report(f"Package {package['title']} is done; a stable cut closes it")
         elif package["open_issues"]:
@@ -160,14 +180,17 @@ def warn(milestones: list[dict[str, Any]], repo: str) -> None:
                 "or merged; no cut closes it, so close it by hand"
             )
 
+    each_package(milestones, announce)
+
 
 def close(milestones: list[dict[str, Any]], repo: str, version: str) -> None:
     """Close every package done by this release's tag, recording the version."""
     cut = tag_time(version)
     note = f"Released in v{version}."
-    for package in packages(milestones):
+
+    def close_done(package: dict[str, Any]) -> None:
         if not done_by(package, repo, cut):
-            continue
+            return
         description = (package.get("description") or "").rstrip()
         fields = {
             "state": "closed",
@@ -177,6 +200,8 @@ def close(milestones: list[dict[str, Any]], repo: str, version: str) -> None:
         if closed["state"] != "closed":
             raise ValueError(f"Closing {package['title']} was not applied; retry")
         report(f"v{version}: closed package {package['title']}")
+
+    each_package(milestones, close_done)
 
 
 def run(mode: str, repo: str, version: str = "") -> None:
@@ -200,13 +225,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         run(args.mode, args.repo, args.version)
-    except (
-        OSError,
-        ValueError,
-        KeyError,
-        TypeError,
-        subprocess.SubprocessError,
-    ) as exc:
+    except FAILURES as exc:
         report(f"Package bookkeeping incomplete: {exc}", warning=True)
     return 0
 

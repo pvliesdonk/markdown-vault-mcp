@@ -99,7 +99,7 @@ cover GitHub Projects, enterprise-server compatibility, or version computation.
   its only documented sort fields are `due_on` and `completeness`. It returns
   30 per page by default, at most 100 per page. An ordinal title therefore
   requires sorting the complete result locally. [source: milestones-rest]
-  [pins: tests/test_release_flow_contract.py::test_release_prepare_warns_on_current_package]
+  [pins: tests/test_release_flow_contract.py::test_release_prepare_reports_on_packages]
 - `gh api --paginate` fetches all pages; `--slurp` wraps those pages in an
   outer array. Selecting a minimum separately on each page does not select
   the overall minimum. [source: gh-api]

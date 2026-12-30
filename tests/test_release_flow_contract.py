@@ -94,7 +94,7 @@ MCP_JSON = Path(".claude-plugin/plugin/.mcp.json")
 
 
 @pytest.mark.medium
-def test_release_prepare_warns_on_current_package() -> None:
+def test_release_prepare_reports_on_packages() -> None:
     workflow = yaml.safe_load(PREPARE_WORKFLOW.read_text())
     steps = workflow["jobs"]["prepare"]["steps"]
     advisory = next(

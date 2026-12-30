@@ -193,6 +193,28 @@ def test_listing_short_of_counts_refuses_closure(
     assert tracker.get(30)["state"] == "open"
 
 
+@pytest.mark.parametrize("mode", ["close", "warn"])
+def test_one_failing_package_does_not_stop_the_others(
+    tracker: Tracker,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    mode: str,
+) -> None:
+    tracker.items = [item(41, 10, closed_at=BEFORE), item(42, 30, closed_at=BEFORE)]
+
+    def api(path: str, *, fields: dict[str, Any] | None = None) -> Any:
+        if "milestone=10&" in path:
+            return []
+        return tracker.api(path, fields=fields)
+
+    monkeypatch.setattr(packages, "api", api)
+    with pytest.raises(ValueError, match="010 first: Listed 0 of 1 items"):
+        packages.run(mode, "owner/repo", "4.3.0")
+    assert "030 third" in capsys.readouterr().out
+    assert tracker.get(10)["state"] == "open"
+    assert tracker.get(30)["state"] == ("closed" if mode == "close" else "open")
+
+
 def test_listing_that_catches_up_proceeds(
     tracker: Tracker, monkeypatch: pytest.MonkeyPatch
 ) -> None:

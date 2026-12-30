@@ -9446,8 +9446,9 @@ preferably the **current package**, the lowest open `NNN content-name`
 milestone, with no open issues, and the **`ships-atomically` label** as the
 fallback when no package is committed yet. `release-prepare.yml`
 carries an **advisory step** on every `main` dispatch that surfaces both
-signals — a current package (or an older version-named milestone) that
-still has open issues, and each open `ships-atomically` epic (with a
+signals — which open packages a stable cut would close and which it leaves
+open (it still warns about an older version-named milestone with open
+issues), and each open `ships-atomically` epic (with a
 count of its still-open native
 sub-issues, so a cross-repo epic whose children live elsewhere stays
 visible) — and it warns without blocking, since the cut may be
