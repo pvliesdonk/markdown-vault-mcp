@@ -28,6 +28,7 @@ from markdown_vault_mcp.facets.index import IndexFacet
 from markdown_vault_mcp.facets.reader import ReaderFacet
 from markdown_vault_mcp.facets.writer import WriterFacet
 from markdown_vault_mcp.managers.document import DocumentManager
+from markdown_vault_mcp.resources import register_resources
 from markdown_vault_mcp.tools import register_tools
 from markdown_vault_mcp.vault import Vault
 
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
 
     from fastmcp.client.client import CallToolResult
+    from mcp.types import ReadResourceResult
 
 
 class _InlineExecutor(ThreadPoolExecutor):
@@ -63,21 +65,31 @@ class _NoTasksServer(FastMCP):
 
 
 class StubTools(NamedTuple):
-    """The registered tools, and the stub vault they answer from."""
+    """The registered tools and resources, and what they answer from.
+
+    *service* holds the stub vault. A test of the ``config://vault`` resource sets
+    its ``config``.
+    """
 
     server: FastMCP
     vault: Mock
+    service: SimpleNamespace
 
     async def call(self, tool: str, **arguments: Any) -> CallToolResult:
         """Call *tool* as a client does; an error is a result, not an exception."""
         async with Client(self.server) as client:
             return await client.call_tool(tool, arguments, raise_on_error=False)
 
+    async def read(self, uri: str) -> ReadResourceResult:
+        """Read the resource at *uri* as a client does; an error is an exception."""
+        async with Client(self.server) as client:
+            return await client.read_resource_mcp(uri)
+
 
 @pytest.fixture(scope="session")
 def _tool_server() -> tuple[FastMCP, SimpleNamespace]:
-    """The tools, registered once, and the service whose vault each test sets."""
-    service = SimpleNamespace(vault=None)
+    """The tools and resources, registered once, and what each test sets."""
+    service = SimpleNamespace(vault=None, config=None)
 
     @asynccontextmanager
     async def lifespan(_: FastMCP) -> AsyncIterator[dict[str, Any]]:
@@ -86,6 +98,7 @@ def _tool_server() -> tuple[FastMCP, SimpleNamespace]:
 
     server = _NoTasksServer("stub", lifespan=lifespan)
     register_tools(server)
+    register_resources(server)
     memory = ServerConfig(kv_store_url="memory://")
     register_index_jobs(server, build_jobs(memory, JobsConfig()))
     return server, service
@@ -116,4 +129,5 @@ def stub_tools(_tool_server: tuple[FastMCP, SimpleNamespace]) -> StubTools:
     vault.max_attachment_size_mb = 0
     vault.report_unresolved_links = False
     service.vault = vault
-    return StubTools(server, vault)
+    service.config = None
+    return StubTools(server, vault, service)
