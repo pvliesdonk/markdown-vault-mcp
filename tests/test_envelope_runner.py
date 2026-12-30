@@ -7,6 +7,7 @@ width and the counts are small enough to keep this a smoke test.
 from __future__ import annotations
 
 import json
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -44,6 +45,7 @@ def _run(
     return result
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     ("backend", "search", "kill_after"),
     [("numpy", "resident", 2), ("sqlite", "streamed", 0)],
@@ -55,7 +57,9 @@ def test_a_run_measures_every_phase(
     kill_after: int,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    handler = signal.getsignal(signal.SIGTERM)
     result = _run(tmp_path, backend, kill_after=kill_after)
+    assert signal.getsignal(signal.SIGTERM) is handler
     assert result["size"] == "custom"
     assert result["notes"] == 30
     assert result["chunks"] == 30 * synth.CHUNKS_PER_NOTE
@@ -104,10 +108,14 @@ def test_a_run_measures_every_phase(
     assert recovery["texts_beyond_allowed"] == 0
     assert recovery["moved_aside"] is False
 
-    table = capsys.readouterr().out
-    assert f"{backend} ({search})" in table
+    printed = capsys.readouterr()
+    assert f"{backend} ({search})" in printed.out
+    (path,) = (tmp_path / "out").glob("*.json")
+    warning = cli.cold_warning(result["environment"]) or ""
+    assert printed.err == f"{warning}wrote {path}\n"
 
 
+@pytest.mark.medium
 def test_the_work_folder_of_another_tool_is_refused(tmp_path: Path) -> None:
     work = tmp_path / "out" / "work"
     work.mkdir(parents=True)
@@ -119,11 +127,14 @@ def test_the_work_folder_of_another_tool_is_refused(tmp_path: Path) -> None:
     assert (work / "precious.txt").read_text() == "keep me"
 
 
-def test_an_unknown_backend_is_refused(tmp_path: Path) -> None:
+@pytest.mark.small
+def test_an_unknown_backend_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
-        cli.main(["--backends", "faiss", "--out", str(tmp_path)])
+        cli.main(["--backends", "faiss", "--out", "unused"])
+    assert "unknown backend faiss; choose from numpy" in capsys.readouterr().err
 
 
+@pytest.mark.small
 def test_a_memory_backed_work_folder_is_flagged() -> None:
     assert "not cold" in (cli.cold_warning({"filesystem": "tmpfs"}) or "")
     assert cli.cold_warning({"filesystem": "ext2/ext3"}) is None
@@ -164,6 +175,7 @@ def test_the_build_reports_a_peak_freed_before_it_ends(
     assert build["peak_resident"] == build["peak_anon"] + memory.FILES
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("backend", ["numpy", "sqlite"])
 def test_the_status_sits_beside_the_measured_store(
     tmp_path: Path, backend: str
@@ -175,6 +187,7 @@ def test_the_status_sits_beside_the_measured_store(
     assert status["measured_store_bytes"] == status["stored_bytes"] > 0
 
 
+@pytest.mark.medium
 def test_a_failed_status_read_keeps_the_memory_figures(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -191,6 +204,46 @@ def test_a_failed_status_read_keeps_the_memory_figures(
     assert set(figures["warm"]) == _KINDS
 
 
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    ("resident", "eviction"),
+    [(None, "unconfirmed"), (0, "confirmed"), (4096, "resident 4096 bytes")],
+)
+def test_a_cold_search_says_whether_its_files_left_the_cache(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    resident: int | None,
+    eviction: str,
+) -> None:
+    config = {**_config(tmp_path, "sqlite"), "kind": "semantic"}
+    worker.build(config)
+    checked: list[str] = []
+
+    def resident_bytes(paths: list[Path]) -> int | None:
+        checked.extend(path.name for path in paths)
+        return resident
+
+    monkeypatch.setattr(probes, "resident_bytes", resident_bytes)
+    assert worker.cold(config)["eviction"] == eviction
+    assert "index.db" in checked
+    # SQLite maps this one, and a mapped page cannot leave.
+    assert not [name for name in checked if name.endswith("-shm")]
+
+
+@pytest.mark.medium
+def test_the_filtered_search_stays_in_its_folder(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    worker.build(config)
+    vault = worker._vault(config, synth.StandInProvider(config["dim"]))
+    try:
+        vault.index.build_index()
+        found = worker._searches(vault, config)["filtered"](0)
+    finally:
+        vault.close()
+    assert {result.folder for result in found} == {synth.FILTER_FOLDER}
+
+
+@pytest.mark.medium
 def test_a_restart_embeds_a_note_changed_while_the_server_was_down(
     tmp_path: Path,
 ) -> None:
@@ -201,6 +254,7 @@ def test_a_restart_embeds_a_note_changed_while_the_server_was_down(
     assert worker.restart(config)["texts_embedded"] == 1
 
 
+@pytest.mark.medium
 def test_a_restart_reports_a_corrupt_store_moved_aside(tmp_path: Path) -> None:
     config = _config(tmp_path)
     worker.build(config)
@@ -208,6 +262,7 @@ def test_a_restart_reports_a_corrupt_store_moved_aside(tmp_path: Path) -> None:
     assert worker.restart(config)["moved_aside"] is True
 
 
+@pytest.mark.small
 def test_an_edit_that_never_drains_fails_instead_of_hanging() -> None:
     class _Stuck:
         class index:
@@ -221,27 +276,32 @@ def test_an_edit_that_never_drains_fails_instead_of_hanging() -> None:
         worker._drain(stuck, config)  # type: ignore[arg-type]
 
 
+@pytest.mark.medium
 def test_a_phase_that_outlasts_its_timeout_is_stopped(tmp_path: Path) -> None:
     config = {**_config(tmp_path), "phase_timeout_s": 0.01}
     with pytest.raises(SystemExit, match="did not finish within"):
         cli._spawn("build", config)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
-    "args",
+    ("args", "why"),
     [
-        ["--edits", "0"],
-        ["--queries", "0"],
-        ["--edits", "3", "--kill-after", "3"],
+        (["--edits", "0"], "argument --edits: must be at least 1"),
+        (["--queries", "0"], "argument --queries: must be at least 1"),
+        (["--edits", "3", "--kill-after", "3"], "--kill-after must be below --edits"),
     ],
 )
 def test_counts_that_cannot_be_measured_are_refused(
-    tmp_path: Path, args: list[str]
+    capsys: pytest.CaptureFixture[str], args: list[str], why: str
 ) -> None:
-    with pytest.raises(SystemExit):
-        cli.main(["--notes", "3", "--out", str(tmp_path / "out"), *args])
+    with pytest.raises(SystemExit) as refused:
+        cli.main(["--notes", "3", "--out", "unused", *args])
+    # argparse prints its reason; the harness's own ends the process with it.
+    assert why in f"{refused.value}{capsys.readouterr().err}"
 
 
+@pytest.mark.small
 def test_an_out_folder_inside_the_repository_is_refused() -> None:
     with pytest.raises(SystemExit, match="inside the repository"):
         cli.main(["--notes", "3", "--out", str(cli.REPO / "envelope-out")])
@@ -260,6 +320,7 @@ def _fake_spawn(finished: int) -> Any:
     return spawn
 
 
+@pytest.mark.medium
 def test_a_kill_the_harness_did_not_make_fails_the_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -269,6 +330,7 @@ def test_a_kill_the_harness_did_not_make_fails_the_run(
         cli._recovery(config, texts_per_edit=1)
 
 
+@pytest.mark.medium
 def test_recovery_allows_what_an_edit_was_measured_to_embed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -279,13 +341,24 @@ def test_recovery_allows_what_an_edit_was_measured_to_embed(
     assert recovery["texts_beyond_allowed"] == 0
 
 
+def _exits_silently(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+
+@pytest.mark.medium
 def test_a_phase_that_prints_nothing_fails_clearly(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def silent(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
-
-    monkeypatch.setattr(cli.subprocess, "run", silent)
+    monkeypatch.setattr(cli.subprocess, "run", _exits_silently)
     config = _config(tmp_path)
     with pytest.raises(SystemExit, match="printed no figures"):
         cli._spawn("build", config)
+
+
+@pytest.mark.medium
+def test_a_phase_that_was_to_kill_itself_and_did_not_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli.subprocess, "run", _exits_silently)
+    with pytest.raises(SystemExit, match="was to kill itself but finished"):
+        cli._spawn("edits", _config(tmp_path), expect_kill=True)
