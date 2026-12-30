@@ -215,18 +215,6 @@ def populated_vault(tmp_path: Path):
         col.close()
 
 
-async def get_app_html() -> str:
-    """Spin up a fresh server and fetch the SPA HTML resource."""
-    from fastmcp import Client
-
-    from tests.server_factory import make_server
-
-    server = make_server()
-    async with Client(server) as client:
-        resource = await client.read_resource("ui://markdown_vault_mcp/app.html")
-        return resource[0].text if hasattr(resource[0], "text") else str(resource[0])
-
-
 @pytest.fixture
 def _mcp_env(
     _clear_env: None, vault_path: Path, monkeypatch: pytest.MonkeyPatch
