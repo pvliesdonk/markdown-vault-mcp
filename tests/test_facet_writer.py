@@ -1,20 +1,31 @@
 """What the writer facet asks of the document manager it is handed.
 
-The document manager is a stub. Which paths the facet admits is tested in
+The document manager is a stub, except where the facet is asked whether a path
+can be written: the manager holds that rule. Which paths the facet admits is tested in
 ``test_path_policy.py`` and ``test_closed_path_writes.py``.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import create_autospec
 
 import pytest
 
-from markdown_vault_mcp.exceptions import ReadOnlyError
+from markdown_vault_mcp._okf_convention import ConventionMaintainer
+from markdown_vault_mcp.exceptions import (
+    InvalidRequestError,
+    ReadOnlyError,
+    SubmodulePathError,
+)
 from markdown_vault_mcp.facets.writer import WriterFacet
+from markdown_vault_mcp.git.submodules import SubmoduleGuard
 from markdown_vault_mcp.managers.document import DocumentManager
 from markdown_vault_mcp.types import WriteResult
+from tests.fixtures.document_manager import document_manager
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 pytestmark = pytest.mark.small
 
@@ -77,3 +88,52 @@ class TestTheBreadcrumbOfAnOverwrite:
         with pytest.raises(ReadOnlyError):
             facet.write("note.md", "now")
         assert looked_up == []
+
+
+class TestCheckTarget:
+    """Whether a write could land at a path, asked before there is a write."""
+
+    @pytest.mark.parametrize(
+        ("asked", "named"),
+        [("./n//new.md", "n/new.md"), ("n/./new.png", "n/new.png")],
+    )
+    def test_a_path_that_can_be_written_comes_back_in_its_one_spelling(
+        self, absent_dir: Path, asked: str, named: str
+    ) -> None:
+        writer = WriterFacet(document_manager(absent_dir, {}, read_only=False))
+        assert writer.check_target(asked) == named
+
+    @pytest.mark.parametrize(
+        ("path", "told"),
+        [("../a.md", r"\.\."), (".git/a.md", "a.md"), ("a.exe", "allowlist")],
+        ids=["outside the vault", "not served", "an extension that is not allowed"],
+    )
+    def test_a_path_that_cannot_be_written_is_refused(
+        self, absent_dir: Path, path: str, told: str
+    ) -> None:
+        writer = WriterFacet(document_manager(absent_dir, {}, read_only=False))
+        with pytest.raises(InvalidRequestError, match=told):
+            writer.check_target(path)
+
+    @pytest.mark.parametrize("path", ["sub/a.md", "sub/a.png"])
+    def test_a_nested_repository_is_refused_by_the_callers_name_for_the_path(
+        self, absent_dir: Path, path: str
+    ) -> None:
+        guard = create_autospec(SubmoduleGuard, instance=True)
+        guard.refuse.side_effect = SubmodulePathError("in sub")
+        documents = document_manager(absent_dir, {}, submodule_guard=guard)
+        with pytest.raises(SubmodulePathError):
+            WriterFacet(documents).check_target(path, "ref")
+        guard.refuse.assert_called_once_with(
+            absent_dir / path, "ref", path, holding=False
+        )
+
+    def test_a_listing_the_server_generates_is_refused(self, absent_dir: Path) -> None:
+        maintainer = create_autospec(ConventionMaintainer, instance=True)
+        maintainer.generated_listing_folder.return_value = "n"
+        writer = WriterFacet(
+            document_manager(absent_dir, {}, read_only=False),
+            convention_maintainer=maintainer,
+        )
+        with pytest.raises(InvalidRequestError, match=r"n/index\.md"):
+            writer.check_target("n/index.md")

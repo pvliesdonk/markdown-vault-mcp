@@ -57,7 +57,8 @@ async def test_a_note_is_downloaded_whole_and_written(
     }
     assert download.mock_calls == [call(_URL, max_bytes=_NO_LIMIT, timeout_s=30.0)]
     assert writer.mock_calls == [
-        call.write("n/a.md", "# Text\n", frontmatter=None, if_match=None)
+        call.check_target("n/a.md"),
+        call.write("n/a.md", "# Text\n", frontmatter=None, if_match=None),
     ]
 
 
@@ -78,7 +79,8 @@ async def test_what_the_client_adds_to_a_note_is_passed_on(
     assert result.data["created"] is False
     assert download.mock_calls == [call(_URL, max_bytes=_NO_LIMIT, timeout_s=2.5)]
     assert writer.mock_calls == [
-        call.write("a.md", "# Text\n", frontmatter={"title": "T"}, if_match="e")
+        call.check_target("a.md"),
+        call.write("a.md", "# Text\n", frontmatter={"title": "T"}, if_match="e"),
     ]
 
 
@@ -119,7 +121,8 @@ async def test_an_attachment_is_downloaded_up_to_the_cap_and_saved_as_it_is(
     }
     assert download.mock_calls == [call(_URL, max_bytes=limit, timeout_s=30.0)]
     assert vault.writer.mock_calls == [
-        call.write_attachment("p.png", raw, if_match="e")
+        call.check_target("p.png"),
+        call.write_attachment("p.png", raw, if_match="e"),
     ]
 
 
@@ -141,15 +144,7 @@ async def test_only_a_note_comes_with_the_conventions_of_its_folder(
 
 
 @pytest.mark.small
-@pytest.mark.parametrize(
-    "guarded",
-    [
-        ("_validate_path", "a.md"),
-        ("_validate_attachment_path", "p.png"),
-        ("_doc_mgr.refuse_folder_in_submodule", "a.md"),
-        ("_doc_mgr.refuse_folder_in_submodule", "p.png"),
-    ],
-)
+@pytest.mark.parametrize("path", ["a.md", "p.png"])
 @pytest.mark.parametrize(
     ("raised", "told"),
     [
@@ -161,12 +156,11 @@ async def test_only_a_note_comes_with_the_conventions_of_its_folder(
 async def test_a_path_that_does_not_pass_costs_no_download(
     stub_tools: StubTools,
     download: AsyncMock,
-    guarded: tuple[str, str],
+    path: str,
     raised: Exception,
     told: str,
 ) -> None:
-    guard, path = guarded
-    stub_tools.vault.configure_mock(**{f"{guard}.side_effect": raised})
+    stub_tools.vault.writer.check_target.side_effect = raised
     result = await stub_tools.call("fetch", url=_URL, path=path)
     assert result.is_error
     assert told in result.content[0].text
@@ -231,7 +225,7 @@ async def test_a_failed_download_saves_nothing_and_says_what_to_do(
     assert result.is_error
     text = result.content[0].text
     assert told in text
-    assert stub_tools.vault.writer.mock_calls == []
+    assert stub_tools.vault.writer.mock_calls == [call.check_target("p.png")]
     levels = [
         r.levelno for r in caplog.records if r.getMessage().startswith("Error calling")
     ]
@@ -248,7 +242,7 @@ async def test_what_is_not_text_cannot_be_a_note(
     result = await stub_tools.call("fetch", url=_URL, path="a.md")
     assert result.is_error
     assert "not valid UTF-8 (content-type: unknown)" in result.content[0].text
-    assert stub_tools.vault.writer.mock_calls == []
+    assert stub_tools.vault.writer.mock_calls == [call.check_target("a.md")]
 
 
 @pytest.mark.small
@@ -257,7 +251,7 @@ async def test_the_download_is_the_guarded_one(stub_tools: StubTools) -> None:
     result = await stub_tools.call("fetch", url="http://100.64.0.1/x", path="a.md")
     assert result.is_error
     assert "private" in result.content[0].text
-    assert stub_tools.vault.writer.mock_calls == []
+    assert stub_tools.vault.writer.mock_calls == [call.check_target("a.md")]
 
 
 @pytest.mark.medium  # The server builds a vault of files, with its writer thread.

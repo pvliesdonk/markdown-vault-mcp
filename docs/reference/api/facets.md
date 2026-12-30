@@ -97,7 +97,9 @@ continues to support computed OKF filters.
 ## WriterFacet
 
 Create, edit, append, delete, rename, and attachment writes, and one text
-replacement across many notes.
+replacement across many notes. To find out whether a write could land at a
+path before doing the work that leads up to it, such as a download, call
+`check_target`. It writes nothing.
 
 <!-- vale off -->
 ::: markdown_vault_mcp.facets.writer.WriterFacet

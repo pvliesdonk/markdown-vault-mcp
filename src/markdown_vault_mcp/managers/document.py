@@ -366,6 +366,24 @@ class DocumentManager:
             self._source_dir / folder, argument, folder, holding=False
         )
 
+    def check_write_target(self, path: str, argument: str) -> None:
+        """Refuse a path no note or attachment can be written to.
+
+        Args:
+            path: Vault-relative path of a note or an attachment.
+            argument: The parameter that carried *path*, for the error text.
+
+        Raises:
+            InvalidRequestError: If the path escapes the source directory, has
+                an extension not in the attachment allowlist, or lies inside a
+                git submodule or nested repository.
+        """
+        if is_note(path):
+            self._validate_path(path)
+        else:
+            self._artifacts.validate_path(path)
+        self.refuse_folder_in_submodule(path, argument)
+
     def in_submodule(self, path: str) -> bool:
         """Whether a note or folder lies in a submodule or nested repository.
 
@@ -447,25 +465,6 @@ class DocumentManager:
                 not end with ``.md``.
         """
         return validate_path(path, self._source_dir)
-
-    def _validate_attachment_path(self, path: str) -> Path:
-        """Resolve and validate a non-.md attachment path.
-
-        Thin delegator to :meth:`ArtifactStore.validate_path` (#1235); kept
-        because ``Vault`` and the tests reach for it by this name.
-
-        Args:
-            path: Relative attachment path.
-
-        Returns:
-            The resolved absolute path.
-
-        Raises:
-            InvalidRequestError: If the path escapes the source directory, ends
-                with ``.md``, or has an extension not in the attachment
-                allowlist.
-        """
-        return self._artifacts.validate_path(path)
 
     def _validate_dir_path(self, path: str) -> Path:
         """Resolve a relative folder path and validate it is inside the vault.
