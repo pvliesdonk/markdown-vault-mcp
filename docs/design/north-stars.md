@@ -62,6 +62,20 @@ going and `design.md` says what is built today.
   - how metadata (conventions, templates, history) is kept apart from the vault's content;
   - the user guide's storage and search pages (`docs/use/storage.md`, `embeddings.md`, `embedding-stores.md`, `embedding-state.md`, `postgresql.md`).
 
+### The library and its public surfaces
+
+- **North star:** [library-north-star.md](library-north-star.md), adopted by merging the pull request that proposes it, after spike [#2464](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2464) ([#2540](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2540)).
+- **Under it:** epics [#1471](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1471) (the first-class library) and [#2011](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2011) (custom backends), and the roadmap's "First-class library" and "Hosted terminal discovery" sections.
+- **Governs these modules** in `src/markdown_vault_mcp/`: `vault.py`, the `facets/` package, `types.py`, `query_types.py`, `exceptions.py`, `cli.py` and the `_cli_*.py` modules.
+- **Governs the public surfaces anywhere else:**
+  - which names are supported, and the guards that pin them (`tests/public_import_surface.txt`);
+  - the distributions, and what each depends on (`pyproject.toml`);
+  - any import from library code to the server stack, and any private access from the server to the library;
+  - whether a protocol in `interfaces.py` or `git/interfaces.py` is supported for outside implementers;
+  - whether a tool's payload is the library's own result type;
+  - what counts as a breaking change on each surface, which `AGENTS.md` states;
+  - the library's documentation (`docs/reference/api/`).
+
 ## Not yet governed
 
 These subsystems are to get a north star. Each one's research issue lists the
@@ -70,7 +84,6 @@ account holder chose:
 
 | Subsystem | Research | North star |
 |---|---|---|
-| The library and its public surfaces | [#2464](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2464) | [#2540](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2540) |
 | The release system | [#2465](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2465) | [#2547](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2547) |
 | The documentation system | [#2467](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2467) | [#2557](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2557) |
 
