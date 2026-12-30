@@ -2,6 +2,10 @@
 
 ## 2026-12-30
 
+- Updated: [CommonMark and GitHub Flavored Markdown](commonmark-gfm.md) for
+  #3206, from the markdown-it-py 4.4.0 changelog: the time a crafted tag took
+  before 4.4.0, and which whitespace a tag may hold. Both observed on 3.0.0 and
+  4.4.0. The page's other observations stay those of 3.0.0.
 - Updated: [FastMCP 4 protocol and server behaviour](fastmcp-4.md) for #3203,
   from PrefectHQ/fastmcp#7785: from 4.2.12 on, the server refuses to ask for
   input the client did not declare. Observed: both refusals' texts, on 4.2.11

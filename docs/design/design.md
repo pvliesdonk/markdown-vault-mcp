@@ -2252,6 +2252,8 @@ raw file identity or an optimistic-concurrency token. A newer malformed
 frontmatter snapshot raises `DocumentUnreadableError`, not an empty report.
 
 A direct `markdown-it-py` dependency supplies CommonMark block/inline contexts.
+Its floor is 4.4.0: before that, a line under 200 bytes could take the parser
+exponential time, on a read and while indexing (#3206).
 The narrow extension recognizes literal non-whitespace footnote labels, excludes
 navigation links/images/wikilinks, and omits definition blocks rather than
 interpreting their prose as provenance. Exact IDs join to source-list positions;

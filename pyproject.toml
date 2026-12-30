@@ -88,7 +88,8 @@ dependencies = [
     # The library parses and writes frontmatter with yaml itself (#2018); it
     # also arrives through python-frontmatter, which could drop it.
     "pyyaml>=6",
-    "markdown-it-py>=3,<5",
+    # 4.4.0 is the floor: before it, a short crafted tag took exponential time (#3206).
+    "markdown-it-py>=4.4.0,<5",
     "requests>=2.33.0",
     # PROJECT-DEPS-END
 ]
@@ -156,6 +157,8 @@ docs = [
     "mkdocs-material>=9.7.6",
     "mkdocstrings[python]>=0.28",
     "mkdocs-llmstxt>=0.5",
+    # Brings the `tables` plugin mkdocs-llmstxt loads; see [tool.uv].
+    "mdformat-gfm>=1.0",
     "mkdocs-redirects>=1.2",
 ]
 browser = [
@@ -232,6 +235,13 @@ build-backend = "hatchling.build"
 # the previous cap redundant and removed it.  Test with --upgrade.
 constraint-dependencies = [
   "numpy<2.5", # until: https://github.com/pvliesdonk/fastmcp-server-template/issues/547
+]
+# mkdocs-llmstxt still requires mdformat-tables, which is archived and caps
+# mdformat below 0.8, and through it markdown-it-py below 4 (#3206).  Its plugin
+# lives on in mdformat-gfm (the docs group).  The marker never holds, so the
+# archived package is not locked at all.
+override-dependencies = [
+  "mdformat-tables ; python_version < '3'", # until: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3207
 ]
 # The docs toolchain resolves only for interpreters soupsieve >=3.0.2 supports:
 # below 3.11.5 uv forked to soupsieve 2.10, which three advisories cover (#2117).
