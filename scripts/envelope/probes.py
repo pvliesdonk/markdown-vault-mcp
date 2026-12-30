@@ -155,19 +155,6 @@ class PeakSampler:
             self.peak_anon = max(self.peak_anon, anon)
             self.peak_resident = max(self.peak_resident, status.get("VmRSS", 0))
 
-    def wait_for_sample(self) -> bool:
-        """Take a sample now, on the calling thread.
-
-        A sample the background thread read before this call could land
-        after it, so waiting on the thread could return stale figures; a
-        sample taken here cannot.
-
-        Returns:
-            Always ``True``, so callers can assert it.
-        """
-        self.sample()
-        return True
-
     def _run(self) -> None:
         while not self._stop.is_set():
             self.sample()

@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-import threading
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +18,7 @@ from scripts.envelope import probes, synth, worker
 
 from markdown_vault_mcp import scanner
 from markdown_vault_mcp.facets.index import IndexFacet
+from tests.fixtures.process_memory import MIB, FakeProcessMemory
 
 pytestmark = pytest.mark.skipif(
     not sys.platform.startswith("linux"), reason="reads /proc"
@@ -150,35 +150,18 @@ def _config(tmp_path: Path, backend: str = "numpy") -> dict[str, Any]:
 def test_the_build_reports_a_peak_freed_before_it_ends(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, owner: object, name: str
 ) -> None:
-    real = getattr(owner, name)
-    spiked: list[int] = []
-    sample, sampled = probes.PeakSampler.sample, threading.Event()
-
-    def announced(sampler: probes.PeakSampler) -> None:
-        sample(sampler)
-        sampled.set()
+    memory, real = FakeProcessMemory(), getattr(owner, name)
+    monkeypatch.setattr(probes, "parse_status", memory)
 
     def spike(*args: Any, **kwargs: Any) -> Any:
-        if not spiked:
-            block = bytearray(64 << 20)
-            block[::4096] = b"x" * len(block[::4096])
-            spiked.append(len(block))
-            # The first may have been read before the block was there.
-            for _ in range(2):
-                sampled.clear()
-                assert sampled.wait(10), "nothing samples during the build"
-            del block
+        memory.spike(64 * MIB)
+        monkeypatch.setattr(owner, name, real)
         return real(*args, **kwargs)
 
     monkeypatch.setattr(owner, name, spike)
-    monkeypatch.setattr(probes.PeakSampler, "sample", announced)
-    config = _config(tmp_path)
-    with probes.PeakSampler() as before:
-        pass
-    build = worker.build(config)
-    assert spiked
-    assert build["peak_anon"] >= before.peak_anon + (60 << 20)
-    assert build["peak_resident"] >= build["peak_anon"]
+    build = worker.build(_config(tmp_path))
+    assert build["peak_anon"] == 64 * MIB + memory.SHARED
+    assert build["peak_resident"] == build["peak_anon"] + memory.FILES
 
 
 @pytest.mark.parametrize("backend", ["numpy", "sqlite"])
