@@ -2180,6 +2180,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#synchronising-with-a-remote" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Synchronising with a remote
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#migrating-from-4x" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2440,6 +2451,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.vault.Vault.is_managed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        is_managed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#markdown_vault_mcp.vault.Vault.okf_write_state" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2543,6 +2565,28 @@
     <span class="md-ellipsis">
       
         mark_index_reconciled
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.vault.Vault.sync_health" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        sync_health
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.vault.Vault.force_push" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        force_push
       
     </span>
   </a>
@@ -3235,6 +3279,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#synchronising-with-a-remote" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Synchronising with a remote
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#migrating-from-4x" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3495,6 +3550,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.vault.Vault.is_managed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        is_managed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#markdown_vault_mcp.vault.Vault.okf_write_state" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3598,6 +3664,28 @@
     <span class="md-ellipsis">
       
         mark_index_reconciled
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.vault.Vault.sync_health" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        sync_health
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.vault.Vault.force_push" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        force_push
       
     </span>
   </a>
@@ -3729,10 +3817,20 @@
 <li><code>reader.read_revision()</code> checks its arguments, then raises <code>InvalidRequestError</code>, because there is no revision to read.</li>
 <li>A write result carries no <code>previous_revision</code>.</li>
 <li><code>current_revision()</code> returns <code>None</code>, and <code>reconcile_index_with_revision()</code> never reindexes: it returns <code>"current"</code>, or <code>"deferred"</code> while a reindex you handed to <code>adopt_boot_reindex()</code> is still running.</li>
-<li><code>force_pull()</code> returns a <code>PullResult</code> with <code>applied=False</code> and the outcome <code>pull_disabled</code>.</li>
+<li><code>force_pull()</code> returns a <code>PullResult</code> with <code>applied=False</code> and the outcome <code>pull_disabled</code>; <code>force_push()</code> returns a <code>PushResult</code> with <code>applied=False</code> and the outcome <code>no_history</code>.</li>
+<li><code>is_managed</code> is <code>False</code>, and <code>sync_health()</code> returns <code>None</code>.</li>
 </ul>
 <p>To record writes, pass a <code>GitWriteStrategy</code> as both <code>git_strategy</code> and <code>on_write</code>.</p>
 <p>Pass <code>vector_store=</code> to use a vector store you opened (the vault never closes or rebuilds it) or <code>vector_backend=</code> to choose the backend the vault opens and closes its store with.</p>
+<h2 id="synchronising-with-a-remote">Synchronising with a remote<a class="headerlink" href="#synchronising-with-a-remote" title="Permanent link">&para;</a></h2>
+<p>A vault whose store exchanges revisions with a remote does so on request too:</p>
+<ul>
+<li><code>force_pull()</code> brings the remote's revisions in and <code>force_push()</code> publishes the vault's own. Both wait for the remote and return what happened. With <code>dry_run=True</code> neither changes the vault's files or the remote. A pull then reports what it would bring in. A push cannot be previewed and answers <code>not_previewable</code>.</li>
+<li><code>reconcile_index_with_revision(source=...)</code> updates the index after a pull; <code>force_pull()</code> leaves that to you.</li>
+<li><code>is_managed</code> says whether the vault made its copy from a remote it was given, as a served vault does with <code>MARKDOWN_VAULT_MCP_GIT_REPO_URL</code>.</li>
+<li><code>sync_health()</code> returns a <code>SyncHealth</code> while changes are not recorded or do not reach the remote, and <code>None</code> otherwise.</li>
+<li><code>current_revision()</code> returns <code>None</code> when nothing is recorded yet and when the revision cannot be read. Pass <code>strict=True</code> to get the error in the second case.</li>
+</ul>
 <h2 id="migrating-from-4x">Migrating from 4.x<a class="headerlink" href="#migrating-from-4x" title="Permanent link">&para;</a></h2>
 <p>The 31 configuration keywords on <code>Vault</code> have been removed. Move each value to the same-named field on <code>VaultSettings</code>. Replace <code>Vault(source_dir=root, read_only=False, index_path=index)</code> with:</p>
 <div class="fragment highlight"><pre><span></span><code><span class="n">vault</span> <span class="o">=</span> <span class="n">Vault</span><span class="p">(</span>
@@ -5509,6 +5607,30 @@ vault library itself.</p>
 
 </div>
 
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="markdown_vault_mcp.vault.Vault.is_managed" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">is_managed</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+<a href="#markdown_vault_mcp.vault.Vault.is_managed" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Whether the vault is a copy of a remote that the vault itself keeps.</p>
+<p>Such a vault made its copy from the remote it was given, so pulling
+and pushing on request always has a remote to work with.</p>
+
+    </div>
+
+</div>
+
 
 
 
@@ -5794,7 +5916,7 @@ that finds the index still unbuilt defers to the next one.</p>
 
 
 <h3 id="markdown_vault_mcp.vault.Vault.current_revision" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">current_revision</span><span class="p">()</span></code>
+            <code class="highlight language-python"><span class="n">current_revision</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span></code>
 
 <a href="#markdown_vault_mcp.vault.Vault.current_revision" class="headerlink" title="Permanent link">&para;</a></h3>
 
@@ -5802,6 +5924,38 @@ that finds the index still unbuilt defers to the next one.</p>
     <div class="doc doc-contents ">
 
         <p>Return the vault's current revision.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>strict</code>
+            </td>
+            <td>
+                  <code><span title="bool">bool</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Raise when the revision cannot be read, instead of
+answering <code>None</code>.</p>
+              </div>
+            </td>
+            <td>
+                  <code>False</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     <p><span class="doc-section-title">Returns:</span></p>
@@ -5829,7 +5983,50 @@ that finds the index still unbuilt defers to the next one.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>history or holds no revision yet, or when it cannot be read.</p>
+                <p>history or holds no revision yet, or, unless <em>strict</em>, when it</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="str">str</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>cannot be read.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="subprocess.CalledProcessError">CalledProcessError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>When <em>strict</em> and git cannot read it.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="OSError">OSError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>When <em>strict</em> and git cannot be run.</p>
               </div>
             </td>
           </tr>
@@ -6059,8 +6256,143 @@ tree at <em>head</em>, or when that reindex is disabled by configuration.</p>
 <div class="doc doc-object doc-function">
 
 
+<h3 id="markdown_vault_mcp.vault.Vault.sync_health" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">sync_health</span><span class="p">()</span></code>
+
+<a href="#markdown_vault_mcp.vault.Vault.sync_health" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Report changes that are not recorded or do not reach the remote.</p>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="markdown_vault_mcp.git.SyncHealth">SyncHealth</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>What is wrong, as last observed, or <code>None</code> when there is</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="markdown_vault_mcp.git.SyncHealth">SyncHealth</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>nothing to report. It never waits for a pull or push under way.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="markdown_vault_mcp.vault.Vault.force_push" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">force_push</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">dry_run</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span></code>
+
+<a href="#markdown_vault_mcp.vault.Vault.force_push" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Push the vault's own revisions to the remote now, and wait for it.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>dry_run</code>
+            </td>
+            <td>
+                  <code><span title="bool">bool</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Push nothing and do not contact the remote. Whether the
+remote would accept a push cannot be previewed, so the result
+says no more than that.</p>
+              </div>
+            </td>
+            <td>
+                  <code>False</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="markdown_vault_mcp.git.PushResult">PushResult</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>What the push did. A vault without history has nothing to push:</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="markdown_vault_mcp.git.PushResult">PushResult</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>its result is not applied and says so.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="markdown_vault_mcp.vault.Vault.force_pull" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">force_pull</span><span class="p">()</span></code>
+            <code class="highlight language-python"><span class="n">force_pull</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">dry_run</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span></code>
 
 <a href="#markdown_vault_mcp.vault.Vault.force_pull" class="headerlink" title="Permanent link">&para;</a></h3>
 
@@ -6069,14 +6401,46 @@ tree at <em>head</em>, or when that reindex is disabled by configuration.</p>
 
         <p>Pull from the git remote synchronously.</p>
 <p>Thin public facade over :meth:<code>~markdown_vault_mcp.git.Syncer.force_pull</code>
-used by the GitHub webhook handler so the store stays an implementation
-detail.</p>
+used by the webhook handler and the <code>sync_now</code> tool so the store
+stays an implementation detail. It does not refresh the index:
+:meth:<code>reconcile_index_with_revision</code> does.</p>
 <p>The strategy self-quiesces around its own merge: it pauses new writes
 (via the :meth:<code>pause_writes</code> callable wired in :meth:<code>__init__</code> through
 <code>set_write_quiescer</code>) and drains the deferred-commit queue before the
 merge, so a write that landed just before the pull is committed first
 and the merge runs on a clean tree (#571). This facade therefore no
 longer wraps <code>pause_writes</code> itself.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>dry_run</code>
+            </td>
+            <td>
+                  <code><span title="bool">bool</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Report what a pull would do without changing the vault.</p>
+              </div>
+            </td>
+            <td>
+                  <code>False</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     <p><span class="doc-section-title">Returns:</span></p>

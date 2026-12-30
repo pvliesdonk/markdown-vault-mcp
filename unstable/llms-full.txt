@@ -8718,11 +8718,22 @@ Leave `git_strategy` out and the vault keeps no history. It builds its own store
 - `reader.read_revision()` checks its arguments, then raises `InvalidRequestError`, because there is no revision to read.
 - A write result carries no `previous_revision`.
 - `current_revision()` returns `None`, and `reconcile_index_with_revision()` never reindexes: it returns `"current"`, or `"deferred"` while a reindex you handed to `adopt_boot_reindex()` is still running.
-- `force_pull()` returns a `PullResult` with `applied=False` and the outcome `pull_disabled`.
+- `force_pull()` returns a `PullResult` with `applied=False` and the outcome `pull_disabled`; `force_push()` returns a `PushResult` with `applied=False` and the outcome `no_history`.
+- `is_managed` is `False`, and `sync_health()` returns `None`.
 
 To record writes, pass a `GitWriteStrategy` as both `git_strategy` and `on_write`.
 
 Pass `vector_store=` to use a vector store you opened (the vault never closes or rebuilds it) or `vector_backend=` to choose the backend the vault opens and closes its store with.
+
+## Synchronising with a remote
+
+A vault whose store exchanges revisions with a remote does so on request too:
+
+- `force_pull()` brings the remote's revisions in and `force_push()` publishes the vault's own. Both wait for the remote and return what happened. With `dry_run=True` neither changes the vault's files or the remote. A pull then reports what it would bring in. A push cannot be previewed and answers `not_previewable`.
+- `reconcile_index_with_revision(source=...)` updates the index after a pull; `force_pull()` leaves that to you.
+- `is_managed` says whether the vault made its copy from a remote it was given, as a served vault does with `MARKDOWN_VAULT_MCP_GIT_REPO_URL`.
+- `sync_health()` returns a `SyncHealth` while changes are not recorded or do not reach the remote, and `None` otherwise.
+- `current_revision()` returns `None` when nothing is recorded yet and when the revision cannot be read. Pass `strict=True` to get the error in the second case.
 
 ## Migrating from 4.x
 
@@ -8992,6 +9003,12 @@ The attachment context-size cap in MB (`0` = unlimited).
 
 Enforced by the `read` / `write` / `fetch` MCP tools, not by the vault library itself.
 
+### `is_managed`
+
+Whether the vault is a copy of a remote that the vault itself keeps.
+
+Such a vault made its copy from the remote it was given, so pulling and pushing on request always has a remote to work with.
+
 ### `okf_write_state(*, active)`
 
 Return configured and effective OKF provenance-stamping state.
@@ -9058,9 +9075,15 @@ Start background tasks for this Vault (e.g. git pull loop).
 
 Call :meth:`IndexFacet.build_index` (or submit it) **before** :meth:`start`. The git pull loop reconciles the index with HEAD after every tick through :meth:`reconcile_index_with_revision` (#1532); a tick that finds the index still unbuilt defers to the next one.
 
-### `current_revision()`
+### `current_revision(*, strict=False)`
 
 Return the vault's current revision.
+
+Parameters:
+
+| Name     | Type   | Description                                                        | Default |
+| -------- | ------ | ------------------------------------------------------------------ | ------- |
+| `strict` | `bool` | Raise when the revision cannot be read, instead of answering None. | `False` |
 
 Returns:
 
@@ -9068,6 +9091,14 @@ Returns:
 | ----- | ----------- |
 | \`str | None\`      |
 | \`str | None\`      |
+| \`str | None\`      |
+
+Raises:
+
+| Type                 | Description                         |
+| -------------------- | ----------------------------------- |
+| `CalledProcessError` | When strict and git cannot read it. |
+| `OSError`            | When strict and git cannot be run.  |
 
 ### `reconcile_index_with_revision(*, source)`
 
@@ -9114,13 +9145,47 @@ Parameters:
 | ------ | ----- | ----------- | ---------------------------- |
 | `head` | \`str | None\`      | The HEAD the index reflects. |
 
-### `force_pull()`
+### `sync_health()`
+
+Report changes that are not recorded or do not reach the remote.
+
+Returns:
+
+| Type         | Description |
+| ------------ | ----------- |
+| \`SyncHealth | None\`      |
+| \`SyncHealth | None\`      |
+
+### `force_push(*, dry_run=False)`
+
+Push the vault's own revisions to the remote now, and wait for it.
+
+Parameters:
+
+| Name      | Type   | Description                                                                                                                                   | Default |
+| --------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `dry_run` | `bool` | Push nothing and do not contact the remote. Whether the remote would accept a push cannot be previewed, so the result says no more than that. | `False` |
+
+Returns:
+
+| Type         | Description                                                     |
+| ------------ | --------------------------------------------------------------- |
+| `PushResult` | What the push did. A vault without history has nothing to push: |
+| `PushResult` | its result is not applied and says so.                          |
+
+### `force_pull(*, dry_run=False)`
 
 Pull from the git remote synchronously.
 
-Thin public facade over :meth:`~markdown_vault_mcp.git.Syncer.force_pull` used by the GitHub webhook handler so the store stays an implementation detail.
+Thin public facade over :meth:`~markdown_vault_mcp.git.Syncer.force_pull` used by the webhook handler and the `sync_now` tool so the store stays an implementation detail. It does not refresh the index: :meth:`reconcile_index_with_revision` does.
 
 The strategy self-quiesces around its own merge: it pauses new writes (via the :meth:`pause_writes` callable wired in :meth:`__init__` through `set_write_quiescer`) and drains the deferred-commit queue before the merge, so a write that landed just before the pull is committed first and the merge runs on a clean tree (#571). This facade therefore no longer wraps `pause_writes` itself.
+
+Parameters:
+
+| Name      | Type   | Description                                             | Default |
+| --------- | ------ | ------------------------------------------------------- | ------- |
+| `dry_run` | `bool` | Report what a pull would do without changing the vault. | `False` |
 
 Returns:
 
