@@ -2977,12 +2977,12 @@
 <tr>
 <td>Current</td>
 <td>The open package with the lowest ordinal</td>
-<td>A stable release is cut from <code>main</code></td>
+<td>A stable release is cut from <code>main</code> after its last item closed</td>
 <td>The release workflow</td>
 </tr>
 <tr>
 <td>Released</td>
-<td>Closed, with the version in front of its title (<code>v4.3.0 okf-read</code>)</td>
+<td>Closed, with <code>Released in vX.Y.Z.</code> in its description. Up to 8.0.0, the version stands in front of its title instead (<code>v4.3.0 okf-read</code>)</td>
 <td></td>
 <td></td>
 </tr>
@@ -2990,7 +2990,8 @@
 </table>
 <ul>
 <li>An issue is in a package only when it is meant to ship in that release. Every other issue is in no package.</li>
-<li>The release takes an issue that is still open out of the package. Nothing moves it to the next one.</li>
+<li>The order is an intention. A stable release closes every package, whatever its ordinal, whose items were all closed by then, with at least one of them completed or merged.</li>
+<li>A package with an open item stays open and keeps it. To release a package without that item, move the item out of it first.</li>
 <li>The <code>roadmapping</code> skill has the rules for naming, ordering and filling a package. The <code>releasing</code> skill has those for the release.</li>
 </ul>
 <h2 id="issue">Issue<a class="headerlink" href="#issue" title="Permanent link">&para;</a></h2>

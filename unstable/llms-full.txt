@@ -15931,14 +15931,15 @@ An epic is a parent issue labelled `epic`, with its children linked as native su
 
 A package is what one release ships. It is a milestone titled `NNN content-name`. A milestone without an ordinal, such as `work-lifecycle`, is not a package. No release closes such a milestone, so it is closed by hand.
 
-| State    | How it is recognised                                               | Moves on when                       | Who                  |
-| -------- | ------------------------------------------------------------------ | ----------------------------------- | -------------------- |
-| Planned  | Open, while a package with a lower ordinal is open too             | It has the lowest open ordinal      |                      |
-| Current  | The open package with the lowest ordinal                           | A stable release is cut from `main` | The release workflow |
-| Released | Closed, with the version in front of its title (`v4.3.0 okf-read`) |                                     |                      |
+| State    | How it is recognised                                                                                                                     | Moves on when                                                  | Who                  |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------- |
+| Planned  | Open, while a package with a lower ordinal is open too                                                                                   | It has the lowest open ordinal                                 |                      |
+| Current  | The open package with the lowest ordinal                                                                                                 | A stable release is cut from `main` after its last item closed | The release workflow |
+| Released | Closed, with `Released in vX.Y.Z.` in its description. Up to 8.0.0, the version stands in front of its title instead (`v4.3.0 okf-read`) |                                                                |                      |
 
 - An issue is in a package only when it is meant to ship in that release. Every other issue is in no package.
-- The release takes an issue that is still open out of the package. Nothing moves it to the next one.
+- The order is an intention. A stable release closes every package, whatever its ordinal, whose items were all closed by then, with at least one of them completed or merged.
+- A package with an open item stays open and keeps it. To release a package without that item, move the item out of it first.
 - The `roadmapping` skill has the rules for naming, ordering and filling a package. The `releasing` skill has those for the release.
 
 ## Issue
