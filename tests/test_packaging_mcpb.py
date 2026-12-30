@@ -24,6 +24,7 @@ PLUGIN_DIR = REPO_ROOT / ".claude-plugin" / "plugin"
 _VERSION_RE = re.compile(r"\d+\.\d+\.\d+(?:-rc\.\d+)?")
 
 
+@pytest.mark.small
 def test_cli_main_import_target_exists() -> None:
     """The mcpb shim imports markdown_vault_mcp.cli.main — make sure it exists."""
     from markdown_vault_mcp.cli import main
@@ -31,6 +32,7 @@ def test_cli_main_import_target_exists() -> None:
     assert callable(main)
 
 
+@pytest.mark.small
 def test_mcpb_server_shim_calls_main_serve() -> None:
     """The shim must import cli.main and ensure 'serve' is in sys.argv."""
     shim = MCPB_DIR / "src" / "server.py"
@@ -64,6 +66,7 @@ def _load_manifest_template() -> dict:
     return json.loads(rendered)
 
 
+@pytest.mark.medium
 def test_mcpb_manifest_template_valid_and_complete() -> None:
     """The mcpb manifest must parse and carry the fields the spec requires."""
     manifest = _load_manifest_template()
@@ -96,6 +99,7 @@ def test_mcpb_manifest_template_valid_and_complete() -> None:
     assert user_config["git_token"]["sensitive"] is True
 
 
+@pytest.mark.medium
 def test_mcpb_pyproject_template_pins_versioned_package() -> None:
     """The bundle pyproject must pin markdown-vault-mcp[all] to the same VERSION."""
     template = (MCPB_DIR / "pyproject.toml.in").read_text(encoding="utf-8")
@@ -109,6 +113,7 @@ def test_mcpb_pyproject_template_pins_versioned_package() -> None:
     assert 'requires-python = ">=3.11"' in template
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("channel", ["mcpb", "plugin"])
 def test_optional_install_fields_have_defaults(channel: str) -> None:
     """Omitted optional fields must resolve instead of remaining placeholders."""
@@ -122,6 +127,7 @@ def test_optional_install_fields_have_defaults(channel: str) -> None:
             assert field.get("default") is not None, field_id
 
 
+@pytest.mark.medium
 def test_mcpb_optional_defaults_keep_features_unset(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -161,6 +167,7 @@ def _load_plugin_json() -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+@pytest.mark.medium
 def test_claude_code_plugin_json_shape() -> None:
     """plugin.json must carry the expected name, repo, and a concrete version."""
     plugin = _load_plugin_json()
@@ -182,6 +189,7 @@ def _load_plugin_mcp_json() -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+@pytest.mark.medium
 def test_plugin_mcp_json_pinned_and_matches_plugin_version() -> None:
     """.mcp.json must pin --from markdown-vault-mcp[all]==<X.Y.Z[-rc.N]> and match plugin.json."""
     mcp_cfg = _load_plugin_mcp_json()
