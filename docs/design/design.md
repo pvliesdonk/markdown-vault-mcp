@@ -514,6 +514,8 @@ Four complementary mechanisms improve result diversity and bound LLM context cos
    `snippet_words` words (default 200). For keyword and hybrid results, FTS5's built-in
    `snippet()` function selects a tokenizer-aware window centered on query terms. For
    semantic-only results, a Python word-window scan picks the densest-matching window.
+   A keyword snippet is matched to its section by section id, because a note can hold
+   several sections of one heading (#2909).
    Full-section recovery is available via `read(path, section=heading)`, which
    reconstructs the whole section (body plus any sub-sections) from the document
    on disk regardless of how the chunker fragmented it, so a section longer than
