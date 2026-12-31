@@ -3254,9 +3254,11 @@ Not visible to the LLM.</p>
 </table>
 <p><strong>Returns</strong></p>
 <p>Dict with path, title, frontmatter, content (the full raw file,
-including the frontmatter block), and <code>modified_at</code> (Unix timestamp),
-plus, on an active OKF bundle, the same 'okf' annotation as a
-whole-note 'read'; or null if the note is not found.</p>
+including the frontmatter block), body (the text to draw, without
+that block), and <code>modified_at</code> (Unix timestamp); for a note whose
+frontmatter could not be read, <code>unread_frontmatter</code> with the reason
+and the block's source; and, on an active OKF bundle, the same 'okf'
+annotation as a whole-note 'read'. Null if the note is not found.</p>
 <!-- DOMAIN-EXAMPLE-vault_read-START -->
 <!-- A worked example for this tool; kept across regeneration. -->
 <!-- DOMAIN-EXAMPLE-vault_read-END -->
