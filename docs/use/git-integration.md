@@ -829,8 +829,8 @@ That sets three limits for `remote`:
   receive from (a pull that ends in `remote_unreachable`) opens no `remote`
   object. `last_synchronized` shows it.
 
-**`stats` dates the last synchronization.** In managed mode, `stats` and
-`stats://vault` also carry `last_synchronized`. It is the UTC time at which this
+**`stats` dates the last synchronization.** Where the server pulls and pushes,
+`stats` and `stats://vault` also carry `last_synchronized`. It is the UTC time at which this
 copy was last known to hold all the changes on the remote.
 
 ```json
