@@ -9,6 +9,8 @@ The `Vault` class is the primary public API for the library. MCP tools, CLI comm
 
 ## Quick Start
 
+Install the library with `pip install "markdown-vault-core"` ([Installation](../../get-started/installation.md#the-python-library)).
+
 Construction uses `VaultSettings`: pass `source_dir` plus a `VaultSettings` carrying the configuration knobs. Collaborator objects (`embedding_provider`, `summarizer`, `git_strategy`, `on_write`, and `chunk_strategy`) stay explicit keywords.
 
 ```python { .run data-expect="results" }

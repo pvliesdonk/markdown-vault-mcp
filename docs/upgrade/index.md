@@ -57,6 +57,8 @@ The steps a release needs sit above those lines, each conditional on what you ru
 <!-- DOMAIN-UPGRADE-INTRO-START -->
 ## What an upgrade of this server touches
 
+A Python program that imports the vault library of 8.x has imports to change: see [Moving from 8.x](../reference/api/moving-from-8.md).
+
 An upgrade never rewrites your notes. What it can touch is the state the server derives from them.
 
 - **The text index.** The index records how it was built: the version of the rules that turn notes into index rows, the embedding model, and the indexing settings (title field, searchable and indexed frontmatter fields, chunk size override, attachment extensions). When any of these differs at start, the server rebuilds the index once and logs `index_provenance_changed` naming what changed. A release that changes those rules says so on its **State** line.
