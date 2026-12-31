@@ -17,7 +17,7 @@ from tests.fixtures.embedding_provider import MockEmbeddingProvider
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from markdown_vault_mcp.config_sections import VaultSettings
+    from markdown_vault_mcp.vault_settings import VaultSettings
 
 pytestmark = pytest.mark.small
 

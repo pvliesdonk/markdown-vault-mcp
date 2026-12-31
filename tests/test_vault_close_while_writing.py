@@ -11,10 +11,10 @@ import pytest
 
 import markdown_vault_mcp.indexing.coordinator as coordinator_mod
 import markdown_vault_mcp.vault as vault_mod
-from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.indexing import ProcessDirtyPaths
 from markdown_vault_mcp.stores.sqlite_keyword import SqliteKeywordBackend
 from markdown_vault_mcp.vault import Vault
+from markdown_vault_mcp.vault_settings import VaultSettings
 
 if TYPE_CHECKING:
     from pathlib import Path

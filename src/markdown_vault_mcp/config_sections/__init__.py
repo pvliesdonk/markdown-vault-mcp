@@ -12,7 +12,6 @@ from markdown_vault_mcp.config_sections.server import ServerConfig
 from markdown_vault_mcp.config_sections.summarize import SummarizeConfig
 from markdown_vault_mcp.config_sections.sync import SyncConfig
 from markdown_vault_mcp.config_sections.transfer import TransferConfig
-from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
 
 __all__ = [
     "ContentConfig",
@@ -25,5 +24,4 @@ __all__ = [
     "SummarizeConfig",
     "SyncConfig",
     "TransferConfig",
-    "VaultSettings",
 ]

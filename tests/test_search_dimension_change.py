@@ -10,10 +10,10 @@ from typing import TYPE_CHECKING, Literal
 
 import pytest
 
-from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.exceptions import StoreIncompatibleError
 from markdown_vault_mcp.managers.embeddings import EmbeddingsManager
 from markdown_vault_mcp.vault import Vault
+from markdown_vault_mcp.vault_settings import VaultSettings
 from tests.conftest import MockEmbeddingProvider
 from tests.fixtures.vector_store_files import stored_vector_files
 

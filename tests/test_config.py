@@ -646,7 +646,7 @@ class TestVaultInstancesProvider:
         )
 
     def test_postgres_has_no_embeddings_file(self, absent_dir) -> None:
-        from markdown_vault_mcp.config_sections import VaultSettings
+        from markdown_vault_mcp.vault_settings import VaultSettings
 
         settings = VaultSettings(
             index_path=absent_dir / "index.db",

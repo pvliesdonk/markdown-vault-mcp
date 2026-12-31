@@ -3,7 +3,7 @@
 The library north star (``docs/design/library-north-star.md``) rules out any
 import from library code to the server or its framework, "not even inside a
 function". An import check at run time sees only what a given call reached, so
-the first two tests read the source: they follow every first-party import from the
+all but the last test read the source: they follow every first-party import from the
 modules a library caller starts from, function-local ones and parent packages
 included. They leave out what only a type checker reads, and cannot see a
 module named in a string, such as an ``importlib.import_module`` argument. The
@@ -49,6 +49,9 @@ ENTRY_POINTS = (
 )
 
 SERVER_STACK = {"fastmcp", "mcp", "starlette", "typer", "uvicorn"}
+
+#: The modules that read the server's configuration from the environment.
+SERVER_CONFIGURATION = {f"{PACKAGE}.config", f"{PACKAGE}.config_sections"}
 
 
 def _source(module: str) -> Path | None:
@@ -97,11 +100,12 @@ def _with_parents(name: str) -> list[str]:
     return [".".join(parts[:end]) for end in range(1, len(parts) + 1)]
 
 
-def _library_imports() -> dict[str, str]:
-    """Return what the library imports from outside the package.
+def _library_imports() -> tuple[dict[str, str], dict[str, str]]:
+    """Return what the library imports, from the package and from outside it.
 
     Returns:
-        Each imported name, with the chain of modules that leads to it.
+        The package's own modules, then the names imported from elsewhere,
+        each with the chain of modules that leads to it.
     """
     chains = {PACKAGE: PACKAGE} | {f"{PACKAGE}.{name}": name for name in ENTRY_POINTS}
     pending = list(chains)
@@ -118,7 +122,7 @@ def _library_imports() -> dict[str, str]:
                 if name not in chains and _source(name):
                     chains[name] = f"{chains[module]} -> {name.partition('.')[2]}"
                     pending.append(name)
-    return external
+    return chains, external
 
 
 def _normalized(requirement: str) -> str:
@@ -141,10 +145,21 @@ def _declared_distributions() -> set[str]:
 @pytest.mark.medium  # parses every module of the library
 def test_no_library_module_reaches_the_server_stack() -> None:
     """Report each offending import with the chain that leads to it."""
+    _, external = _library_imports()
     offending = [
         chain
-        for name, chain in _library_imports().items()
+        for name, chain in external.items()
         if name.partition(".")[0] in SERVER_STACK
+    ]
+    assert not offending, "\n".join(offending)
+
+
+@pytest.mark.medium  # parses every module of the library
+def test_no_library_module_reaches_the_servers_configuration() -> None:
+    """Reading the environment is the server's work (#3198)."""
+    modules, _ = _library_imports()
+    offending = [
+        chain for name, chain in modules.items() if name in SERVER_CONFIGURATION
     ]
     assert not offending, "\n".join(offending)
 
@@ -154,9 +169,10 @@ def test_every_package_the_library_imports_is_declared() -> None:
     """A package that only arrives through another one can leave with it."""
     installed = packages_distributions()
     declared = _declared_distributions()
+    _, external = _library_imports()
     undeclared = [
         chain
-        for name, chain in _library_imports().items()
+        for name, chain in external.items()
         if (top := name.partition(".")[0]) not in sys.stdlib_module_names
         and declared.isdisjoint(map(_normalized, installed.get(top, [])))
     ]

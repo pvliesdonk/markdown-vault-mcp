@@ -31,7 +31,7 @@ from markdown_vault_mcp._transfer_contract import (
 )
 from markdown_vault_mcp._transfer_sink import VaultTransferSink
 from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
+from markdown_vault_mcp.config_sections._assembly import settings_from_config
 from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.vault import Vault
@@ -72,7 +72,7 @@ def config(source_dir: Path) -> ProjectConfig:
 def vault(config: ProjectConfig) -> Iterator[Vault]:
     col = Vault(
         source_dir=config.source_dir,
-        settings=VaultSettings.from_project_config(config),
+        settings=settings_from_config(config),
     )
     try:
         col.index.build_index()
@@ -199,7 +199,7 @@ async def test_upload_overwrites_with_operator_opt_out(
     config = replace(config, write_protect_existing=False)
     vault = Vault(
         source_dir=config.source_dir,
-        settings=VaultSettings.from_project_config(config),
+        settings=settings_from_config(config),
     )
     try:
         sink = VaultTransferSink(config, vault_provider=lambda: vault)
@@ -236,7 +236,7 @@ async def test_validate_upload_refuses_a_submodule(tmp_path: Path) -> None:
     )
     vault = Vault(
         source_dir=config.source_dir,
-        settings=VaultSettings.from_project_config(config),
+        settings=settings_from_config(config),
         git_strategy=strategy,
     )
     try:
@@ -550,7 +550,7 @@ async def test_upload_of_a_note_without_a_required_field_reports_it(
     config = replace(config, required_fields=("title",))
     vault = Vault(
         source_dir=config.source_dir,
-        settings=VaultSettings.from_project_config(config),
+        settings=settings_from_config(config),
     )
     try:
         sink = VaultTransferSink(config, vault_provider=lambda: vault)

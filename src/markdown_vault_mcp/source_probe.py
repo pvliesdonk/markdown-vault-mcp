@@ -24,10 +24,6 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple
 
 from markdown_vault_mcp._path_policy import PathPolicy, real_vault_path
-from markdown_vault_mcp.config_sections.vault_settings import (
-    DEFAULT_CONVENTIONS_FILE,
-    conventions_filenames,
-)
 from markdown_vault_mcp.exceptions import VaultUnavailableError
 from markdown_vault_mcp.hashing import compute_file_hash
 from markdown_vault_mcp.types import (
@@ -44,6 +40,10 @@ from markdown_vault_mcp.utils.content_kind import (
 )
 from markdown_vault_mcp.utils.fs import _WALK_FOLLOWLINKS, ABSENT_ERRNOS
 from markdown_vault_mcp.utils.text import read_text_utf8
+from markdown_vault_mcp.vault_settings import (
+    DEFAULT_CONVENTIONS_FILE,
+    conventions_filenames,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -132,7 +132,7 @@ class FileContentEnumerator:
         policy: What the server serves; ``None`` serves the default set,
             every path but the dot paths and ``.git``.
         conventions_file: The configured conventions filename; every name
-            :func:`~markdown_vault_mcp.config_sections.vault_settings.conventions_filenames`
+            :func:`~markdown_vault_mcp.vault_settings.conventions_filenames`
             gives for it is metadata. ``None`` configures none.
         templates_folder: The vault-relative templates folder, or ``None``.
         attachment_extensions: The attachment allowlist, as configured

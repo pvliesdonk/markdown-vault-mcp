@@ -21,6 +21,7 @@ import pytest
 from markdown_vault_mcp._transfer_contract import TransferUnavailableError
 from markdown_vault_mcp._transfer_sink import VaultTransferSink
 from markdown_vault_mcp.config import ProjectConfig
+from markdown_vault_mcp.config_sections._assembly import settings_from_config
 from markdown_vault_mcp.exceptions import InvalidRequestError, VaultUnavailableError
 from markdown_vault_mcp.okf_bundle import build_okf_bundle
 from markdown_vault_mcp.vault import Vault, VaultSettings
@@ -76,9 +77,7 @@ def _config(root: Path) -> ProjectConfig:
 def vault(tmp_path: Path) -> Iterator[Vault]:
     root = tmp_path / "vault"
     _write(root, _FILES)
-    col = Vault(
-        source_dir=root, settings=VaultSettings.from_project_config(_config(root))
-    )
+    col = Vault(source_dir=root, settings=settings_from_config(_config(root)))
     try:
         col.index.build_index()
         yield col

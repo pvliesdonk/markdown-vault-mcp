@@ -25,12 +25,13 @@ from markdown_vault_mcp._identity import (
     configure_identity_claims,
     configure_service_subjects,
 )
-from markdown_vault_mcp.config_sections.vault_settings import (
+from markdown_vault_mcp.embed_text import check_embed_input
+from markdown_vault_mcp.exceptions import ConfigurationError
+from markdown_vault_mcp.utils.fs import is_directory
+from markdown_vault_mcp.vault_settings import (
     DEFAULT_CONVENTIONS_FILE,
     VaultSettings,
 )
-from markdown_vault_mcp.exceptions import ConfigurationError
-from markdown_vault_mcp.utils.fs import is_directory
 
 if TYPE_CHECKING:
     from markdown_vault_mcp.config import ProjectConfig
@@ -170,10 +171,8 @@ def _build_git_strategy(
     version-control setting names (#2516), in place before its constructor
     asks anything about the repository.
     """
-    # Imported here rather than at module scope: `markdown_vault_mcp.git`
-    # reaches `python-frontmatter` transitively, and every module reachable
-    # from `ProjectConfig` at import time must resolve under the
-    # config-surface generator's dependency floor (see the module docstring).
+    # Imported here rather than at module scope, to keep
+    # `import markdown_vault_mcp.config` cheap.
     from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
     from markdown_vault_mcp.git._engines import engine_builder
 
@@ -443,13 +442,100 @@ def to_vault_instances(config: ProjectConfig) -> VaultInstances:
     )
 
 
+def settings_from_config(
+    config: ProjectConfig, *, embedding_context_length: int | None = None
+) -> VaultSettings:
+    """Map a served :class:`ProjectConfig` onto the library's vault settings.
+
+    Maps server configuration names onto library setting names
+    (``searchable_frontmatter`` → ``searchable_frontmatter_fields``,
+    ``default_mode`` → ``default_search_mode``) and the weight-map
+    tuple → dict conversions (#639).  The git pull interval resolves the
+    same way :func:`_resolve_git` does: ``config.git.pull_interval_s`` only
+    when the vault synchronises (``GitConfig.synchronises``), else ``0``.
+
+    Args:
+        config: The served project configuration.
+        embedding_context_length: Token context length of the resolved
+            embedding provider, used to derive ``max_chunk_chars``
+            (``None`` — no provider — falls back to the bounded ceiling).
+            Prefer :func:`to_vault_settings`, which resolves the provider and
+            threads this automatically.
+
+    Returns:
+        The mapped :class:`VaultSettings`.
+    """
+    git = config.git
+    return VaultSettings(
+        index_path=config.indexing.index_path,
+        embeddings_path=config.indexing.embeddings_path,
+        embedding_store=config.indexing.embedding_store,
+        embedding_search=config.indexing.embedding_search,
+        embedding_search_workspace_bytes=(
+            config.indexing.embedding_search_workspace_mb << 20
+        ),
+        embedding_postgres_dsn=config.indexing.embedding_postgres_dsn,
+        embedding_postgres_schema=config.indexing.embedding_postgres_schema,
+        embedding_postgres_pool_size=config.indexing.embedding_postgres_pool_size,
+        embedding_postgres_statement_timeout_s=(
+            config.indexing.embedding_postgres_statement_timeout_s
+        ),
+        read_only=config.read_only,
+        write_protect_existing=config.write_protect_existing,
+        report_unresolved_links=config.report_unresolved_links,
+        state_path=config.indexing.state_path,
+        indexed_frontmatter_fields=config.indexing.indexed_frontmatter_fields,
+        required_frontmatter=config.indexing.required_frontmatter,
+        # Only a synchronising vault runs the pull loop, whatever the
+        # (defaulted) configured interval says.
+        git_pull_interval_s=git.pull_interval_s if git.synchronises else 0,
+        exclude_patterns=config.indexing.exclude_patterns,
+        no_access_patterns=config.no_access,
+        attachment_extensions=config.content.attachment_extensions,
+        max_attachment_size_mb=config.content.max_attachment_size_mb,
+        max_note_read_bytes=config.content.max_note_read_bytes,
+        chunks_per_file=config.search.chunks_per_file,
+        snippet_words=config.search.snippet_words,
+        length_downweight_alpha=config.search.length_downweight_alpha,
+        default_search_mode=config.search.default_mode,
+        max_chunk_words=config.search.max_chunk_words,
+        max_chunk_chars=derive_max_chunk_chars(
+            context_length=embedding_context_length,
+            override=config.search.max_chunk_chars_override,
+        ),
+        max_chunk_chars_override=config.search.max_chunk_chars_override,
+        chunk_overlap_words=config.search.chunk_overlap_words,
+        summarize_max_notes=config.summarize.max_notes,
+        summarize_max_input_chars=config.summarize.max_input_chars,
+        title_field=config.indexing.title_field,
+        searchable_frontmatter_fields=config.indexing.searchable_frontmatter,
+        embed_context=config.embeddings.embed_context,
+        embed_input=check_embed_input(
+            config.embeddings.embed_input,
+            embed_context=config.embeddings.embed_context,
+        ),
+        embedding_batch_size=config.embeddings.embedding_batch_size,
+        # Weight maps are stored as frozen sorted tuples on the config
+        # (#639); the Vault API takes plain dicts.
+        folder_weights=config.search.folder_weight_map,
+        fts_weights=config.search.fts_weight_map,
+        conventions_file=config.content.conventions_file,
+        templates_folder=config.content.templates_folder,
+        okf_mode=config.content.okf_mode,
+        okf_write=config.content.okf_write,
+        okf_maintain_index=config.content.okf_maintain_index,
+        okf_maintain_log=config.content.okf_maintain_log,
+        okf_generated_indexes=config.content.okf_generated_indexes,
+        okf_verify=config.content.okf_verify,
+    )
+
+
 def to_vault_settings(
     config: ProjectConfig, *, instances: VaultInstances | None = None
 ) -> VaultSettings:
     """Map config onto :class:`VaultSettings` for settings-first construction.
 
-    Thin composition over
-    :meth:`~markdown_vault_mcp.config_sections.vault_settings.VaultSettings.from_project_config`
+    Thin composition over :func:`settings_from_config`
     that threads the resolved embedding provider's token context into the
     ``max_chunk_chars`` derivation (a token-dense chunk that fits
     ``max_chunk_words`` can still exceed the model context; a positive
@@ -471,7 +557,7 @@ def to_vault_settings(
     if instances is None:
         instances = to_vault_instances(config)
     provider = instances.embedding_provider
-    return VaultSettings.from_project_config(
+    return settings_from_config(
         config,
         embedding_context_length=(
             provider.context_length if provider is not None else None

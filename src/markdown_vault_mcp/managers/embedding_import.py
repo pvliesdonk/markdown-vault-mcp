@@ -42,11 +42,11 @@ from markdown_vault_mcp.indexing.donor import Donor, DonorRefused
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from markdown_vault_mcp.config_sections import VaultSettings
     from markdown_vault_mcp.indexing.donor import DonorRefusal
     from markdown_vault_mcp.interfaces import EmbeddingStore, StoreBackend
     from markdown_vault_mcp.managers.embeddings import EmbeddingsManager
     from markdown_vault_mcp.vault import Vault
+    from markdown_vault_mcp.vault_settings import VaultSettings
 
 logger = logging.getLogger(__name__)
 
@@ -391,7 +391,7 @@ def _postgres_source(settings: VaultSettings, source: ImportSource) -> _Side:
             "no PostgreSQL schema to import from: name it with --from-schema.",
         )
     try:
-        from markdown_vault_mcp.config_sections import VaultSettings
+        from markdown_vault_mcp.vault_settings import VaultSettings
 
         fields = {
             f.name: getattr(settings, f.name) for f in dataclasses.fields(settings)

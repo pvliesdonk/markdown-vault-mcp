@@ -5,7 +5,8 @@ parameter into one frozen dataclass so the constructor no longer needs one
 keyword per knob (#1158).  The collaborator objects —
 ``embedding_provider``, ``summarizer``, ``git_strategy``, ``on_write``, and
 ``chunk_strategy`` — stay explicit ``Vault`` keywords; the server path resolves
-providers and the Git strategy in :class:`~markdown_vault_mcp.config_sections._assembly.VaultInstances`.
+providers and the Git strategy itself, and maps its configuration onto these
+settings (``config_sections/_assembly.py``).
 
 Field defaults preserve the established *library* defaults, which is why ``chunk_overlap_words`` defaults to ``0`` here while
 :class:`~markdown_vault_mcp.config_sections.search.SearchConfig` defaults to
@@ -22,7 +23,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from markdown_vault_mcp.config import ProjectConfig
     from markdown_vault_mcp.embed_text import EmbedInput
 
 #: Where the state file defaulted to before #1693, under the vault root.
@@ -64,16 +64,30 @@ def conventions_filenames(name: str | None) -> tuple[str, ...]:
     return tuple(names)
 
 
+def store_default_search(store: str) -> str:
+    """The search mode an embedding store gets when none is set (#1900).
+
+    The SQLite and PostgreSQL stores stream their vectors, so the default
+    store's memory does not grow with the vault; the numpy store, and any
+    other, holds them in memory.
+
+    Args:
+        store: The embedding store's registry name.
+
+    Returns:
+        ``"streamed"`` for ``"sqlite"`` and ``"postgres"``, ``"resident"``
+        for any other store.
+    """
+    return "streamed" if store in ("sqlite", "postgres") else "resident"
+
+
 @dataclasses.dataclass(frozen=True)
 class VaultSettings:
     """Config-derived construction settings for a :class:`~markdown_vault_mcp.vault.Vault`.
 
     One field per configuration knob, preserving the names, types, and
     defaults of the constructor keywords removed in #1225, plus
-    ``owns_index_files``, which only a library caller sets. Construct
-    directly for library use, or from a served config via
-    :meth:`from_project_config` /
-    :func:`~markdown_vault_mcp.config_sections._assembly.to_vault_settings`.
+    ``owns_index_files``, which only a library caller sets.
 
     Attributes:
         index_path: Path to the SQLite index file.  ``None`` (default) uses
@@ -296,104 +310,6 @@ class VaultSettings:
     okf_verify: str = "elicit"
     owns_index_files: bool = True
 
-    @classmethod
-    def from_project_config(
-        cls,
-        config: ProjectConfig,
-        *,
-        embedding_context_length: int | None = None,
-    ) -> VaultSettings:
-        """Map a served :class:`ProjectConfig` onto vault settings.
-
-        Maps server configuration names onto library setting names
-        (``searchable_frontmatter`` → ``searchable_frontmatter_fields``,
-        ``default_mode`` → ``default_search_mode``) and the weight-map
-        tuple → dict conversions (#639).  The git pull interval resolves the
-        same way the git-strategy assembly does: ``config.git.pull_interval_s``
-        only when the vault synchronises (``GitConfig.synchronises``), else
-        ``0``.
-
-        Args:
-            config: The served project configuration.
-            embedding_context_length: Token context length of the resolved
-                embedding provider, used to derive ``max_chunk_chars``
-                (``None`` — no provider — falls back to the bounded ceiling).
-                Prefer
-                :func:`~markdown_vault_mcp.config_sections._assembly.to_vault_settings`,
-                which resolves the provider and threads this automatically.
-
-        Returns:
-            The mapped :class:`VaultSettings`.
-        """
-        # Function-local import: _assembly imports the git package at module
-        # level; keep this module import-light and cycle-free.
-        from markdown_vault_mcp.config_sections._assembly import derive_max_chunk_chars
-        from markdown_vault_mcp.embed_text import check_embed_input
-
-        git = config.git
-        return cls(
-            index_path=config.indexing.index_path,
-            embeddings_path=config.indexing.embeddings_path,
-            embedding_store=config.indexing.embedding_store,
-            embedding_search=config.indexing.embedding_search,
-            embedding_search_workspace_bytes=(
-                config.indexing.embedding_search_workspace_mb << 20
-            ),
-            embedding_postgres_dsn=config.indexing.embedding_postgres_dsn,
-            embedding_postgres_schema=config.indexing.embedding_postgres_schema,
-            embedding_postgres_pool_size=config.indexing.embedding_postgres_pool_size,
-            embedding_postgres_statement_timeout_s=(
-                config.indexing.embedding_postgres_statement_timeout_s
-            ),
-            read_only=config.read_only,
-            write_protect_existing=config.write_protect_existing,
-            report_unresolved_links=config.report_unresolved_links,
-            state_path=config.indexing.state_path,
-            indexed_frontmatter_fields=config.indexing.indexed_frontmatter_fields,
-            required_frontmatter=config.indexing.required_frontmatter,
-            # Only a synchronising vault runs the pull loop, whatever the
-            # (defaulted) configured interval says.
-            git_pull_interval_s=git.pull_interval_s if git.synchronises else 0,
-            exclude_patterns=config.indexing.exclude_patterns,
-            no_access_patterns=config.no_access,
-            attachment_extensions=config.content.attachment_extensions,
-            max_attachment_size_mb=config.content.max_attachment_size_mb,
-            max_note_read_bytes=config.content.max_note_read_bytes,
-            chunks_per_file=config.search.chunks_per_file,
-            snippet_words=config.search.snippet_words,
-            length_downweight_alpha=config.search.length_downweight_alpha,
-            default_search_mode=config.search.default_mode,
-            max_chunk_words=config.search.max_chunk_words,
-            max_chunk_chars=derive_max_chunk_chars(
-                context_length=embedding_context_length,
-                override=config.search.max_chunk_chars_override,
-            ),
-            max_chunk_chars_override=config.search.max_chunk_chars_override,
-            chunk_overlap_words=config.search.chunk_overlap_words,
-            summarize_max_notes=config.summarize.max_notes,
-            summarize_max_input_chars=config.summarize.max_input_chars,
-            title_field=config.indexing.title_field,
-            searchable_frontmatter_fields=config.indexing.searchable_frontmatter,
-            embed_context=config.embeddings.embed_context,
-            embed_input=check_embed_input(
-                config.embeddings.embed_input,
-                embed_context=config.embeddings.embed_context,
-            ),
-            embedding_batch_size=config.embeddings.embedding_batch_size,
-            # Weight maps are stored as frozen sorted tuples on the config
-            # (#639); the Vault API takes plain dicts.
-            folder_weights=config.search.folder_weight_map,
-            fts_weights=config.search.fts_weight_map,
-            conventions_file=config.content.conventions_file,
-            templates_folder=config.content.templates_folder,
-            okf_mode=config.content.okf_mode,
-            okf_write=config.content.okf_write,
-            okf_maintain_index=config.content.okf_maintain_index,
-            okf_maintain_log=config.content.okf_maintain_log,
-            okf_generated_indexes=config.content.okf_generated_indexes,
-            okf_verify=config.content.okf_verify,
-        )
-
     def effective_indexed_fields(self) -> list[str]:
         """Return the indexed-frontmatter set, OKF-extended unless OKF is off.
 
@@ -407,9 +323,9 @@ class VaultSettings:
         Returns:
             The effective field list (possibly empty, never ``None``).
         """
-        # Imported here rather than at module scope: `markdown_vault_mcp.okf`
-        # imports `python-frontmatter`, which is outside the config import
-        # floor this module is bound by (see `_assembly`'s module docstring).
+        # Imported here rather than at module scope: the server's configuration
+        # imports this module, and `markdown_vault_mcp.okf` would make that
+        # import slow.
         from markdown_vault_mcp.okf import OKF_INDEXED_FIELDS
 
         fields = list(self.indexed_frontmatter_fields or [])

@@ -14,8 +14,9 @@ from typing import TYPE_CHECKING
 import pytest
 
 from markdown_vault_mcp.config import ProjectConfig
+from markdown_vault_mcp.config_sections._assembly import settings_from_config
 from markdown_vault_mcp.okf_bundle import _safe_abs, build_okf_bundle
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_mcp.vault import Vault
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -62,7 +63,7 @@ def vault(config: ProjectConfig) -> Iterator[Vault]:
     # is metadata the vault's store does not list.
     col = Vault(
         source_dir=config.source_dir,
-        settings=VaultSettings.from_project_config(config),
+        settings=settings_from_config(config),
     )
     try:
         col.index.build_index()

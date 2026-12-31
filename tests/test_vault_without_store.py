@@ -23,7 +23,6 @@ from markdown_vault_mcp._tools._common import attach_remote_health
 from markdown_vault_mcp._tools.git import _require_managed
 from markdown_vault_mcp._webhooks import github_provider, make_webhook_handler
 from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.config_sections._assembly import (
     to_vault_instances,
     to_vault_settings,
@@ -32,6 +31,7 @@ from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy, PullResult
 from markdown_vault_mcp.git._engines import NO_VERSION_CONTROL
 from markdown_vault_mcp.vault import Vault
+from markdown_vault_mcp.vault_settings import VaultSettings
 from tests.fixtures.webhooks import GITHUB_SECRET, PUSH_BODY, github_headers
 
 if TYPE_CHECKING:

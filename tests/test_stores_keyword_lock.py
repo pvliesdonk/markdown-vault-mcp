@@ -197,8 +197,8 @@ def test_a_vault_that_fails_to_build_releases_the_lock(tmp_path: Path) -> None:
     import dataclasses
     import gc
 
-    from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
     from markdown_vault_mcp.vault import Vault
+    from markdown_vault_mcp.vault_settings import VaultSettings
 
     (tmp_path / "vault").mkdir()
     db = tmp_path / "index.db"

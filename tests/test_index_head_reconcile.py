@@ -14,10 +14,10 @@ from unittest.mock import patch
 
 import pytest
 
-from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
 from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.strategy import _record_accepted
 from markdown_vault_mcp.vault import Vault
+from markdown_vault_mcp.vault_settings import VaultSettings
 from tests.fixtures.git import GitRepoPair, _run_git
 
 if TYPE_CHECKING:

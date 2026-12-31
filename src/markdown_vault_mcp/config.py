@@ -73,9 +73,9 @@ from markdown_vault_mcp.config_sections._helpers import (
 from markdown_vault_mcp.config_sections.embeddings import read_embed_context
 from markdown_vault_mcp.config_sections.indexing import (
     read_exclude,
-    store_default_search,
 )
 from markdown_vault_mcp.config_sections.server import ServerConfig
+from markdown_vault_mcp.vault_settings import store_default_search
 
 _ENV_PREFIX = "MARKDOWN_VAULT_MCP"
 
