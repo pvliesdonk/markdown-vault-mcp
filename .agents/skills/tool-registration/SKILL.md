@@ -39,6 +39,6 @@ For services that talk to a remote upstream (e.g. paperless, an HTTP API), wire 
 - **A line disappeared or changed** — that breaks programs that use the library. Either restore it, or record the new surface (`uv run python -m tests.test_import_surface --update`) **and** mark the PR breaking (`feat!:` / `fix!:`) when the last stable release has the line.
 - **A line appeared** — not breaking; record the surface and commit it with the change.
 
-To support a new name, import it in `packages/markdown-vault-core/src/markdown_vault_core/__init__.py`, add it to `__all__`, list it on `docs/reference/api/supported-names.md` and give it a `:::` entry on the API page of its subject. The tests fail until each is done, and until every type its signature names is supported too or is exempt with a reason.
+To support a new name, add it in three places in `packages/markdown-vault-core/src/markdown_vault_core/__init__.py`: the imports under `TYPE_CHECKING`, `__all__` and `_DEFINED_IN`. Then list it on `docs/reference/api/supported-names.md` and give it a `:::` entry on the API page of its subject. The tests fail until each is done, and until every type its signature names is supported too or is exempt with a reason.
 
 The guard records shapes. Behaviour, the attributes an exception sets in `__init__`, env vars and CLI flags are out of its scope.

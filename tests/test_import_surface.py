@@ -65,6 +65,7 @@ _STANDARD_TYPES = {
     "Literal",
     "Mapping",
     "None",
+    "NotRequired",
     "OSError",
     "Path",
     "RuntimeError",

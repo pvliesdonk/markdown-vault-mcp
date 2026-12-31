@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import inspect
 import re
-from typing import Any, Literal, get_args, get_origin
+from typing import Any, Literal, get_args, get_origin, is_typeddict
 
 import markdown_vault_core
 
@@ -46,7 +46,10 @@ def surface_lines() -> list[str]:
         elif get_origin(value) is Literal:
             lines.append(f"{name} = {' | '.join(map(repr, get_args(value)))}")
         else:
-            lines.append(name)
+            shown = value.__name__ if inspect.isclass(value) else repr(value)
+            # Python versions differ in the module they name for `Path`.
+            shown = re.sub(r"(?:\w+\.)+", "", shown)
+            lines.append(f"{name} = {shown}")
     return lines
 
 
@@ -69,7 +72,12 @@ def _class_lines(name: str, cls: type) -> list[str]:
 
 
 def _fields(cls: type) -> dict[str, str]:
-    """Return each public dataclass field of *cls* with its type and default."""
+    """Return each public field of *cls*, or key of a typed dictionary, with its type."""
+    if is_typeddict(cls):
+        return {
+            key: f": {getattr(annotation, '__forward_arg__', annotation)}"
+            for key, annotation in cls.__annotations__.items()
+        }
     if not dataclasses.is_dataclass(cls):
         return {}
     return {

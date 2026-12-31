@@ -221,6 +221,8 @@ NoteAggregate.missing: int
 NoteAggregate.total: int
 NoteAggregate.truncated: bool
 NoteBucket(dict)
+NoteBucket.count: int
+NoteBucket.key: str | None
 NoteContent
 NoteContent.content: str
 NoteContent.etag: str | None = None
@@ -274,6 +276,13 @@ NoteQuery.query: str = ''
 NoteQuery.scope: QueryScope = 'all'
 NoteQuery.snippet_words: int = 200
 NoteQueryItem(dict)
+NoteQueryItem.folder: str
+NoteQueryItem.frontmatter: dict[str, Any]
+NoteQueryItem.modified_at: float
+NoteQueryItem.path: str
+NoteQueryItem.score: float | None
+NoteQueryItem.sections: NotRequired[list[NoteSection]]
+NoteQueryItem.title: str
 NoteQueryPage
 NoteQueryPage.items: list[NoteQueryItem]
 NoteQueryPage.limit: int
@@ -284,6 +293,9 @@ NoteRefusal
 NoteRefusal.path: str
 NoteRefusal.reason: str
 NoteSection(dict)
+NoteSection.content: str
+NoteSection.heading: str | None
+NoteSection.score: float
 NoteStatus = 'applied' | 'skipped' | 'refused'
 NoteTooLargeError(InvalidRequestError)
 OkfAuditReport
@@ -465,7 +477,7 @@ RevisionDiff.diff: str
 RevisionDiff.message: str
 RevisionDiff.revision: str
 RevisionDiff.timestamp: str
-RevisionToken
+RevisionToken = str
 SearchResult
 SearchResult.content: str
 SearchResult.folder: str
@@ -635,7 +647,7 @@ VoyageProvider.embed_query(texts: list[str]) -> list[list[float]]
 VoyageProvider.model_name: str
 VoyageProvider.provider_name: str
 VoyageProvider.provider_variant: str
-WriteCallback
+WriteCallback = Callable[[Path, str, Literal['write', 'edit', 'delete', 'rename']], None]
 WriteOperation = 'write' | 'edit' | 'delete' | 'rename'
 WriteResult
 WriteResult.created: bool
