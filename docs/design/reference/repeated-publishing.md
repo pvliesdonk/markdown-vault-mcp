@@ -26,7 +26,7 @@ sources:
     resource: https://github.com/pypa/twine/tree/7.0.0/twine
     accessed: 2026-12-30
   - id: publish-action
-    title: gh-action-pypi-publish 1.14.3, twine-upload.sh and requirements
+    title: gh-action-pypi-publish 1.14.3, twine-upload.sh, requirements and README
     resource: https://github.com/pypa/gh-action-pypi-publish/tree/7245906fb61fa33a13554f9d5fb856fe61758086
     accessed: 2026-12-30
   - id: gh-rerun
@@ -90,6 +90,10 @@ a version it already has.
 - The publish action passes `--skip-existing` only when its `skip-existing`
   input is set. [source: publish-action]
   [pins: tests/test_release_flow_contract.py::test_a_second_pypi_upload_refuses_other_contents]
+
+- "[I]nvoking `pypi-publish` more than once in the same job is not considered
+  supported." [source: publish-action]
+  [pins: tests/test_release_flow_contract.py::test_each_distribution_has_its_pypi_job]
 
 ### A re-run on GitHub Actions
 

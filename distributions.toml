@@ -1,9 +1,10 @@
 # The distributions a release publishes: all of them, at one version
 # (docs/design/release-north-star.md, "The set").
 #
-# `scripts/distributions.py` reads this list for everything that stamps or
-# checks a release.  knope cannot read it, so `versioned_files` in knope.toml
-# repeats the `project` paths; a test compares the two.
+# `scripts/distributions.py` reads this list for everything that stamps,
+# checks or builds a release.  Two places cannot read it, and a test compares
+# each with it: `versioned_files` in knope.toml, which repeats the `project`
+# paths, and release.yml, which has one PyPI job for each distribution.
 #
 #   name        its name on PyPI, as in its pyproject.toml
 #   project     its pyproject.toml
@@ -13,6 +14,8 @@
 #               order in which they are published.
 #   manifests   files that name its version for an install channel, stamped
 #               on stable releases only
+#   artifacts   what build-release.yml makes of it besides the wheel and the
+#               sdist, by the name of the workflow artifact
 
 [[distribution]]
 name = "markdown-vault-mcp"
@@ -22,4 +25,11 @@ manifests = [
   "server.json",
   ".claude-plugin/plugin/.claude-plugin/plugin.json",
   ".claude-plugin/plugin/.mcp.json",
+]
+artifacts = [
+  "docker-image",
+  "docker-sbom",
+  "linux-packages",
+  "mcpb-bundle",
+  "plugin-zip",
 ]

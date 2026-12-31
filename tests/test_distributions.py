@@ -23,6 +23,7 @@ name = "s-core"
 project = "core/pyproject.toml"
 depends-on = []
 manifests = []
+artifacts = []
 """
 SERVER = """\
 [[distribution]]
@@ -30,6 +31,7 @@ name = "s-server"
 project = "pyproject.toml"
 depends-on = ["s-core"]
 manifests = []
+artifacts = []
 """
 
 

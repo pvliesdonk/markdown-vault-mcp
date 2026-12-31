@@ -9478,11 +9478,12 @@ releasing from a commit before the epic started (a `release/X.Y` branch
 cut from there) or waiting.
 
 **The set is written down once** (#3186): `distributions.toml` lists each
-distribution's name, project file, dependencies within the set and stamped
-manifests, in publish order. `scripts/distributions.py` reads it for the
-stamper, the promotion guard and the port script. knope cannot read it, so
-`versioned_files` repeats the project files and a test compares the two. The
-stamper refuses the release when a project's requirements within the set
+distribution's name, project file, dependencies within the set, stamped
+manifests and artifacts, in publish order. `scripts/distributions.py` reads it
+for the stamper, the promotion guard, the port script and the build. knope
+cannot read it, so `versioned_files` repeats the project files and a test
+compares the two. The stamper refuses the release when a project's
+requirements within the set
 differ from the list, or when one is not an exact pin. That check is ours,
 because `uv lock --check` passes a stale pin between members of a workspace
 (`docs/design/reference/python-packaging-boundaries.md`).
@@ -9580,6 +9581,11 @@ four steps, each waiting for the one before:
    release, and computes the channel ordering.
 4. The publish jobs upload the files from step 2 and build nothing, except
    `publish-docs` (below).
+   Each distribution has a PyPI job of its own, which uploads only its files
+   and needs the job of each distribution it depends on. A test compares
+   those jobs with `distributions.toml`. One job for all would use the
+   publish action twice, which it does not support, and GitHub does not
+   guarantee the order of a matrix.
    `publish-pypi` stays in `release.yml` itself, because PyPI does not accept
    a [reusable workflow](https://docs.pypi.org/trusted-publishers/troubleshooting/)
    as a trusted publisher.
@@ -9613,7 +9619,7 @@ What the build checks:
 
 | Artifact | Check |
 | --- | --- |
-| Wheel and `sdist` | `twine check` with the version the pinned PyPI publisher bundles (`scripts/check_publishable.sh`, which CI runs too); the wheel is installed with the locked dependencies and its command started, in a job that hands over no files |
+| Wheel and `sdist` | `twine check` with the version the pinned PyPI publisher bundles (`scripts/check_publishable.sh`, which CI runs too); the wheels are installed with the locked dependencies and the command started, in a job that hands over no files |
 | Desktop bundle | The `build-mcpb` composite renders the version into the manifest, validates, packs and inspects the bundle; `packaging/pre-release-checks.sh` asserts the plugin manifests and the vault screen |
 | Plugin zip | The `build-plugin-zip` composite vendors the wheel and verifies the packed zip |
 | Linux packages | Name, service unit and the version in the post-install script are read from the package. They are not installed: the script installs a version that is not published yet |

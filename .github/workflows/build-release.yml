@@ -78,8 +78,12 @@ jobs:
       - name: Setup Python
         run: uv python install 3.12
 
-      - name: Build package
-        run: uv build
+      # Every distribution in distributions.toml, into one directory.
+      - name: Build the distributions
+        shell: bash
+        run: |
+          python3 scripts/distributions.py projects | xargs -n1 dirname |
+            xargs -n1 uv build --out-dir dist
 
       - name: Generate SBOM
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
@@ -128,16 +132,16 @@ jobs:
         with:
           version: "0.14"
 
-      - name: Verify the publisher accepts the built package
+      - name: Verify the publisher accepts the built distributions
         run: bash scripts/check_publishable.sh dist
 
-      # The wheel, not the source tree, with the locked dependencies: only
+      # The wheels, not the source tree, with the locked dependencies: only
       # reviewed code runs here, and a re-run installs the same.
-      # `uv pip check` compares them with what the wheel itself declares.
-      - name: Install the wheel and start its command
+      # `uv pip check` compares them with what the wheels themselves declare.
+      - name: Install the wheels and start the command
         run: |
           venv="${RUNNER_TEMP}/wheel-check"
-          uv export --quiet --frozen --no-dev --extra all --no-emit-project \
+          uv export --quiet --frozen --no-dev --extra all --no-emit-workspace \
             --output-file "${RUNNER_TEMP}/locked.txt"
           uv venv --python 3.12 "$venv"
           # --no-config: pyproject.toml's own constraints carry no hash.

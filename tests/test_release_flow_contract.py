@@ -74,7 +74,7 @@ from typing import Any
 
 import pytest
 import yaml
-from scripts.distributions import load, release_files
+from scripts.distributions import Distribution, load, release_files
 from scripts.stamp_manifests import StampError
 from scripts.stamp_manifests import main as stamp_main
 
@@ -1115,6 +1115,89 @@ def test_the_checked_wheel_is_the_one_handed_over() -> None:
     )
 
 
+def _pypi_jobs(jobs: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Return the jobs that upload to PyPI."""
+    return {
+        name: job
+        for name, job in jobs.items()
+        if "pypa/gh-action-pypi-publish" in _uses({"steps": [], **job})
+    }
+
+
+def _pypi_problems(
+    distributions: list[Distribution], jobs: dict[str, Any]
+) -> list[str]:
+    """Say where the PyPI jobs depart from the list."""
+    taken = {
+        name: "\n".join(step.get("run", "") for step in job["steps"])
+        for name, job in _pypi_jobs(jobs).items()
+    }
+    job_of: dict[str, str] = {}
+    problems = []
+    for distribution in distributions:
+        files = f"mv dist/{distribution.name.replace('-', '_')}-* upload/"
+        uploading = [name for name, script in taken.items() if files in script]
+        if len(uploading) != 1:
+            problems.append(f"{distribution.name} is uploaded by {uploading}")
+            continue
+        job_of[distribution.name] = uploading[0]
+        for dependency in distribution.depends_on:
+            if job_of.get(dependency) not in _needs(jobs[uploading[0]]):
+                problems.append(f"{distribution.name} does not wait for {dependency}")
+    if set(taken) != set(job_of.values()):
+        problems.append(f"{sorted(taken)} upload more than the list")
+    return problems
+
+
+@pytest.mark.medium
+def test_each_distribution_has_its_pypi_job() -> None:
+    distributions = load(REPO_ROOT / "distributions.toml")
+    jobs = _jobs(RELEASE_WORKFLOW)
+    assert _pypi_problems(distributions, jobs) == []
+    for distribution in distributions:
+        url = f"https://pypi.org/p/{distribution.name}"
+        environments = [job["environment"] for job in _pypi_jobs(jobs).values()]
+        assert {"name": "pypi", "url": url} in environments
+
+
+@pytest.mark.small
+@pytest.mark.parametrize(
+    ("server_needs", "server_files", "problems"),
+    [
+        (["build", "core"], "s_server", []),
+        (["build"], "s_server", ["s-server does not wait for s-core"]),
+        (
+            ["build", "core"],
+            "s_core",
+            [
+                "s-core is uploaded by ['core', 'server']",
+                "s-server is uploaded by []",
+                "['core', 'server'] upload more than the list",
+            ],
+        ),
+    ],
+    ids=["library-first", "unordered", "wrong-files"],
+)
+def test_a_server_waits_for_its_library_on_pypi(
+    server_needs: list[str], server_files: str, problems: list[str]
+) -> None:
+    """The rule on two distributions, which this repository does not have yet."""
+
+    def job(needs: list[str], files: str) -> dict[str, Any]:
+        return {
+            "needs": needs,
+            "steps": [
+                {"run": f"mkdir upload\nmv dist/{files}-* upload/\n"},
+                {"uses": "pypa/gh-action-pypi-publish@0"},
+            ],
+        }
+
+    core = Distribution("s-core", Path("core/pyproject.toml"), (), (), ())
+    server = Distribution("s-server", Path("pyproject.toml"), ("s-core",), (), ())
+    jobs = {"core": job(["build"], "s_core"), "server": job(server_needs, server_files)}
+    assert _pypi_problems([core, server], jobs) == problems
+
+
 @pytest.mark.medium
 def test_a_second_pypi_upload_refuses_other_contents() -> None:
     """PyPI itself accepts an identical file again; a skip would hide another.
@@ -1122,12 +1205,64 @@ def test_a_second_pypi_upload_refuses_other_contents() -> None:
     ``skip-existing`` compares file names only
     (``docs/design/reference/repeated-publishing.md``).
     """
-    (publish,) = (
-        step
-        for step in _jobs(RELEASE_WORKFLOW)["publish-pypi"]["steps"]
-        if step["uses"].startswith("pypa/gh-action-pypi-publish@")
+    uploads = _artifact_inputs(_jobs(RELEASE_WORKFLOW), "pypa/gh-action-pypi-publish")
+    assert uploads
+    for upload in uploads:
+        assert upload["packages-dir"] == "upload/"
+        assert not {"skip-existing", "skip_existing"} & set(upload)
+
+
+@pytest.mark.medium
+def test_every_artifact_belongs_to_a_listed_distribution() -> None:
+    """All but the wheels with their SBOM, and a tool that a publish job needs."""
+    uploads = _artifact_inputs(_jobs(BUILD_WORKFLOW), "actions/upload-artifact")
+    built = {upload["name"] for upload in uploads} - {"dist", "sbom", "mcp-publisher"}
+    listed = [
+        artifact
+        for distribution in load(REPO_ROOT / "distributions.toml")
+        for artifact in distribution.artifacts
+    ]
+    assert sorted(listed) == sorted(built)
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    ("workflow", "job", "out"),
+    [(BUILD_WORKFLOW, "python", "dist"), (CI_WORKFLOW, "lint", "TEMP/publish-check")],
+    ids=["release", "ci"],
+)
+def test_the_build_step_builds_every_listed_distribution(
+    tmp_path: Path, workflow: Path, job: str, out: str
+) -> None:
+    """The step's own shell, with a ``uv`` that notes what it is asked for."""
+    (step,) = (
+        s for s in _jobs(workflow)[job]["steps"] if "uv build" in s.get("run", "")
     )
-    assert not {"skip-existing", "skip_existing"} & set(publish["with"])
+    assert step["shell"] == "bash", "without it a failed read of the list is lost"
+    _list_a_server_and_its_library(tmp_path)
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(STAMPER.with_name("distributions.py"), tmp_path / "scripts")
+    _write(tmp_path, "bin/uv", '#!/bin/sh\necho "$*" >> uv-calls\n')
+    (tmp_path / "bin" / "uv").chmod(0o755)
+
+    def run() -> int:
+        script = step["run"].split("bash scripts/check_publishable.sh")[0]
+        return subprocess.run(
+            ["bash", "-eo", "pipefail", "-c", script],
+            cwd=tmp_path,
+            env={
+                "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
+                "RUNNER_TEMP": "TEMP",
+            },
+            check=False,
+            capture_output=True,
+        ).returncode
+
+    assert run() == 0
+    calls = (tmp_path / "uv-calls").read_text(encoding="utf-8").splitlines()
+    assert calls == [f"build --out-dir {out} lib", f"build --out-dir {out} ."]
+    (tmp_path / "distributions.toml").unlink()
+    assert run() != 0
 
 
 @pytest.mark.medium
@@ -1609,10 +1744,11 @@ def _list_a_server_and_its_library(repo: Path) -> None:
         repo,
         "distributions.toml",
         '[[distribution]]\nname = "sandbox-lib"\nproject = "lib/pyproject.toml"\n'
-        "depends-on = []\nmanifests = []\n\n"
+        "depends-on = []\nmanifests = []\nartifacts = []\n\n"
         '[[distribution]]\nname = "sandbox-pkg"\nproject = "pyproject.toml"\n'
         'depends-on = ["sandbox-lib"]\n'
-        f'manifests = ["server.json", "{PLUGIN_JSON}", "{MCP_JSON}"]\n',
+        f'manifests = ["server.json", "{PLUGIN_JSON}", "{MCP_JSON}"]\n'
+        "artifacts = []\n",
     )
 
 
@@ -2369,7 +2505,8 @@ def stamp_sandbox(tmp_path: Path) -> Path:
         "distributions.toml",
         '[[distribution]]\nname = "sandbox-pkg"\nproject = "pyproject.toml"\n'
         "depends-on = []\n"
-        f'manifests = ["server.json", "{PLUGIN_JSON}", "{MCP_JSON}"]\n',
+        f'manifests = ["server.json", "{PLUGIN_JSON}", "{MCP_JSON}"]\n'
+        "artifacts = []\n",
     )
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "sandbox-pkg"\nversion = "1.2.3"\n', encoding="utf-8"

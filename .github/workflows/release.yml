@@ -422,6 +422,10 @@ jobs:
       is_latest_minor: ${{ steps.ordering.outputs.is_latest_minor }}
       is_newest_rc: ${{ steps.ordering.outputs.is_newest_rc }}
 
+  # One job for each distribution in distributions.toml, needing the job of
+  # each one it depends on, so that nothing is on PyPI before what it requires.
+  # Not one job for all: the publish action does not support a second use in a
+  # job.  Not a matrix: GitHub does not guarantee the order of its jobs.
   publish-pypi:
     needs: [build, release]
     # Every release, rc included.  PyPI versions are immutable and unordered,
@@ -461,6 +465,11 @@ jobs:
           artifact-ids: ${{ needs.build.outputs.dist-id }}
           path: dist/
 
+      - name: Take the files of this distribution
+        run: |
+          mkdir upload
+          mv dist/markdown_vault_mcp-* upload/
+
       # Safe to run again: PyPI answers 200 and changes nothing for a file it
       # already has with the same contents.  `skip-existing` stays unset,
       # because it goes by the file name alone and would pass over a file with
@@ -482,7 +491,7 @@ jobs:
         # proves the pair still agree on every pull request (#2259).
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
         with:
-          packages-dir: dist/
+          packages-dir: upload/
           print-hash: true
           verbose: true
 
