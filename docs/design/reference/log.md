@@ -5,6 +5,10 @@
 - Updated: [Publishing the same release a second time](repeated-publishing.md)
   and [GitHub Actions CI mechanics](github-actions-ci-mechanics.md) for #3186:
   the publish action more than once in a job, and the order of matrix jobs.
+- Updated: [Python frontmatter serialization and mapping order](python-frontmatter-pyyaml.md)
+  for #2951, from the locked source distributions: which property names
+  python-frontmatter's `Post` cannot take. The older claims were read again in
+  PyYAML 6.0.5, which replaced 6.0.3. Next review: 2027-06-30.
 - Updated: [Python packaging boundaries](python-packaging-boundaries.md) for
   #3186, with what uv 0.14.0 does with an exact pin between two members of a
   workspace. Observed, not read in uv's documentation; the page's other claims

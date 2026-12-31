@@ -249,6 +249,13 @@ class TestAppendOkfVerification:
         assert list(post.metadata["sources"][0]) == ["resource", "id"]
         assert post.content == before.content
 
+    def test_a_block_written_whole_keeps_every_property(self) -> None:
+        """#2951: CRLF line endings rule out the splice, so the block is dumped."""
+        text = "---\r\nhandler: x\r\ncontent: y\r\n2025: 400\r\n---\r\nBody\r\n"
+        out = append_okf_verification(text, subject="peter", now=_NOW)
+        assert out.startswith("---\nhandler: x\ncontent: y\n2025: 400\nverified:\n")
+        assert out.endswith("---\n\nBody")
+
     def test_creates_verified_list_when_absent(self) -> None:
         out = append_okf_verification("# N\n", subject="peter", now=_NOW)
         meta = fm.loads(out).metadata

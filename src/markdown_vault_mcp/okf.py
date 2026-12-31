@@ -37,18 +37,13 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
-# Both halves of the library are used here, deliberately: `fm` serialises the
-# write stamps (`fm.dumps` / `fm.Post`), while every *read* goes through
-# `parse_frontmatter`, the package's single parse entry point, so a block no
-# handler can read raises one error rather than the handler's own (#1408).
-import frontmatter as fm
 import yaml
 
 from markdown_vault_mcp._frontmatter_splice import REMOVE, splice_keys
 from markdown_vault_mcp._trivial_edit import is_trivial_edit
-from markdown_vault_mcp._yaml12 import YAML12_HANDLER
 from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.scanner import (
+    dump_note,
     frontmatter_handler,
     parse_frontmatter,
     strip_frontmatter_block,
@@ -63,6 +58,8 @@ from markdown_vault_mcp.utils.text import read_text_utf8
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    import frontmatter as fm
 
     from markdown_vault_mcp.inventory import InventoryScope
     from markdown_vault_mcp.types import ContentEntry, ContentListing
@@ -1598,9 +1595,7 @@ def compose_regenerated_reserved(
         kept = _keep_stored_block(stored, frontmatter, body)
         if kept is not None:
             return kept
-    return fm.dumps(
-        fm.Post(body, **frontmatter), handler=YAML12_HANDLER, sort_keys=False
-    )
+    return dump_note(body, frontmatter)
 
 
 def _keep_stored_block(
@@ -2009,6 +2004,4 @@ def _write_keys(
     spliced = splice_keys(text, updates, expected=new_meta)
     if spliced is not None:
         return spliced
-    return fm.dumps(
-        fm.Post(post.content, **new_meta), handler=YAML12_HANDLER, sort_keys=False
-    )
+    return dump_note(post.content, new_meta)

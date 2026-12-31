@@ -899,6 +899,15 @@ class TestComposeRegeneratedReserved:
         assert out.startswith("---\ntitle: New\n---\n")
         assert "# c" not in out
 
+    def test_serializing_whole_keeps_every_property(self) -> None:
+        """#2951: ``handler`` was dropped and ``content`` raised."""
+        from markdown_vault_mcp.okf import compose_regenerated_reserved
+
+        out = compose_regenerated_reserved(
+            None, {"handler": "x", "content": "y"}, self.BODY
+        )
+        assert out.startswith("---\nhandler: x\ncontent: y\n---\n")
+
 
 @pytest.mark.medium
 class TestNoCaseOnlyReservedFiles:

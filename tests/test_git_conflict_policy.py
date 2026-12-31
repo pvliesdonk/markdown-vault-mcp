@@ -211,8 +211,6 @@ def test_a_remote_version_with_unreadable_frontmatter_stands_as_stored(
         pytest.param(b"---\n# a comment\n---\nbody\n", id="a-comment"),
         pytest.param(b"---\ntitle: x\nno closing line\n", id="never-closed"),
         pytest.param(b'{\n"a": 1,\n}\nbody\n', id="json-that-does-not-parse"),
-        pytest.param(b"---\ncontent: x\n---\nbody\n", id="a-key-named-content"),
-        pytest.param(b"---\n1: a\n---\nbody\n", id="a-key-that-is-a-number"),
         pytest.param(b"---\na: !!timestamp foo\n---\nbody\n", id="a-bad-timestamp"),
     ],
 )
@@ -255,6 +253,24 @@ def test_an_empty_block_gets_the_keys(note: bytes) -> None:
         decided.standing[1].content
         == (
             "---\nx-markdown-vault-mcp-conflict-with: n.md\n"
+            f"x-markdown-vault-mcp-conflict-date: '{_DATE}'\n---\n\nbody"
+        ).encode()
+    )
+
+
+@pytest.mark.parametrize("key", ["content: x", "handler: x", "2025: 400"])
+def test_a_property_of_any_name_is_kept_beside_the_keys(key: str) -> None:
+    """#2951: such a note could not be read, or lost ``handler``."""
+    decided = _decide(
+        Conflict("n.md", "contents", None, _OURS, _THEIRS),
+        f"---\n{key}\n---\nbody\n".encode(),
+        b"theirs\n",
+    )
+
+    assert (
+        decided.standing[1].content
+        == (
+            f"---\n{key}\nx-markdown-vault-mcp-conflict-with: n.md\n"
             f"x-markdown-vault-mcp-conflict-date: '{_DATE}'\n---\n\nbody"
         ).encode()
     )

@@ -1018,6 +1018,25 @@ class TestParseFrontmatter:
         post = parse_frontmatter('{\n"title": "T"\n}\n# body\n')
         assert post.metadata == {"title": "T"}
 
+    @pytest.mark.parametrize(
+        ("block", "metadata"),
+        [
+            ("---\ncontent: x\n---", {"content": "x"}),
+            ("---\nhandler: x\n---", {"handler": "x"}),
+            ("---\n2025: 400\n---", {2025: 400}),
+            ('{\n"content": "x"\n}', {"content": "x"}),
+        ],
+        ids=["content", "handler", "number", "json"],
+    )
+    def test_any_property_name_is_read(
+        self, block: str, metadata: dict[Any, Any]
+    ) -> None:
+        """#2951: python-frontmatter takes the properties as named arguments."""
+        from markdown_vault_mcp.scanner import parse_frontmatter
+
+        post = parse_frontmatter(f"{block}\nBody\n")
+        assert (post.metadata, post.content) == (metadata, "Body")
+
 
 @pytest.mark.small
 class TestContentChars:

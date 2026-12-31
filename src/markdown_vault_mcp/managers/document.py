@@ -22,7 +22,6 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import frontmatter as fm
 import yaml
 
 from markdown_vault_mcp._commit_scope import (
@@ -38,7 +37,6 @@ from markdown_vault_mcp._okf_log_repair import (
     require_reviewed,
     retain_original,
 )
-from markdown_vault_mcp._yaml12 import YAML12_HANDLER
 from markdown_vault_mcp.exceptions import (
     FIND_NOTE,
     ConcurrentModificationError,
@@ -65,6 +63,7 @@ from markdown_vault_mcp.managers._write_notifier import (
 from markdown_vault_mcp.managers.artifacts import ArtifactPolicy, ArtifactStore
 from markdown_vault_mcp.scanner import (
     _resolve_link_path,
+    dump_note,
     extract_section,
     list_section_headings,
     parse_note,
@@ -1110,8 +1109,7 @@ class DocumentManager:
             created = not is_regular_file(abs_path)
 
             if frontmatter is not None:
-                post = fm.Post(content, **frontmatter)
-                file_content = fm.dumps(post, handler=YAML12_HANDLER, sort_keys=False)
+                file_content = dump_note(content, frontmatter)
             else:
                 file_content = content
 
