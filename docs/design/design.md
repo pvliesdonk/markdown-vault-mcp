@@ -211,15 +211,19 @@ so that an agent can see what to repair (account holder, 31 December 2026,
 #3253). A caller that rewrites a file from what it read, or judges it by its
 properties, passes the note through `managers.document.require_frontmatter`,
 which refuses it: the OKF index, log and link tools, and `okf_navigation`.
-`summarize` works from the text, so it includes the note. The `okf` annotation
-is left out, because it would report every record as missing. A `!!timestamp`
-that is no timestamp fails in PyYAML with an `AttributeError`;
-`parse_frontmatter` turns it into the same error as any other bad block.
+Its title is the first heading in the file, one inside the block included: a
+heading in prose and a YAML comment look the same there, and the server does
+not guess which it was. `summarize` works from the text, so it includes the
+note. The `okf` annotation is left out, because it would report every record
+as missing. A value that does not fit its type tag, such as a `!!timestamp`
+that is no timestamp, can fail in PyYAML with an `AttributeError`;
+`parse_frontmatter` turns that into the same error as any other bad block.
 
-The OKF audit still reports a list or a sentence between two `---` lines as `unparseable_frontmatter`: OKF 0.3 §4 asks the block to be
-a mapping, and another consumer of the bundle reads it as frontmatter. For
-the same reason a folder `index.md` that opens so still counts as frontmatter
-there (`index_frontmatter`) and as a nested bundle root.
+The OKF audit still reports a list or a sentence between two `---` lines as
+`unparseable_frontmatter`: OKF 0.3 §4 asks the block to be a mapping, and
+another consumer of the bundle reads it as frontmatter. For the same reason
+a folder `index.md` that opens so still counts as frontmatter there
+(`index_frontmatter`) and as a nested bundle root.
 
 Content writes serialize supplied frontmatter in caller insertion order,
 including nested mappings and mappings inside lists. Edit, append, OKF

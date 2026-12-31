@@ -175,6 +175,13 @@ class TestWholeNote:
             frontmatter_error="line 2: mapping values are not allowed in this context",
         )
 
+    def test_a_heading_inside_the_block_titles_the_note(self, tmp_path: Path) -> None:
+        """The block is text throughout; what it was meant as is not guessed."""
+        raw = "---\n# In the block\n**b** c\n---\n# Below\n"
+        note = document_manager(tmp_path, {"a.md": raw}).read("a.md")
+        assert note is not None
+        assert note.title == "In the block"
+
     def test_such_a_note_without_a_heading_is_titled_by_its_file(
         self, tmp_path: Path
     ) -> None:

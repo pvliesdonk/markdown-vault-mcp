@@ -1031,7 +1031,10 @@ class TestParseFrontmatter:
                 "Expecting property name enclosed in double quotes: line 2 column 2 "
                 "(char 3)",
             ),
-            ("---\na: !!timestamp b\n---\n", "a !!timestamp value is not valid"),
+            (
+                "---\na: !!timestamp b\n---\n",
+                "a value does not fit its type tag, such as a !!timestamp that is no date",
+            ),
         ],
         ids=["mark", "context", "same line", "no mark", "json", "timestamp"],
     )

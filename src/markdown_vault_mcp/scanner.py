@@ -908,8 +908,8 @@ def parse_frontmatter(text: str) -> frontmatter.Post:
     YAML failure propagates as the ``yaml.YAMLError`` it already was; every
     other handler's failure — all of them ``ValueError`` subclasses — is
     re-raised as :class:`MalformedFrontmatterError`, which is one. So is the
-    ``AttributeError`` PyYAML raises for a ``!!timestamp`` that is no
-    timestamp (#3253).
+    ``AttributeError`` PyYAML raises for a value that does not fit its type
+    tag, such as a ``!!timestamp`` that is no timestamp (#3253).
 
     Args:
         text: Raw markdown text, frontmatter block included.
@@ -935,7 +935,10 @@ def parse_frontmatter(text: str) -> frontmatter.Post:
         # reaches the caller unchanged.
         raise MalformedFrontmatterError(str(exc)) from exc
     except AttributeError as exc:
-        raise MalformedFrontmatterError("a !!timestamp value is not valid") from exc
+        # PyYAML's own message names its internals, so it stays the cause.
+        raise MalformedFrontmatterError(
+            "a value does not fit its type tag, such as a !!timestamp that is no date"
+        ) from exc
     if not metadata:
         # frontmatter.parse drops a list or a sentence without a word (#3071).
         block = leading_block(text)
