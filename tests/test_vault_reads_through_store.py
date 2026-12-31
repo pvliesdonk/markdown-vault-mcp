@@ -298,3 +298,31 @@ def test_a_search_that_loses_its_store_to_the_first_build_reads_the_new_one(
             assert isinstance(vault.reader.search("pears", mode=mode), list)
     finally:
         vault.close()
+
+
+@pytest.mark.medium
+def test_the_vectors_carry_the_text_hybrid_search_pairs_chunks_by(
+    tmp_path: Path,
+) -> None:
+    """One chunk, found first by both channels, scores both ranks (#3212).
+
+    ``search_type`` cannot show a mismatch: a note whose keyword and vector
+    rows stay apart is "hybrid" as well.
+    """
+    root = tmp_path / "vault"
+    root.mkdir()
+    (root / "n.md").write_bytes(
+        b"# N\r\n\r\n  Pears \t\r\n\r\n\r\n\tand  apples  \r\n\r\n"
+    )
+    vault = Vault(
+        source_dir=root,
+        settings=_settings(tmp_path),
+        embedding_provider=MockEmbeddingProvider(),
+    )
+    try:
+        vault.index.build_index()
+        vault.index.build_embeddings()
+        (note,) = vault.reader.search("pears", mode="hybrid")
+        assert [section.score for section in note.sections] == [pytest.approx(2 / 61)]
+    finally:
+        vault.close()

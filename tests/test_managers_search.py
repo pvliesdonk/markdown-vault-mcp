@@ -22,7 +22,7 @@ from markdown_vault_mcp.interfaces import VectorBackend
 from markdown_vault_mcp.managers._vector_slot import VectorStoreSlot
 from markdown_vault_mcp.managers.search import SearchManager
 from markdown_vault_mcp.providers import EmbeddingProvider
-from markdown_vault_mcp.scanner import parse_note_content
+from markdown_vault_mcp.scanner import HeadingChunker, parse_note_content
 from markdown_vault_mcp.types import (
     AttachmentInfo,
     DocumentRows,
@@ -795,13 +795,16 @@ class TestHybridLabels:
         }
 
     def test_a_note_both_channels_find_outranks_the_best_of_either(self) -> None:
+        notes = {
+            "words.md": "zebra zebra zebra\n",
+            "both.md": "zebra among many other words of no interest\n",
+            "meaning.md": "stripes\n",
+        }
         manager = search_manager(
-            {
-                "words.md": "zebra zebra zebra\n",
-                "both.md": "zebra among many other words of no interest\n",
-                "meaning.md": "stripes\n",
-            },
-            vectors=ranked_vectors([("meaning.md", 0.9), ("both.md", 0.8)]),
+            notes,
+            vectors=ranked_vectors(
+                [("meaning.md", 0.9), ("both.md", 0.8)], notes=notes
+            ),
         )
         assert _paths(manager.search("zebra", mode="keyword"))[0] == "words.md"
         assert _paths(manager.search("zebra", mode="semantic"))[0] == "meaning.md"
@@ -813,7 +816,58 @@ class TestHybridLabels:
         manager = search_manager(SAME_HEADING, vectors=embedded_notes(SAME_HEADING))
         (whole,) = manager.search("beacon", mode="hybrid", snippet_words=0)
         (short,) = manager.search("beacon", mode="hybrid", snippet_words=5)
-        assert _compass(short.sections[0]) == _compass(whole.sections[0]) == "north"
+        shown = [_compass(section) for section in whole.sections]
+        assert sorted(shown) == ["north", "south"]
+        assert [_compass(section) for section in short.sections] == shown
+
+    def test_a_section_scores_by_its_own_ranks_only(self) -> None:
+        """Sections that share a heading do not add up to one hit (#3212)."""
+        manager = search_manager(SAME_HEADING, vectors=embedded_notes(SAME_HEADING))
+        ranks: dict[str, list[int]] = {"north": [], "south": []}
+        for mode in ("keyword", "semantic"):
+            (found,) = manager.search("beacon", mode=mode, snippet_words=0)
+            for rank, section in enumerate(found.sections, start=1):
+                ranks[_compass(section)].append(rank)
+        (fused,) = manager.search("beacon", mode="hybrid", snippet_words=0)
+        assert {_compass(s): s.score for s in fused.sections} == {
+            name: pytest.approx(sum(1 / (60 + rank) for rank in found_at))
+            for name, found_at in ranks.items()
+        }
+
+    @pytest.mark.parametrize("separator", ["\n\n", " "], ids=["paragraphs", "one line"])
+    def test_a_long_section_does_not_outrank_a_focused_note(
+        self, separator: str
+    ) -> None:
+        """The pieces of one section share a heading; on one line, a start line too."""
+        chunker = HeadingChunker(max_chunk_words=20, chunk_overlap_words=0)
+        pieces = [f"beacon part{n} " + "filler " * 16 for n in range(8)]
+        notes = {
+            "long.md": "# Long\n\n" + separator.join(pieces) + "\n",
+            "focus.md": "# Focus\n\nbeacon beacon beacon\n",
+        }
+        manager = search_manager(
+            notes,
+            chunker=chunker,
+            vectors=embedded_notes(notes, chunker=chunker),
+        )
+        focus, long = manager.search("beacon", mode="hybrid", snippet_words=0)
+        assert (focus.path, long.path) == ("focus.md", "long.md")
+        texts = [section.content for section in long.sections]
+        assert len(set(texts)) == 2
+
+    def test_twin_sections_stay_two_hits_found_by_both_channels(self) -> None:
+        """Same heading and same text: the first pairs with the first."""
+        notes = {"twin.md": "# Twin\n" + "## Note\nbeacon here\n" * 2}
+        chunker = HeadingChunker(short_doc_lines=0)
+        manager = search_manager(
+            notes, chunker=chunker, vectors=embedded_notes(notes, chunker=chunker)
+        )
+        (twin,) = manager.search("beacon", mode="hybrid", snippet_words=0)
+        assert twin.search_type == "hybrid"
+        assert [section.score for section in twin.sections] == [
+            pytest.approx(2 / 61),
+            pytest.approx(2 / 62),
+        ]
 
     def test_the_label_covers_every_section_not_the_first(self) -> None:
         """One section found by keyword and another by vector make a hybrid note."""
