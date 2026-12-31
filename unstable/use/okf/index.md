@@ -151,6 +151,8 @@ The report also lists folder `index.md` files and `log.md` files that carry fron
 
 A folder `index.md` with frontmatter is also how OKF marks the root of a bundle, so the report lists each one under `nested_bundle_roots` as well: a bundle root inside your bundle, which bundles do not allow. The server reports it and does not decide which bundle the folder belongs to. Remove the frontmatter if the folder is part of the outer bundle, or move the folder out of it if it is a bundle of its own. This entry changes no count.
 
+When a note opens with a list or a plain sentence between two `---` lines, the server treats it as part of the note's text: search finds it, and `okf_verify` keeps it. The audit still reports it under `unparseable_frontmatter`, because OKF requires a block there to hold keys and values. Put a line of text above the first rule, or write the rules as `***`, to clear the finding.
+
 The audit also counts, under `retrieval_policy.index_excluded`, the notes your exclude patterns keep out of search, with example paths. They are still part of the bundle and audited like every other note; the count only tells you which ones search, `list_documents` and the similarity tools will not return. It sits apart from conformance and never changes the conformance ratio, because another OKF consumer never sees your exclude patterns.
 
 If the server cannot read a folder of the vault, the report's `complete` is false: the notes in that folder are missing from every count, so a clean-looking report covers only part of the bundle. Fix the folder's permissions or storage and run the audit again.
