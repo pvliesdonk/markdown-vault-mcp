@@ -12,14 +12,18 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from scripts.check_pins import findings, main, parse_pins
+from scripts.check_pins import findings, main, member_documents, parse_pins
 
 PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 
 
 @pytest.mark.medium
 def test_every_tool_uv_pin_has_an_exit_condition() -> None:
-    problems = findings(PYPROJECT.read_text(encoding="utf-8"), state_of=None)
+    members = member_documents(PYPROJECT)
+    assert [member["project"]["name"] for member in members] == ["markdown-vault-core"]
+    problems = findings(
+        PYPROJECT.read_text(encoding="utf-8"), state_of=None, members=members
+    )
     assert not problems, "\n".join(problems)
 
 
@@ -32,6 +36,25 @@ def test_untracked_pin_is_named() -> None:
     problems = findings(text, state_of=None)
     assert any("no exit condition" in p and "numpy<2.5.0" in p for p in problems)
     assert any("also carries a version bound under" in p for p in problems)
+
+
+@pytest.mark.medium
+def test_a_bound_in_a_workspace_member_competes_with_the_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The library's extras are where numpy could get a second bound (#2019)."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "pyproject.toml").write_text(
+        f'{_ONLINE}\n[tool.uv.workspace]\nmembers = ["packages/*"]\n', encoding="utf-8"
+    )
+    member = tmp_path / "packages" / "library"
+    member.mkdir(parents=True)
+    project = member / "pyproject.toml"
+    project.write_text('[project]\ndependencies = ["pygments"]\n', encoding="utf-8")
+    assert main(["--offline"]) == 0
+    project.write_text('[project]\ndependencies = ["pygments>=2"]\n', encoding="utf-8")
+    assert main(["--offline"]) == 1
+    assert "'pygments' also carries a version bound" in capsys.readouterr().out
 
 
 @pytest.mark.small

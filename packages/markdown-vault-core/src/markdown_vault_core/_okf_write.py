@@ -145,7 +145,12 @@ def package_version() -> str:
 
 
 def tool_actor(version: str) -> str:
-    """The non-human provenance actor: ``markdown-vault-mcp/<version>``."""
+    """The non-human provenance actor: ``markdown-vault-mcp/<version>``.
+
+    It keeps the server's name, which existing vaults carry. The version is the
+    server's too: the two are released together, and the server requires this
+    package at exactly its own version.
+    """
     return f"markdown-vault-mcp/{version}"
 
 
