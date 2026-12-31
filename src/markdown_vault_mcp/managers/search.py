@@ -1818,7 +1818,10 @@ class SearchManager:
         """Whether *note* matches every filter; unread frontmatter matches none."""
         if note.state in ("malformed", "unreadable"):
             return False
-        if note.state == "unavailable" and self._frontmatter_and_error(note.path)[1]:
+        if (
+            note.state == "unavailable"
+            and self._frontmatter_and_error(note.path)[1] is not None
+        ):
             return False
         if plain_filters and not self._metadata_matches_filters(
             note.frontmatter, plain_filters
