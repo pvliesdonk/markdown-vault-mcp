@@ -7,11 +7,12 @@ the bundle the server presents does not hold them.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp._cli_read import read_payload
+from markdown_vault_mcp._cli_read import _context_annotations, read_payload
 from markdown_vault_mcp._read_payloads import annotate_hits
 from markdown_vault_mcp._tools._common import attach_okf
 from markdown_vault_mcp.exceptions import DocumentNotFoundError
@@ -69,6 +70,21 @@ def test_a_hit_with_unread_frontmatter_gets_no_annotation() -> None:
     ]
     annotate_hits(hits, derive_annotation)
     assert ["okf" in hit for hit in hits] == [False, True]
+
+
+@pytest.mark.small
+def test_cli_context_with_unread_frontmatter_gets_no_annotation() -> None:
+    """#3258: a reader command on a local vault follows the same rule."""
+    vault: Any = SimpleNamespace(
+        conventions=SimpleNamespace(for_path=lambda _path: []),
+        okf=SimpleNamespace(state=lambda: SimpleNamespace(active=True)),
+    )
+    unread: dict[str, Any] = {"frontmatter": {}, "frontmatter_error": "line 2: bad"}
+    plain: dict[str, Any] = {"frontmatter": {}, "frontmatter_error": None}
+    for data in (unread, plain):
+        _context_annotations(vault, data, "a.md")
+    assert "okf" not in unread
+    assert "okf" in plain
 
 
 @pytest.mark.medium
