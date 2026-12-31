@@ -20,10 +20,6 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from markdown_vault_core._identity import (
-    configure_identity_claims,
-    configure_service_subjects,
-)
 from markdown_vault_core.embed_text import check_embed_input
 from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_core.utils.fs import is_directory
@@ -32,6 +28,10 @@ from markdown_vault_core.vault_settings import (
     VaultSettings,
 )
 from markdown_vault_mcp._env import parse_bool as _parse_bool
+from markdown_vault_mcp._token_identity import (
+    configure_identity_claims,
+    configure_service_subjects,
+)
 
 if TYPE_CHECKING:
     from markdown_vault_core.git.interfaces import VersionedStore
@@ -467,7 +467,7 @@ def to_vault_instances(config: ProjectConfig) -> VaultInstances:
     """
     provider = _resolve_embedding_provider(config)
     summarizer = _resolve_summarizer(config)
-    # Register the OIDC claim keys with the identity layer, which resolves
+    # Register the OIDC claim keys with ``_token_identity``, which resolves
     # them at the MCP tool edge into a Principal (#1160) — the strategy's own
     # dispatcher thread has no request token (#1218). Done here rather than
     # inside the git-strategy builder so the identity and versioning seams

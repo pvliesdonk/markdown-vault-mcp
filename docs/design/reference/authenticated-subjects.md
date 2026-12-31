@@ -105,7 +105,7 @@ sources:
 
 ## Scope
 
-- Covers the identity inputs consumed by `_identity.py`, especially #1463.
+- Covers the identity inputs consumed by `_token_identity.py`, especially #1463.
 - Covers how common issuers shape a client-credentials (application) access
   token, for #1480.
 - Does not cover credential validation.
@@ -116,19 +116,19 @@ sources:
 - `get_subject()` prefers a non-empty string `claims.sub`, then a non-empty
   token `client_id`. Without a token it returns `local` in auth mode `none`,
   otherwise `None`; it does not classify people and services. [source: core-subject]
-  [pins: tests/test_identity.py::TestServicePrincipals::test_real_bearer_verifier_is_not_human]
+  [pins: tests/test_token_identity.py::TestServicePrincipals::test_real_bearer_verifier_is_not_human]
 - `get_claims()` returns the token's dictionary, `{}` for a token without
   usable claims, and `None` without a token. [source: core-subject]
-  [pins: tests/test_identity.py::TestServicePrincipals::test_real_bearer_verifier_is_not_human]
+  [pins: tests/test_token_identity.py::TestServicePrincipals::test_real_bearer_verifier_is_not_human]
 - The single bearer builder puts `bearer_default_subject` (default
   `bearer-anon`) in `client_id`; the mapped builder puts each configured
   subject there. Both supply scopes and no `sub`. Subject spelling does not
   establish human identity. [source: core-bearer]
-  [pins: tests/test_identity.py::TestServicePrincipals::test_real_bearer_verifier_is_not_human, tests/test_okf_write_tools.py::TestServiceTokenOkf::test_write_uses_tool_provenance]
+  [pins: tests/test_token_identity.py::TestServicePrincipals::test_real_bearer_verifier_is_not_human, tests/test_okf_write_tools.py::TestServiceTokenOkf::test_write_uses_tool_provenance]
 - FastMCP's static verifier returns the configured entry as `claims`, so
   these bearer tokens have `client_id` and scopes in their claims, rather
   than an empty dictionary. [source: fastmcp-jwt]
-  [pins: tests/test_identity.py::TestServicePrincipals::test_real_bearer_verifier_is_not_human]
+  [pins: tests/test_token_identity.py::TestServicePrincipals::test_real_bearer_verifier_is_not_human]
   [observed: installed sources match the pinned upstream files byte-for-byte;
   invoking build_bearer_auth, verify_token and resolve_mcp_principal in the
   SDK auth context reproduced human:bearer-anon on cde3374b]
@@ -150,7 +150,7 @@ makes. [source: jwt-profile-2] The issuers differ:
 
 - **Amazon Cognito:** in a machine-to-machine token, "the `sub` and
   `client_id` claims have the same value". [source: cognito-access-token]
-  [pins: tests/test_identity.py::TestIssuerServiceMarkers::test_application_token_is_a_service]
+  [pins: tests/test_token_identity.py::TestIssuerServiceMarkers::test_application_token_is_a_service]
 - **Authelia:** the subject falls back to the client ID for the client
   credentials flow, and the token carries a `client_id` claim with the same
   value (the claim is added in every flow). [source: authelia-session]
@@ -166,19 +166,19 @@ makes. [source: jwt-profile-2] The issuers differ:
   `tests/integration/cassettes/test_auth_server_it/` in okta/okta-sdk-python,
   not in Okta's documentation; Okta documenting the custom authorization
   server's default `sub` expression would verify it]
-  [pins: tests/test_identity.py::TestIssuerServiceMarkers::test_application_token_is_a_service]
+  [pins: tests/test_token_identity.py::TestIssuerServiceMarkers::test_application_token_is_a_service]
 - **Auth0:** a machine-to-machine `sub` identifies the application, typically
   `<client_id>@clients` (an agent-linked client's `sub` is its `agent_id`,
   without the suffix); in the Auth0 token profile, `gty` is present for
   `client-credentials`, `password` and `refresh_token`, while the RFC 9068
   profile does not use `gty`. [source: auth0-profiles]
-  [pins: tests/test_identity.py::TestIssuerServiceMarkers::test_application_token_is_a_service]
+  [pins: tests/test_token_identity.py::TestIssuerServiceMarkers::test_application_token_is_a_service]
 - **Microsoft Entra ID:** `idtyp` is `app` in an app-only token, "the most
   accurate way for an API to determine if a token is an app token or an
   app+user token"; it is an optional claim the resource may have to
   configure. [source: entra-optional] For app-only permissions an API can
   instead check that `scp` is absent. [source: entra-claims-validation]
-  [pins: tests/test_identity.py::TestIssuerServiceMarkers::test_application_token_is_a_service]
+  [pins: tests/test_token_identity.py::TestIssuerServiceMarkers::test_application_token_is_a_service]
 - **Keycloak:** a client-credentials token belongs to the client's
   service-account user, whose name has the prefix `service-account-`.
   [source: keycloak-grant] [source: keycloak-constants] `sub` is the session
@@ -221,10 +221,10 @@ A token with a usable `sub` is a service principal when the issuer marks it
 as an application's by one of the markers above that the check can read
 without knowing the issuer: `sub` equal to `client_id`, `azp` or `cid`, `idtyp: app`, or
 `gty: client-credentials` (#1480).
-[pins: tests/test_identity.py::TestIssuerServiceMarkers::test_application_token_is_a_service, tests/test_identity.py::TestIssuerServiceMarkers::test_user_token_stays_human, tests/test_okf_write_stamp.py::TestActorResolution::test_only_a_human_principal_signs_a_verification]
+[pins: tests/test_token_identity.py::TestIssuerServiceMarkers::test_application_token_is_a_service, tests/test_token_identity.py::TestIssuerServiceMarkers::test_user_token_stays_human, tests/test_okf_write_stamp.py::TestActorResolution::test_only_a_human_principal_signs_a_verification]
 A token whose `sub` the operator lists in `SERVICE_SUBJECTS` is a service
 principal too.
-[pins: tests/test_identity.py::TestDeclaredServiceSubjects::test_declared_subject_is_a_service]
+[pins: tests/test_token_identity.py::TestDeclaredServiceSubjects::test_declared_subject_is_a_service]
 Every other token with a usable `sub` is still read as a human subject. That
 is an application assumption, not a consequence of OAuth: Keycloak,
 authentik and Zitadel service accounts carry no such marker and are recorded

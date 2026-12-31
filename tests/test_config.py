@@ -978,7 +978,7 @@ def test_assembly_tells_the_identity_layer_which_claims_to_read(
     absent_dir: Path,
 ) -> None:
     """The claims (#1231) and the service subjects (#1480) are not the store's."""
-    from markdown_vault_core import _identity
+    from markdown_vault_mcp import _token_identity
 
     config = ProjectConfig(
         version_control="none",
@@ -988,8 +988,11 @@ def test_assembly_tells_the_identity_layer_which_claims_to_read(
         service_subjects=["4f7e-sa"],
     )
     to_vault_instances(config)
-    assert (_identity._name_claim, _identity._email_claim) == ("name", "email")
-    assert _identity._service_subjects == frozenset({"4f7e-sa"})
+    assert (_token_identity._name_claim, _token_identity._email_claim) == (
+        "name",
+        "email",
+    )
+    assert _token_identity._service_subjects == frozenset({"4f7e-sa"})
 
 
 @pytest.mark.small

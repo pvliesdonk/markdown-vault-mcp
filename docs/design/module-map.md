@@ -130,7 +130,7 @@ packages/markdown-vault-core/src/markdown_vault_core/
   _okf_write.py        -- OKF enforced-write runtime: contextvar actor + provenance stamp (#964)
   _okf_capabilities.py -- configured-versus-effective report of each OKF capability of the vault (stamp, index and log upkeep) with its reason (#1432)
   _okf_log_repair.py   -- exact-byte legacy log repair proposals, reviewed-etag binding and exclusive original retention (#1403); DocumentManager owns gated application, `admin repair-log` the operator entry
-  _identity.py         -- Principal write identity: classification from a subject and claims, contextvar carry, claim-key registration (#1160); sole owner of the subject rules (#1231); library code, reads no request (#2018)
+  _identity.py         -- Principal write identity and its contextvar carry (#1160); library code, reads no request or token (#2018, #3200)
   summarizer.py        -- Summarizer ABC + OpenAI-compatible chat-completions backend (#915), SummarizerSettings and the factory that takes it (#3198)
   source_probe.py      -- FileSourceProbe: the file-backed SourceProbe, a stat classified by errno; present carries the content hash (#1785); FileContentEnumerator: the served notes and attachments, without vault metadata, and whether the walk was complete (#1442)
   vault.py             -- thin composition root: settings-only construction (#1225), lifecycle, wiring, facet accessors (index-write → indexing/coordinator.py); builds, owns and closes the no-history store of a vault given none (#2504)
@@ -178,6 +178,7 @@ src/markdown_vault_mcp/
   _job_store.py        -- JobStore and the job records: subject-scoped, TTL-pinned job records over the jobs KV namespace, with the per-subject cap (#2307)
   _job_tools.py        -- register_long_running_tool / register_job_tools: dual-mode long-running tools and the get_job_result poller (#2281)
   _subject.py          -- get_subject / get_claims / resolve_mcp_principal / get/set_current_auth_mode: the request subject across auth modes, the Principal made from it and the auth-mode context variable build_auth sets (#2350)
+  _token_identity.py   -- principal_from_claims: classifies a caller from its token, with the claim keys and service subjects registered at assembly; sole owner of the subject rules (#1231, #3200)
   _tasks.py            -- configure_task_backend: resolves TASKS_URL / a redis KV_STORE_URL / FASTMCP_DOCKET_* and registers the SEP-2663 TasksExtension (#2292)
   _url.py              -- parse_operator_url / try_parse_url: parse an operator URL without echoing it into a message or log (#2279); redact_urls_in_text: redact URLs in free text for get_server_info and the health routes (#2333)
   _instructions.py     -- contribute_instructions: domain snippets added to the instructions builder from server.py's DOMAIN-WIRING (#901)
