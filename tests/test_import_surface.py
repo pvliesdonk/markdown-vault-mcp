@@ -84,13 +84,14 @@ def _snapshot_lines() -> list[str]:
 @pytest.mark.medium  # reads the snapshot
 def test_the_supported_surface_is_the_recorded_one() -> None:
     actual, recorded = surface_lines(), _snapshot_lines()
-    gone = [line for line in recorded if line not in set(actual)]
-    new = [line for line in actual if line not in set(recorded)]
-    assert not gone and not new, "\n".join(
+    changed = [
+        *(f"  - {line}" for line in recorded if line not in set(actual)),
+        *(f"  + {line}" for line in actual if line not in set(recorded)),
+    ]
+    assert not changed, "\n".join(
         [
             "The library's supported surface changed.",
-            *(f"  - {line}" for line in gone),
-            *(f"  + {line}" for line in new),
+            *changed,
             "A line that is gone or changed breaks programs that use the library:",
             "restore it, or mark the pull request breaking (`feat!:` / `fix!:`)",
             "when the last stable release has it. A new line breaks nothing.",

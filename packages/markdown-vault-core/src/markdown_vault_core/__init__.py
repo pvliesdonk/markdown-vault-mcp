@@ -307,6 +307,8 @@ __all__ = [
     "get_summarizer",
 ]
 
+_TEXT_REPLACE = "managers.text_replace"
+
 # The module that defines each name, for the lookup below. The imports above
 # say the same to a type checker, which does not run it.
 _DEFINED_IN = {
@@ -362,13 +364,13 @@ _DEFINED_IN = {
     "NoteCount": "query_types",
     "NoteGrouping": "query_types",
     "NoteInfo": "types",
-    "NoteOutcome": "managers.text_replace",
+    "NoteOutcome": _TEXT_REPLACE,
     "NoteQuery": "query_types",
     "NoteQueryItem": "query_types",
     "NoteQueryPage": "query_types",
-    "NoteRefusal": "managers.text_replace",
+    "NoteRefusal": _TEXT_REPLACE,
     "NoteSection": "query_types",
-    "NoteStatus": "managers.text_replace",
+    "NoteStatus": _TEXT_REPLACE,
     "NoteTooLargeError": "exceptions",
     "OkfAuditReport": "okf",
     "OkfConvertResult": "okf",
@@ -384,7 +386,7 @@ _DEFINED_IN = {
     "PathReason": "query_types",
     "PathSearchResult": "query_types",
     "PatternMode": "query_types",
-    "PlannedNote": "managers.text_replace",
+    "PlannedNote": _TEXT_REPLACE,
     "PullOutcome": "git",
     "PullResult": "git",
     "PushOutcome": "git",
@@ -396,16 +398,16 @@ _DEFINED_IN = {
     "ReconcileOutcome": "indexing.head_reconciler",
     "ReindexResult": "types",
     "RenameResult": "types",
-    "ReplacePreview": "managers.text_replace",
-    "ReplaceRequest": "managers.text_replace",
-    "ReplaceResult": "managers.text_replace",
+    "ReplacePreview": _TEXT_REPLACE,
+    "ReplaceRequest": _TEXT_REPLACE,
+    "ReplaceResult": _TEXT_REPLACE,
     "RevisionContent": "types",
     "RevisionDiff": "types",
     "RevisionToken": "types",
     "SearchResult": "types",
     "SectionHit": "types",
     "SkippedFile": "types",
-    "StalePlanError": "managers.text_replace",
+    "StalePlanError": _TEXT_REPLACE,
     "StoreBusyError": "exceptions",
     "StoreCorruptError": "exceptions",
     "StoreIncompatibleError": "exceptions",
