@@ -214,7 +214,7 @@ class TestTheMove:
 
         # The manager writes files itself, so there is no seam for this (#3090).
         monkeypatch.setattr(document, "atomic_write", fail_on_bad)
-        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp"):
+        with caplog.at_level(logging.WARNING):
             result = manager.move_folder("from", "to")
         assert (result.updated_links, result.failed_links) == (1, ["bad.md"])
         assert _files(tmp_path) == {
@@ -268,7 +268,7 @@ class TestTheMove:
         # The manager removes the folder itself, so there is no seam (#3090).
         remove = Mock(side_effect=PermissionError("refused"))
         monkeypatch.setattr(document.shutil, "rmtree", remove)
-        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp"):
+        with caplog.at_level(logging.WARNING):
             result = manager.move_folder("from", "to")
         assert result.files_moved == 1
         assert _files(tmp_path) == {"to/a.md": "a"}

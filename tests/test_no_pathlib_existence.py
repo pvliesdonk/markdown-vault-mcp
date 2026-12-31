@@ -11,24 +11,23 @@ from __future__ import annotations
 
 import ast
 import functools
-from pathlib import Path
 
 import pytest
 
-_SRC = Path(__file__).resolve().parents[1] / "src" / "markdown_vault_mcp"
+from tests.fixtures.source_roots import source_modules
 
-# (file relative to the package, function) -> why "not there" is acceptable.
+# (file, from its package down, function) -> why "not there" is acceptable.
 _ALLOWED = {
     (
-        "_file_watcher.py",
+        "markdown_vault_mcp/_file_watcher.py",
         "_derive_watch_roots",
     ): "an unwatched root is logged by the walk",
     (
-        "git/_run.py",
+        "markdown_vault_mcp/git/_run.py",
         "_find_git_root",
     ): "falls back to the parent; git reports its own error",
     (
-        "source_probe.py",
+        "markdown_vault_mcp/source_probe.py",
         "_is_folder",
     ): "os.walk's own rule for a DirEntry, which the content walk replaced",
 }
@@ -67,11 +66,10 @@ def _enclosing(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> str:
     return "<module>"
 
 
-@functools.cache  # parsing the whole package takes most of a second
+@functools.cache  # parsing every package takes most of a second
 def _calls() -> list[tuple[str, str, int]]:
     found: list[tuple[str, str, int]] = []
-    for path in sorted(_SRC.rglob("*.py")):
-        rel = path.relative_to(_SRC).as_posix()
+    for rel, path in source_modules().items():
         tree = ast.parse(path.read_text(encoding="utf-8"))
         parents = {
             child: parent

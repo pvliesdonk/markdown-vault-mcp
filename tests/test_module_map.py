@@ -1,4 +1,4 @@
-"""The module map in `docs/design/module-map.md` covers `src/` exactly.
+"""The module map in `docs/design/module-map.md` covers every package exactly.
 
 The map used to live inline in `AGENTS.md`, where every session loaded it
 (#1146). Out of the always-loaded file it is cheaper but also out of sight,
@@ -13,15 +13,14 @@ the change that moves the code it describes.
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
 import pytest
 
+from tests.fixtures.source_roots import REPO_ROOT, package_roots, source_modules
+
 pytestmark = pytest.mark.medium  # both tests read the map
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 MAP_PATH = REPO_ROOT / "docs" / "design" / "module-map.md"
-PACKAGE_ROOT = REPO_ROOT / "src" / "markdown_vault_mcp"
 
 # A map line is `<indent><name>` with an optional ` -- <annotation>` tail;
 # `<name>` is either a `.py` file or a directory written with a trailing `/`.
@@ -40,11 +39,21 @@ def _fenced_tree(text: str) -> list[str]:
 
 
 def _listed_paths() -> set[str]:
-    """Package-relative paths named in the map, rebuilt from fence indentation."""
+    """Paths named in the map, from the package down, rebuilt from indentation.
+
+    An unindented line names a package's folder, and what follows is in it.
+    """
     listed: set[str] = set()
     open_dirs: dict[int, str] = {}
+    packages = {
+        f"{root.relative_to(REPO_ROOT).as_posix()}/": f"{root.name}/"
+        for root in package_roots()
+    }
     for line in _fenced_tree(MAP_PATH.read_text(encoding="utf-8")):
-        if not line.strip() or line.startswith("src/"):
+        if not line.strip():
+            continue
+        if not line.startswith(" "):
+            open_dirs = {0: packages[line]}
             continue
         match = _ENTRY.match(line)
         assert match is not None, f"unparsable module-map line: {line!r}"
@@ -58,21 +67,17 @@ def _listed_paths() -> set[str]:
     return listed
 
 
-def _actual_paths() -> set[str]:
-    return {str(p.relative_to(PACKAGE_ROOT)) for p in PACKAGE_ROOT.rglob("*.py")}
-
-
 def test_module_map_lists_every_source_file() -> None:
-    missing = sorted(_actual_paths() - _listed_paths())
+    missing = sorted(source_modules().keys() - _listed_paths())
     assert not missing, (
-        f"{len(missing)} file(s) under src/markdown_vault_mcp/ have no line in "
+        f"{len(missing)} source file(s) have no line in "
         f"docs/design/module-map.md: {missing}. Add each with a one-line "
         "responsibility in the same commit that adds the module."
     )
 
 
 def test_module_map_names_no_missing_file() -> None:
-    phantom = sorted(_listed_paths() - _actual_paths())
+    phantom = sorted(_listed_paths() - source_modules().keys())
     assert not phantom, (
         f"docs/design/module-map.md names {len(phantom)} path(s) that no longer "
         f"exist: {phantom}. Remove or repoint each entry."

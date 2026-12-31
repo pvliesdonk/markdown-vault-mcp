@@ -169,7 +169,7 @@ class TestTheSetting:
         monkeypatch: pytest.MonkeyPatch,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp"):
+        with caplog.at_level(logging.INFO):
             config = _serve(
                 monkeypatch,
                 absent_dir,
@@ -222,7 +222,7 @@ class TestTheBuilderIsInPlaceFirst:
         config = ProjectConfig(
             source_dir=absent_dir, version_control="none", git_token="t"
         )
-        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp"):
+        with caplog.at_level(logging.INFO):
             instances = to_vault_instances(config)
         try:
             assert instances.git_pull_interval_s == 0

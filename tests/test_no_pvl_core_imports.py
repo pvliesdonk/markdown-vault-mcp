@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.fixtures.source_roots import package_roots
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CORE = "fastmcp_pvl_core"
 
@@ -52,8 +54,8 @@ def _direct_uses(tree: ast.AST) -> list[int]:
 
 
 def _python_files() -> list[Path]:
-    roots = ("src", "tests", "scripts")
-    return sorted(p for root in roots for p in (REPO_ROOT / root).rglob("*.py"))
+    roots = (*package_roots(), REPO_ROOT / "tests", REPO_ROOT / "scripts")
+    return sorted(p for root in roots for p in root.rglob("*.py"))
 
 
 @pytest.mark.medium  # parses every module, which takes seconds

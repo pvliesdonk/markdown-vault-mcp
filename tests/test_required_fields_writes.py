@@ -103,7 +103,7 @@ class TestWhatIsMissing:
         assert _check("a.md", "Body.\n", required=required) == required
 
     def test_the_log_names_the_setting(self, caplog: pytest.LogCaptureFixture) -> None:
-        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp"):
+        with caplog.at_level(logging.INFO):
             _check("a.md", "Body.\n")
         [record] = caplog.records
         assert record.levelno == logging.INFO

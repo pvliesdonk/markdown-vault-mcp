@@ -141,7 +141,7 @@ async def test_a_rejected_push_is_published_by_the_next_delivery(
     async with Client(server) as client:
         ours = await _write_whose_push_is_rejected(client, git_repo_pair, caplog)
 
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+        with caplog.at_level(logging.DEBUG):
             answer = await _deliver(server)
 
         # The server is still up, so its shutdown has not pushed anything.
@@ -165,7 +165,7 @@ async def test_a_retry_the_remote_refuses_leaves_the_answer_alone(
         ours = await _write_whose_push_is_rejected(client, git_repo_pair, caplog)
         hook = _refuse_pushes(git_repo_pair)
 
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+        with caplog.at_level(logging.DEBUG):
             answer = await _deliver(server)
 
         assert answer == _PULLED

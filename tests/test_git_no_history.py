@@ -424,7 +424,7 @@ class TestTheForcedSyncAndTheHeadRead:
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         with (
-            caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"),
+            caplog.at_level(logging.DEBUG),
             pytest.raises(NoHistoryError) as head,
         ):
             strategy.current_revision(absent_dir)
@@ -442,7 +442,7 @@ class TestTheForcedSyncAndTheHeadRead:
     ) -> None:
         vault = Vault(source_dir=tmp_path, git_strategy=strategy)
         try:
-            with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+            with caplog.at_level(logging.DEBUG):
                 assert vault.current_revision() is None
                 assert vault.reconcile_index_with_revision(source="test") == "current"
             assert [r.getMessage() for r in caplog.records] == []
@@ -479,7 +479,7 @@ class TestTheForcedSyncAndTheHeadRead:
         caplog: pytest.LogCaptureFixture,
         dry_run: bool,
     ) -> None:
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+        with caplog.at_level(logging.DEBUG):
             pulled = strategy.force_pull(dry_run=dry_run)
         assert pulled == PullResult(
             applied=False,
@@ -499,7 +499,7 @@ class TestTheForcedSyncAndTheHeadRead:
         caplog: pytest.LogCaptureFixture,
         dry_run: bool,
     ) -> None:
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+        with caplog.at_level(logging.DEBUG):
             pushed = strategy.force_push(dry_run=dry_run)
         assert pushed == PushResult(
             applied=False,
@@ -543,7 +543,7 @@ class TestThePushSchedulerAndStoredContent:
         scheduler._has_unpushed = lambda root: bool(pushed.append(root)) or True
         strategy._git_lfs = True
         strategy.validate_startup(absent_dir)
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+        with caplog.at_level(logging.DEBUG):
             scheduler.schedule_push()
             scheduler.do_push()
             scheduler.do_push_safe(retry=True)

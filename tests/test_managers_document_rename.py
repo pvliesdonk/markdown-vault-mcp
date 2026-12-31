@@ -172,7 +172,7 @@ class TestTheLinks:
         notes = {"a.md": "a", "bad.md": "[A](a.md)\n", "good.md": "[A](a.md)\n"}
         manager = indexed_document_manager(tmp_path, notes, sync_index=lambda: None)
         meanwhile(tmp_path / "bad.md")
-        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp"):
+        with caplog.at_level(logging.WARNING):
             result = manager.rename("a.md", "b.md", update_links=True)
         assert (tmp_path / "b.md").read_text() == "a"
         assert (tmp_path / "good.md").read_text() == "[A](b.md)\n"
@@ -217,7 +217,7 @@ class TestAnEtagTheServersOwnRewriteMadeStale:
         manager = indexed_document_manager(tmp_path, LINKED)
         etag = compute_file_hash(tmp_path / "b.md")
         manager.rename("a.md", "x/a.md", update_links=True)
-        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp"):
+        with caplog.at_level(logging.INFO):
             result = manager.rename(
                 spelling, "b2.md", if_match=etag, tolerate_link_rewrites=True
             )

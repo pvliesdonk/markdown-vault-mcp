@@ -363,7 +363,7 @@ class TestConventionMaintenanceIntegration:
         (root / "guides" / "Index.md").write_text("# Mine\n", encoding="utf-8")
         (root / "guides" / "Log.md").write_text("# Mine too\n", encoding="utf-8")
         enforced_vault.index.build_index()
-        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp"):
+        with caplog.at_level(logging.INFO):
             enforced_vault.writer.write("guides/a.md", "# A\n")
             wait_for_writer_drain(enforced_vault)
         assert sorted(p.name for p in (root / "guides").iterdir()) == [

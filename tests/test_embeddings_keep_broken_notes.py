@@ -156,7 +156,7 @@ def test_a_tombstone_is_kept_quietly(
     try:
         (root / "alpha.md").write_text(BROKEN["parse_error"])
         caplog.clear()
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+        with caplog.at_level(logging.DEBUG):
             _settle(vault)
             _settle(vault)
     finally:
