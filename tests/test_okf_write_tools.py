@@ -19,7 +19,11 @@ from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.shared.exceptions import MCPError
 
 import markdown_vault_mcp._tools.writer as writer_mod
-from markdown_vault_core import WriterFacet
+from markdown_vault_core import (
+    ConcurrentModificationError,
+    NoteContent,
+    OkfReviewResult,
+)
 from markdown_vault_core._okf_write import package_version, tool_actor
 from markdown_vault_core.hashing import compute_etag
 from markdown_vault_core.scanner import parse_frontmatter
@@ -38,6 +42,8 @@ from tests.server_factory import make_server
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
     from pathlib import Path
+
+    from tests.fixtures.stub_tools import StubTools
 
 _NOTE = "guides/playbook.md"
 _TOOL_ACTOR = tool_actor(package_version())
@@ -235,23 +241,51 @@ class TestOkfVerifyTrustAuth:
         with pytest.raises(ToolError, match="Document not found"):
             await _call("okf_verify", {"path": "nope.md"})
 
-    @pytest.mark.usefixtures("signed_in")
-    async def test_aborts_on_concurrent_modification(
-        self, trust_auth_env: Path, monkeypatch: pytest.MonkeyPatch
+
+@pytest.mark.small
+class TestOkfVerifyAnswers:
+    """What okf_verify makes of the library's answer."""
+
+    @pytest.fixture
+    def tools(self, stub_tools: StubTools) -> StubTools:
+        """The tools over a vault with one note, with no question to the user."""
+        stub_tools.configure(okf_verify="trust-auth")
+        stub_tools.vault.reader.read.return_value = NoteContent(
+            path=_NOTE,
+            title="Playbook",
+            folder="guides",
+            content="# Playbook\n",
+            frontmatter={},
+            modified_at=0.0,
+            etag="as-read",
+        )
+        return stub_tools
+
+    async def test_the_review_is_of_the_text_the_tool_read(
+        self, tools: StubTools, signed_in: str
     ) -> None:
-        # Another writer changes the note between okf_verify's read and the
-        # review: the refusal must tell the model what to call next.
-        raced = "---\ntitle: Raced\n---\n# Raced\n"
-        real_record = WriterFacet.okf_record_review
+        record = tools.vault.writer.okf_record_review
+        record.return_value = OkfReviewResult(
+            path=_NOTE, verifier="human:someone", verified_count=3
+        )
+        result = await tools.call("okf_verify", path=_NOTE)
+        assert _parse_tool_data(result) == {
+            "path": _NOTE,
+            "verifier": "human:someone",
+            "verified_count": 3,
+        }
+        record.assert_called_once_with(_NOTE, etag="as-read", reviewer=signed_in)
 
-        def racing_record(writer: WriterFacet, path: str, **kwargs: Any) -> Any:
-            (trust_auth_env / _NOTE).write_text(raced, encoding="utf-8")
-            return real_record(writer, path, **kwargs)
-
-        monkeypatch.setattr(WriterFacet, "okf_record_review", racing_record)
-        with pytest.raises(ToolError, match="changed while it was being verified"):
-            await _call("okf_verify", {"path": _NOTE})
-        assert (trust_auth_env / _NOTE).read_text(encoding="utf-8") == raced
+    @pytest.mark.usefixtures("signed_in")
+    async def test_a_note_changed_meanwhile_says_what_to_call_next(
+        self, tools: StubTools
+    ) -> None:
+        tools.vault.writer.okf_record_review.side_effect = ConcurrentModificationError(
+            _NOTE, expected="as-read", actual="changed"
+        )
+        result = await tools.call("okf_verify", path=_NOTE)
+        assert result.is_error
+        assert "Call okf_verify again" in result.content[0].text
 
 
 @pytest.mark.medium

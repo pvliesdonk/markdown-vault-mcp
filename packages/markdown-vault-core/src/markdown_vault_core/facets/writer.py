@@ -413,7 +413,7 @@ class WriterFacet:
         )
         # A write or delete since the read must fail the review, not be undone.
         with okf_write_suppressed():
-            self.write(path, content, if_match=note.etag)
+            self._doc_mgr.write(path, content, if_match=note.etag)
         return OkfReviewResult(
             path=path,
             verifier=f"{_HUMAN_ACTOR_PREFIX}{reviewer}",
