@@ -76,8 +76,9 @@ def _missed(paths: list[str]) -> list[str]:
 @pytest.mark.parametrize("command", ["ruff check", "ruff format --check", "mypy"])
 def test_ci_checks_every_package(command: str) -> None:
     workflow = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    (paths,) = re.findall(rf"run: uv run .*\b{command} (.+)", workflow)
-    assert _missed(paths.split()) == []
+    steps = re.findall(rf"run: uv run .*\b{command} (.+)", workflow)
+    assert len(steps) == 1, steps
+    assert _missed(steps[0].split()) == []
 
 
 def test_the_local_type_check_reads_every_package() -> None:

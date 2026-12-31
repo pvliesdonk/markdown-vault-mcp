@@ -53,6 +53,7 @@ def _listed_paths() -> set[str]:
         if not line.strip():
             continue
         if not line.startswith(" "):
+            assert line in packages, f"no package folder: {line!r}"
             open_dirs = {0: packages[line]}
             continue
         match = _ENTRY.match(line)

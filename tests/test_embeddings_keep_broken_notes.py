@@ -11,6 +11,7 @@ from markdown_vault_mcp.scanner import HeadingChunker
 from markdown_vault_mcp.vault import Vault
 from markdown_vault_mcp.vault_settings import VaultSettings
 from tests.fixtures.embedding_provider import CountingProvider
+from tests.fixtures.logging import own_logs_at
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -156,7 +157,7 @@ def test_a_tombstone_is_kept_quietly(
     try:
         (root / "alpha.md").write_text(BROKEN["parse_error"])
         caplog.clear()
-        with caplog.at_level(logging.DEBUG):
+        with own_logs_at(caplog, logging.DEBUG):
             _settle(vault)
             _settle(vault)
     finally:

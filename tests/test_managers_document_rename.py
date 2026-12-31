@@ -23,6 +23,7 @@ from markdown_vault_mcp.exceptions import (
 from markdown_vault_mcp.git.submodules import SubmoduleGuard
 from markdown_vault_mcp.hashing import compute_file_hash
 from tests.fixtures.document_manager import document_manager, indexed_document_manager
+from tests.fixtures.logging import own_logs_at
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -172,7 +173,7 @@ class TestTheLinks:
         notes = {"a.md": "a", "bad.md": "[A](a.md)\n", "good.md": "[A](a.md)\n"}
         manager = indexed_document_manager(tmp_path, notes, sync_index=lambda: None)
         meanwhile(tmp_path / "bad.md")
-        with caplog.at_level(logging.WARNING):
+        with own_logs_at(caplog, logging.WARNING):
             result = manager.rename("a.md", "b.md", update_links=True)
         assert (tmp_path / "b.md").read_text() == "a"
         assert (tmp_path / "good.md").read_text() == "[A](b.md)\n"
@@ -217,7 +218,7 @@ class TestAnEtagTheServersOwnRewriteMadeStale:
         manager = indexed_document_manager(tmp_path, LINKED)
         etag = compute_file_hash(tmp_path / "b.md")
         manager.rename("a.md", "x/a.md", update_links=True)
-        with caplog.at_level(logging.INFO):
+        with own_logs_at(caplog, logging.INFO):
             result = manager.rename(
                 spelling, "b2.md", if_match=etag, tolerate_link_rewrites=True
             )

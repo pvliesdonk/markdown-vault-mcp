@@ -1,6 +1,7 @@
 # Module map
 
-Every file under `src/markdown_vault_mcp/`, one line each, with what it owns.
+Every Python file of each package this repository publishes, one line each, with
+what it owns.
 This is the "where does X live" lookup: read it before adding a module, and
 before assuming a responsibility has no home yet.
 
@@ -9,7 +10,7 @@ Design** section explains a handful of modules in depth — why the package root
 is empty, why `vault.py` is a thin composition root — and is the authoritative
 specification. This file is the complete index, at one line of detail.
 
-`tests/test_module_map.py` asserts the paths below match `src/` exactly, in
+`tests/test_module_map.py` asserts the paths below match the source exactly, in
 both directions, so a new module cannot land unlisted and a deleted one cannot
 linger. The annotations are not machine-checked; they are the point of the
 file, and keeping them true is part of the change that moves the code.

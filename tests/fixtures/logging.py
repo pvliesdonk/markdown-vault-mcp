@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from contextlib import contextmanager, redirect_stderr
+from contextlib import ExitStack, contextmanager, redirect_stderr
 from io import StringIO
 from typing import TYPE_CHECKING
 from unittest.mock import patch
@@ -11,8 +11,31 @@ from unittest.mock import patch
 import pytest
 from rich.logging import RichHandler
 
+from tests.fixtures.source_roots import package_roots
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+#: The logger above every module of each package. Read on import, because a
+#: small test may not open the files that name them.
+_OWN_LOGGERS = tuple(root.name for root in package_roots())
+
+
+@contextmanager
+def own_logs_at(caplog: pytest.LogCaptureFixture, level: int) -> Iterator[None]:
+    """Capture this project's own logs from *level* up; other loggers keep theirs.
+
+    Setting the root logger instead would also let through the debug lines of
+    every library, which fails a test that asserts nothing was logged.
+
+    Args:
+        caplog: The test's capture.
+        level: The lowest level to capture.
+    """
+    with ExitStack() as levels:
+        for name in _OWN_LOGGERS:
+            levels.enter_context(caplog.at_level(level, logger=name))
+        yield
 
 
 @contextmanager

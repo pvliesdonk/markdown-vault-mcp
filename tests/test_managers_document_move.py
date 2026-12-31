@@ -24,6 +24,7 @@ from markdown_vault_mcp.exceptions import (
 from markdown_vault_mcp.managers import document
 from markdown_vault_mcp.types import MoveFolderResult
 from tests.fixtures.document_manager import document_manager, indexed_document_manager
+from tests.fixtures.logging import own_logs_at
 from tests.fixtures.paths import ABSENT_DIR
 
 if TYPE_CHECKING:
@@ -214,7 +215,7 @@ class TestTheMove:
 
         # The manager writes files itself, so there is no seam for this (#3090).
         monkeypatch.setattr(document, "atomic_write", fail_on_bad)
-        with caplog.at_level(logging.WARNING):
+        with own_logs_at(caplog, logging.WARNING):
             result = manager.move_folder("from", "to")
         assert (result.updated_links, result.failed_links) == (1, ["bad.md"])
         assert _files(tmp_path) == {
@@ -268,7 +269,7 @@ class TestTheMove:
         # The manager removes the folder itself, so there is no seam (#3090).
         remove = Mock(side_effect=PermissionError("refused"))
         monkeypatch.setattr(document.shutil, "rmtree", remove)
-        with caplog.at_level(logging.WARNING):
+        with own_logs_at(caplog, logging.WARNING):
             result = manager.move_folder("from", "to")
         assert result.files_moved == 1
         assert _files(tmp_path) == {"to/a.md": "a"}
