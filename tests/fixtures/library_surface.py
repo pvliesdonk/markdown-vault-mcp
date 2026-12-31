@@ -15,7 +15,6 @@ UNSUPPORTED_MEMBERS = {
     "GitWriteSettings.clock": "a seam for tests",
     "GitWriteSettings.engines": "choosing an engine of one's own: #2011",
     "Vault.conventions": "#2020",
-    "Vault.end_commit_scope": "#3200",
     "Vault.okf": "#2020",
     "Vault.path_policy": "#2020",
     "WriterFacet.okf_apply_log_repair": "#3200",

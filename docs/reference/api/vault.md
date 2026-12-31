@@ -68,6 +68,26 @@ To record writes, pass a `GitWriteStrategy` as both `git_strategy` and `on_write
 
 Pass `vector_store=` to use a vector store you opened (the vault never closes or rebuilds it) or `vector_backend=` to choose the backend the vault opens and closes its store with.
 
+## Recording several writes as one change
+
+A vault with a store records each write on its own. To record a piece of work that touches several notes as one change, make its writes inside `group_writes()`:
+
+```python { .fragment }
+with vault.group_writes("import-minutes"):
+    for path, text in minutes.items():
+        vault.writer.write(path, text)
+```
+
+The label describes the change when it touched more than one note: in a git repository, the commit above is `import-minutes: 12 files`. A change that touched one note is described by that note's path instead, and one that is a folder move by its two folders.
+
+- **It isn't a transaction.** Each write reaches the file at once. If the block raises, the writes it made stay, and the vault records them together.
+- **Recording doesn't hold you up.** It happens in the background after the block ends.
+- **A group belongs to its block and its vault.** Writes made through `asyncio.to_thread()` in the block join it. A write from a `threading.Thread` you start, from work still running when the block ends, or to another vault is recorded on its own.
+- **A group inside a group** becomes a change of its own.
+- **A pull or a history read during the block** first records what was written so far, so the group becomes two changes.
+
+Without a store, or with an `on_write` callback that didn't set `accepts_batch`, the block changes nothing.
+
 ## Synchronising with a remote
 
 A vault whose store exchanges revisions with a remote does so on request too:
@@ -111,5 +131,5 @@ Link conversion, index generation, rename with `update_links=True`, and folder m
 
 ::: markdown_vault_core.Vault
     options:
-      filters: ["!^_[^_]", "!^(conventions|end_commit_scope|okf|path_policy)$"]
+      filters: ["!^_[^_]", "!^(conventions|okf|path_policy)$"]
 <!-- vale on -->

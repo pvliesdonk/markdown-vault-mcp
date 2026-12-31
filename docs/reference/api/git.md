@@ -243,13 +243,13 @@ expected.
 
 | Member | What the store declares |
 |--------|-------------------------|
-| `accepts_batch` | `True`: one tool call's writes arrive together, in one `on_write_batch` call. `False`: every write arrives in its own `__call__`. |
+| `accepts_batch` | `True`: the writes of one [group](vault.md#recording-several-writes-as-one-change) arrive together, in one `on_write_batch` call. `False`: every write arrives in its own `__call__`. |
 | `accepts_old_path` | Whether `__call__` is given `old_path=` for a rename |
 | `accepts_principal` | Whether `__call__` is given `principal=`, the identity that made the write |
 | `accepts_primary_paths` | Whether `on_write_batch` is given `primary_paths=` |
 | `accepts_written_bytes` | Whether both methods are given `written_bytes=`, the bytes each write stored |
 | `__call__(path, content, operation, *, old_path=None, principal=None, written_bytes=None)` | Records one write |
-| `on_write_batch(items, tool_name, *, primary_paths=None, written_bytes=None)` | Records one tool call's writes as one change |
+| `on_write_batch(items, tool_name, *, primary_paths=None, written_bytes=None)` | Records the writes of one group as one change; `tool_name` is the group's label |
 
 A flag is a `bool` the store exposes as a class attribute or as a read-only
 property. The vault reads the flags once, when it is built, and passes a
@@ -258,8 +258,8 @@ keyword.
 
 A store that does not batch sets `accepts_batch = False` and still defines
 `on_write_batch`, which is then never called and can have an empty body. A
-store that batches still receives `__call__` for a write made outside a tool
-call.
+store that batches still receives `__call__` for a write made outside a
+group.
 
 The names are the same ones a plain `on_write` function can set as
 attributes. For a function they stay optional. See

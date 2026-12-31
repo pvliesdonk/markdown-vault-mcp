@@ -561,6 +561,7 @@ Vault.exclude_patterns: list[str] | None
 Vault.force_pull(*, dry_run: bool = False) -> PullResult
 Vault.force_push(*, dry_run: bool = False) -> PushResult
 Vault.graph: GraphFacet
+Vault.group_writes(label: str) -> contextlib.AbstractContextManager[None]
 Vault.index: IndexFacet
 Vault.is_managed: bool
 Vault.last_synchronized: datetime | None

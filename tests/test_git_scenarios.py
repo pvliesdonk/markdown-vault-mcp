@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING
 import frontmatter
 import pytest
 
-from markdown_vault_core._commit_scope import bound_commit_scope
 from markdown_vault_core.exceptions import InvalidRequestError
 from markdown_vault_core.git import _engines
 from markdown_vault_core.git import strategy as strategy_module
@@ -481,14 +480,12 @@ def test_write_commit_holds_the_note_when_the_next_call_lands_first(  # noqa: PL
         on_write=strategy,
     )
     try:
-        with bound_commit_scope("write") as scope:
+        with vault.group_writes("write"):
             vault.writer.write("proj/a/second.md", "second", {"title": "Second"})
-        vault.end_commit_scope(scope)
         assert hold.reached.wait(10)
         if follow_up is not None:
-            with bound_commit_scope(follow_up) as scope:
+            with vault.group_writes(follow_up):
                 _FOLLOW_UPS[follow_up](vault.writer)
-            vault.end_commit_scope(scope)
     finally:
         hold.release.set()
         vault.close()
