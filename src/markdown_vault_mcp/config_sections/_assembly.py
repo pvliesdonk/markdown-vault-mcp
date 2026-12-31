@@ -171,10 +171,8 @@ def _build_git_strategy(
     version-control setting names (#2516), in place before its constructor
     asks anything about the repository.
     """
-    # Imported here rather than at module scope: `markdown_vault_mcp.git`
-    # reaches `python-frontmatter` transitively, and every module reachable
-    # from `ProjectConfig` at import time must resolve under the
-    # config-surface generator's dependency floor (see the module docstring).
+    # Imported here rather than at module scope, to keep
+    # `import markdown_vault_mcp.config` cheap.
     from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
     from markdown_vault_mcp.git._engines import engine_builder
 

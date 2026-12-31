@@ -43,7 +43,7 @@ The library's settings no longer depend on the server's configuration. Change th
 | `markdown_vault_mcp.config_sections.VaultSettings` | `markdown_vault_mcp.vault.VaultSettings` |
 | `markdown_vault_mcp.config_sections.vault_settings.VaultSettings` | `markdown_vault_mcp.vault.VaultSettings` |
 | any other name in `markdown_vault_mcp.config_sections.vault_settings` | the same name in `markdown_vault_mcp.vault_settings` |
-| `VaultSettings.from_project_config(config)` | `to_vault_settings(config)`, as in the quick start |
+| `VaultSettings.from_project_config(config)` | `markdown_vault_mcp.config_sections._assembly.settings_from_config(config)`, with the same `embedding_context_length` argument |
 
 ## Migrating from 4.x
 
