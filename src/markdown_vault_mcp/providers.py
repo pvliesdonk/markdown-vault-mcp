@@ -793,9 +793,11 @@ class FastEmbedProvider(EmbeddingProvider):
     time so that it does not need to be installed unless this provider is used.
     """
 
+    _MODEL = "BAAI/bge-small-en-v1.5"
+
     def __init__(
         self,
-        model_name: str = "BAAI/bge-small-en-v1.5",
+        model_name: str = _MODEL,
         cache_dir: str | None = None,
     ) -> None:
         """Initialise FastEmbed model.
@@ -917,7 +919,7 @@ class EmbeddingProviderSettings:
     openai_model: str = OpenAIProvider._MODEL
     voyage_api_key: str | None = field(default=None, repr=False)
     voyage_model: str = VoyageProvider._MODEL
-    fastembed_model: str = "BAAI/bge-small-en-v1.5"
+    fastembed_model: str = FastEmbedProvider._MODEL
     fastembed_cache_dir: str | None = None
     timeout: float = 30.0
 
