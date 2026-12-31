@@ -23,10 +23,10 @@ repos:
         name: mypy
         language: system
         entry: uv run mypy
-        files: ^(src|tests)/
+        files: ^(src|packages|tests)/
         types: [python]
         pass_filenames: false
-        args: [src/, tests/]
+        args: [src/, packages/, tests/]
 
 
       # Self-review: fails a push when the tip of a branch it sends has no

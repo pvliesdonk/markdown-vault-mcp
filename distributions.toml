@@ -18,6 +18,13 @@
 #               sdist, by the name of the workflow artifact
 
 [[distribution]]
+name = "markdown-vault-core"
+project = "packages/markdown-vault-core/pyproject.toml"
+depends-on = []
+manifests = []
+artifacts = []
+
+[[distribution]]
 name = "markdown-vault-mcp"
 project = "pyproject.toml"
 depends-on = []

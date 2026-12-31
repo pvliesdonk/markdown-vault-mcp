@@ -6421,7 +6421,7 @@ opt-in, since it writes a whole vault into the database it is given.
 `--notes N` sets the vault size directly. It writes
 `DIR/<git sha>[-dirty]-<size>-<UTC time>.json` and prints the tables.
 
-The harness is strict-typed. Gate 3 (`uv run mypy src/ tests/`) checks it
+The harness is strict-typed. Gate 3 (`uv run mypy src/ packages/ tests/`) checks it
 through the tests' imports; on its own, check it as a package with
 `uv run mypy -p scripts.envelope`. The installed library exposes its
 annotations through its `py.typed` marker (#1911).
@@ -9530,7 +9530,10 @@ distribution's name, project file, dependencies within the set, stamped
 manifests and artifacts, in publish order. `scripts/distributions.py` reads it
 for the stamper, the promotion guard, the port script and the build. knope
 cannot read it, so `versioned_files` repeats the project files and a test
-compares the two. The stamper refuses the release when a project's
+compares the two. The root `pyproject.toml` is the server's and holds the uv
+workspace; every other distribution is a folder under `packages/` with its own
+project file, `LICENSE` and `README.md`, so that each builds from its own
+folder. One `uv.lock` and one environment serve them all. The stamper refuses the release when a project's
 requirements within the set
 differ from the list, or when one is not an exact pin. That check is ours,
 because `uv lock --check` passes a stale pin between members of a workspace
@@ -9634,7 +9637,8 @@ four steps, each waiting for the one before:
    those jobs with `distributions.toml`. One job for all would use the
    publish action twice, which it does not support, and GitHub does not
    guarantee the order of a matrix.
-   `publish-pypi` stays in `release.yml` itself, because PyPI does not accept
+   `publish-pypi-core` uploads the library and `publish-pypi` the server. Both
+   stay in `release.yml` itself, because PyPI does not accept
    a [reusable workflow](https://docs.pypi.org/trusted-publishers/troubleshooting/)
    as a trusted publisher.
 

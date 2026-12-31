@@ -39,6 +39,7 @@
 # PrepareRelease.  scripts/stamp_manifests.py rewrites the lockfile entry
 # instead, in canonical spelling, on every release (rc included).
 versioned_files = [
+  "packages/markdown-vault-core/pyproject.toml",
   "pyproject.toml",
 ]
 changelog = "CHANGELOG.md"

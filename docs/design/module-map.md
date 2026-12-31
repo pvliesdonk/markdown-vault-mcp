@@ -16,6 +16,8 @@ linger. The annotations are not machine-checked; they are the point of the
 file, and keeping them true is part of the change that moves the code.
 
 ```
+packages/markdown-vault-core/src/markdown_vault_core/
+  __init__.py        -- the vault library's root, empty until its modules move here (#2019)
 src/markdown_vault_mcp/
   __init__.py        -- minimal template-skeleton root (docstring + __version__); import from submodules, not the root (#665, #903)
   utils/

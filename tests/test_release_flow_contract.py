@@ -866,6 +866,7 @@ def test_rc_ordering_compares_base_versions_not_rc_tags() -> None:
 # parsed workflows, so a reworded step cannot satisfy them.
 
 _PUBLISHING_JOBS = (
+    "publish-pypi-core",
     "publish-pypi",
     "publish-docker",
     "publish-github-assets",
@@ -1181,7 +1182,7 @@ def test_each_distribution_has_its_pypi_job() -> None:
 def test_a_server_waits_for_its_library_on_pypi(
     server_needs: list[str], server_files: str, problems: list[str]
 ) -> None:
-    """The rule on two distributions, which this repository does not have yet."""
+    """The rule itself, on a server and its library."""
 
     def job(needs: list[str], files: str) -> dict[str, Any]:
         return {
@@ -2727,8 +2728,9 @@ def test_edge_resolver_never_falls_back_to_an_unverified_commit(
 
 
 @pytest.mark.medium
-def test_pypi_publishes_prereleases_too() -> None:
-    """publish-pypi runs for rcs, gated on ``released`` alone.
+@pytest.mark.parametrize("name", ["publish-pypi-core", "publish-pypi"])
+def test_pypi_publishes_prereleases_too(name: str) -> None:
+    """The PyPI jobs run for rcs, gated on ``released`` alone.
 
     The .mcpb bundle is a pointer to PyPI, not a self-contained bundle:
     ``packaging/mcpb/pyproject.toml.in`` pins ``<pkg>[all]==<version>`` and
@@ -2748,12 +2750,12 @@ def test_pypi_publishes_prereleases_too() -> None:
     everyone are the rolling ones, and those are asserted stable-gated by
     the marketplace/registry/docs tests elsewhere in this suite.
     """
-    block = _release_job_block("publish-pypi")
+    block = _release_job_block(name)
     assert "if: needs.release.outputs.released == 'true'\n" in block, (
-        "publish-pypi must gate on released alone"
+        f"{name} must gate on released alone"
     )
     assert "is_prerelease" not in block, (
-        "publish-pypi must not skip prereleases — an rc that never reaches "
+        f"{name} must not skip prereleases — an rc that never reaches "
         "PyPI ships an uninstallable .mcpb bundle"
     )
 
@@ -2764,9 +2766,9 @@ def test_pypi_publishes_prereleases_too() -> None:
 _PUBLISHER_TWINE7_FLOOR = (1, 14, 2)
 
 
-def _hatchling_requirement() -> str:
+def _hatchling_requirement(project: Path = PYPROJECT) -> str:
     """The single hatchling entry in ``[build-system] requires``."""
-    data = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
+    data = tomllib.loads(project.read_text(encoding="utf-8"))
     requires = data["build-system"]["requires"]
     hatchling = [
         r for r in requires if r.split("[")[0].strip().lower().startswith("hatchling")
@@ -2815,6 +2817,14 @@ def test_build_backend_is_bounded_at_the_minor() -> None:
         "Metadata versions move on hatchling minors, so a looser ceiling "
         "lets the next bump through unnoticed."
     )
+
+
+@pytest.mark.medium
+def test_every_distribution_is_built_with_the_root_pin() -> None:
+    """One publisher takes every wheel, so one bound holds for all of them."""
+    projects = [d.project for d in load(REPO_ROOT / "distributions.toml")]
+    pins = {_hatchling_requirement(REPO_ROOT / project) for project in projects}
+    assert pins == {_hatchling_requirement()}
 
 
 @pytest.mark.medium
