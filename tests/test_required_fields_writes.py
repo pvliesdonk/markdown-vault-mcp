@@ -23,6 +23,7 @@ from markdown_vault_mcp.types import EditResult, WriteResult
 from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import wait_for_mcp_writer_drain
 from tests.fixtures.document_manager import document_manager
+from tests.fixtures.logging import own_logs_at
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:
@@ -103,7 +104,7 @@ class TestWhatIsMissing:
         assert _check("a.md", "Body.\n", required=required) == required
 
     def test_the_log_names_the_setting(self, caplog: pytest.LogCaptureFixture) -> None:
-        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp"):
+        with own_logs_at(caplog, logging.INFO):
             _check("a.md", "Body.\n")
         [record] = caplog.records
         assert record.levelno == logging.INFO

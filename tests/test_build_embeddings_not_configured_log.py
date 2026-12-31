@@ -14,6 +14,7 @@ import pytest
 
 from markdown_vault_mcp.exceptions import EmbeddingsNotConfiguredError
 from markdown_vault_mcp.vault import Vault
+from tests.fixtures.logging import own_logs_at
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -28,7 +29,7 @@ def test_a_vault_without_embeddings_logs_no_error(
     try:
         vault.index.build_index()
         with (
-            caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"),
+            own_logs_at(caplog, logging.DEBUG),
             pytest.raises(EmbeddingsNotConfiguredError),
         ):
             vault.index.build_embeddings()
@@ -47,7 +48,7 @@ def test_an_async_build_without_embeddings_logs_no_error(
     vault = Vault(source_dir=tmp_path)
     try:
         vault.index.build_index()
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+        with own_logs_at(caplog, logging.DEBUG):
             pending = _await(vault.index.build_embeddings_async())
             with pytest.raises(EmbeddingsNotConfiguredError):
                 asyncio.run(pending)

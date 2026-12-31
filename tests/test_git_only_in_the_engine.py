@@ -7,37 +7,36 @@ from __future__ import annotations
 
 import ast
 import re
-from pathlib import Path
 
 import pytest
 
-import markdown_vault_mcp
+from tests.fixtures.source_roots import source_modules
 
 pytestmark = pytest.mark.small
 
-_PACKAGE = Path(markdown_vault_mcp.__file__).parent
+_MODULES = source_modules()
 
 # The two modules that run git: the engine, and the runner it is built on.
-_RUNS_GIT = {"git/_cli_engine.py", "git/_run.py"}
+_RUNS_GIT = {"markdown_vault_mcp/git/_cli_engine.py", "markdown_vault_mcp/git/_run.py"}
 
 # The one module that may name the git command-line engine outside the
 # engine's own: the place that builds it for a vault (#2749).
-_BUILDS_THE_ENGINE = "git/_engines.py"
+_BUILDS_THE_ENGINE = "markdown_vault_mcp/git/_engines.py"
 _NAMES_ENGINE = "names the git command-line engine"
 
 # Every module that may launch a process at all, and why.
 _LAUNCHES = {
     **dict.fromkeys(_RUNS_GIT, "runs git"),
-    "managers/text_replace.py": "runs the regex worker in a Python interpreter",
+    "markdown_vault_mcp/managers/text_replace.py": "runs the regex worker in a Python interpreter",
 }
 
 # Modules that import ``subprocess`` and launch nothing, and why.
 _NAMES_ONLY = {
-    "git/__init__.py": "re-exported: the suite patches git.subprocess.run",
-    "git/strategy.py": "raises and catches CalledProcessError for its callers",
-    "git/push_scheduler.py": "catches CalledProcessError from a push",
-    "managers/git_query.py": "catches SubprocessError from a history read",
-    "vault.py": "catches CalledProcessError from a head read",
+    "markdown_vault_mcp/git/__init__.py": "re-exported: the suite patches git.subprocess.run",
+    "markdown_vault_mcp/git/strategy.py": "raises and catches CalledProcessError for its callers",
+    "markdown_vault_mcp/git/push_scheduler.py": "catches CalledProcessError from a push",
+    "markdown_vault_mcp/managers/git_query.py": "catches SubprocessError from a history read",
+    "markdown_vault_mcp/vault.py": "catches CalledProcessError from a head read",
 }
 
 # What a module that launches nothing may name on ``subprocess``.
@@ -57,10 +56,10 @@ _HELPERS = {
 
 # Policy modules held to less than that: they find no repository either.
 _STRICTER = {
-    "git/query.py": {"git_env", "cleanup_git_env"},
-    "git/conflict.py": set(),
-    "git/_engine.py": set(),
-    "git/_no_history.py": set(),
+    "markdown_vault_mcp/git/query.py": {"git_env", "cleanup_git_env"},
+    "markdown_vault_mcp/git/conflict.py": set(),
+    "markdown_vault_mcp/git/_engine.py": set(),
+    "markdown_vault_mcp/git/_no_history.py": set(),
 }
 
 _RUNNER = "markdown_vault_mcp.git._run"
@@ -169,14 +168,10 @@ def _imported_packages(source: str) -> set[str]:
     return {name.split(".")[0] for name in names}
 
 
-def _modules() -> list[str]:
-    return sorted(p.relative_to(_PACKAGE).as_posix() for p in _PACKAGE.rglob("*.py"))
-
-
-@pytest.mark.parametrize("module", _modules())
+@pytest.mark.parametrize("module", _MODULES)
 def test_a_module_runs_git_only_if_it_is_the_engine_or_the_runner(module: str) -> None:
     """No module outside the allow-lists launches a process or takes a git argv."""
-    source = (_PACKAGE / module).read_text(encoding="utf-8")
+    source = _MODULES[module].read_text(encoding="utf-8")
     findings = _findings(source, module)
     if module in _RUNS_GIT:
         # The engine imports the runner's git functions; that is the point.
@@ -184,13 +179,13 @@ def test_a_module_runs_git_only_if_it_is_the_engine_or_the_runner(module: str) -
     assert set(findings) <= _permitted(module), (module, findings)
 
 
-@pytest.mark.parametrize("module", [m for m in _modules() if m.startswith("git/")])
+@pytest.mark.parametrize("module", [m for m in _MODULES if "/git/" in m])
 def test_no_git_module_imports_the_server_framework(module: str) -> None:
     """Who a write is for is settled at the tool's edge, not read here (#1160).
 
     A request's identity read from the thread that records is not there (#1218).
     """
-    source = (_PACKAGE / module).read_text(encoding="utf-8")
+    source = _MODULES[module].read_text(encoding="utf-8")
     assert "fastmcp" not in _imported_packages(source), module
 
 
@@ -205,11 +200,11 @@ def test_every_allowance_names_a_module_that_still_needs_it() -> None:
     """An allow-list entry for a module that no longer imports ``subprocess`` goes."""
     assert not set(_LAUNCHES) & set(_NAMES_ONLY)
     for module in (*_LAUNCHES, *_NAMES_ONLY):
-        source = (_PACKAGE / module).read_text(encoding="utf-8")
+        source = _MODULES[module].read_text(encoding="utf-8")
         assert "imports subprocess" in _findings(source, module), module
     for module in _STRICTER:
-        assert (_PACKAGE / module).is_file(), module
-    source = (_PACKAGE / _BUILDS_THE_ENGINE).read_text(encoding="utf-8")
+        assert module in _MODULES, module
+    source = _MODULES[_BUILDS_THE_ENGINE].read_text(encoding="utf-8")
     assert _NAMES_ENGINE in _findings(source, _BUILDS_THE_ENGINE)
 
 
@@ -256,25 +251,27 @@ def test_every_allowance_names_a_module_that_still_needs_it() -> None:
 )
 def test_the_scan_sees_each_way_of_running_git(source: str, finding: str) -> None:
     """The scan is not vacuous: each shape it is meant to catch, it catches."""
-    assert finding in _findings(source, "git/elsewhere.py")
-    assert finding not in _permitted("git/elsewhere.py")
+    assert finding in _findings(source, "markdown_vault_mcp/git/elsewhere.py")
+    assert finding not in _permitted("markdown_vault_mcp/git/elsewhere.py")
 
 
 def test_the_scan_holds_the_history_policy_to_less() -> None:
     """``query.py`` may not even find a repository; exception names pass anywhere."""
     source = f"from {_RUNNER} import _find_git_root\n"
-    assert _findings(source, "git/bootstrap.py") == []
-    assert _findings(source, "git/query.py") == [
+    assert _findings(source, "markdown_vault_mcp/git/bootstrap.py") == []
+    assert _findings(source, "markdown_vault_mcp/git/query.py") == [
         "imports a git runner: ['_find_git_root']"
     ]
     names = "import subprocess\ntry:\n    pass\nexcept subprocess.CalledProcessError:\n    pass\n"
-    assert _findings(names, "git/strategy.py") == ["imports subprocess"]
+    assert _findings(names, "markdown_vault_mcp/git/strategy.py") == [
+        "imports subprocess"
+    ]
 
 
 def test_the_no_history_engine_runs_and_borrows_nothing() -> None:
     """The engine of a vault without version control needs no process and no runner."""
-    module = "git/_no_history.py"
-    assert _findings((_PACKAGE / module).read_text(encoding="utf-8"), module) == []
+    module = "markdown_vault_mcp/git/_no_history.py"
+    assert _findings(_MODULES[module].read_text(encoding="utf-8"), module) == []
     borrowed = f"from {_RUNNER} import git_env\n"
     assert _findings(borrowed, module) == ["imports a git runner: ['git_env']"]
 
@@ -286,8 +283,11 @@ def test_the_builder_may_not_take_the_engines_helpers() -> None:
     assert "imports the engine's own helpers" not in _permitted(_BUILDS_THE_ENGINE)
 
 
-@pytest.mark.parametrize("module", ["git/strategy.py", "git/push_scheduler.py"])
+@pytest.mark.parametrize(
+    "module",
+    ["markdown_vault_mcp/git/strategy.py", "markdown_vault_mcp/git/push_scheduler.py"],
+)
 def test_the_store_asks_the_engine_and_never_tests_the_root(module: str) -> None:
     """A vault in no history is the engine's to answer for, not a root of ``None``."""
-    source = (_PACKAGE / module).read_text(encoding="utf-8")
+    source = _MODULES[module].read_text(encoding="utf-8")
     assert re.findall(r"root is (?:not )?None|or repo_path\b", source) == []

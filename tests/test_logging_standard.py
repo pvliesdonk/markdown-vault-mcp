@@ -4,9 +4,9 @@ The ``logging-standard`` skill writes every first-party message as
 ``event_name key=%s``: a snake_case event name, then ``name=value`` fields,
 so a log consumer recovers typed fields from ``record.msg`` and
 ``record.args`` instead of an opaque sentence.  ``_log_grammar`` holds
-that grammar and ``_log_conformance`` ships the check; this test runs it over ``src/`` so a
-non-conforming call fails the build rather than reaching a release
-(template #611).
+that grammar and ``_log_conformance`` ships the check; this test runs it over
+the source of every distribution, so a non-conforming call fails the build
+rather than reaching a release (template #611).
 
 The check reads source with ``ast`` and imports nothing.  It judges level
 calls (``debug`` .. ``critical``) on a module-level name bound by
@@ -15,26 +15,26 @@ logger reached as ``self.logger`` or imported from another module, and
 ``logger.log(level, ...)``, are outside what it can see. That is a limit of
 the check, not permission to write those forms.
 
-The path is anchored to this file, never to the working directory: the check
-raises ``NotADirectoryError`` for a missing root, so a wrong path fails
-loudly instead of passing having scanned nothing.
+The folders come from ``tests/fixtures/source_roots.py``, which raises
+``NotADirectoryError`` for a missing one, so a wrong path fails loudly instead
+of passing having scanned nothing.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from markdown_vault_mcp._log_conformance import find_nonconforming_log_calls
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-SRC = REPO_ROOT / "src"
+from tests.fixtures.source_roots import REPO_ROOT, package_roots
 
 
 @pytest.mark.medium
 def test_first_party_log_calls_follow_the_grammar() -> None:
-    violations = find_nonconforming_log_calls(SRC)
+    violations = [
+        violation
+        for root in package_roots()
+        for violation in find_nonconforming_log_calls(root)
+    ]
     report = "\n".join(
         f"  {v.path.relative_to(REPO_ROOT)}:{v.line}: {v.reason}"
         + (f" template={v.template!r}" if v.template is not None else "")

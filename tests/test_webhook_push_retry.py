@@ -22,6 +22,7 @@ from fastmcp import Client
 
 from markdown_vault_mcp import domain
 from tests.fixtures.git import _run_git, _seed_remote_commit
+from tests.fixtures.logging import own_logs_at
 from tests.fixtures.webhooks import GITHUB_SECRET, PUSH_BODY, github_headers
 from tests.server_factory import make_server
 
@@ -141,7 +142,7 @@ async def test_a_rejected_push_is_published_by_the_next_delivery(
     async with Client(server) as client:
         ours = await _write_whose_push_is_rejected(client, git_repo_pair, caplog)
 
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+        with own_logs_at(caplog, logging.DEBUG):
             answer = await _deliver(server)
 
         # The server is still up, so its shutdown has not pushed anything.
@@ -165,7 +166,7 @@ async def test_a_retry_the_remote_refuses_leaves_the_answer_alone(
         ours = await _write_whose_push_is_rejected(client, git_repo_pair, caplog)
         hook = _refuse_pushes(git_repo_pair)
 
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+        with own_logs_at(caplog, logging.DEBUG):
             answer = await _deliver(server)
 
         assert answer == _PULLED

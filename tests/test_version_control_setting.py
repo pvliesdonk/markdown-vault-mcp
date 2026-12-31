@@ -37,6 +37,7 @@ from markdown_vault_mcp.vault import Vault
 from markdown_vault_mcp.vault_settings import VaultSettings
 from tests.fixtures.declared_store import DeclaredStore
 from tests.fixtures.git import make_superproject
+from tests.fixtures.logging import own_logs_at
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -169,7 +170,7 @@ class TestTheSetting:
         monkeypatch: pytest.MonkeyPatch,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp"):
+        with own_logs_at(caplog, logging.INFO):
             config = _serve(
                 monkeypatch,
                 absent_dir,
@@ -222,7 +223,7 @@ class TestTheBuilderIsInPlaceFirst:
         config = ProjectConfig(
             source_dir=absent_dir, version_control="none", git_token="t"
         )
-        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp"):
+        with own_logs_at(caplog, logging.INFO):
             instances = to_vault_instances(config)
         try:
             assert instances.git_pull_interval_s == 0

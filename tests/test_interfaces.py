@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from markdown_vault_mcp import interfaces
 from markdown_vault_mcp.fts_index import FTSIndex
 from markdown_vault_mcp.interfaces import (
     GraphStore,
@@ -156,9 +157,7 @@ class TestManagersAcceptAnyConformingStore:
 @pytest.mark.small
 def test_interfaces_module_imports_nothing_at_runtime() -> None:
     """The seam stays dependency-free, so depending on it pulls in no backend."""
-    source = (
-        Path(__file__).parent.parent / "src" / "markdown_vault_mcp" / "interfaces.py"
-    ).read_text()
+    source = Path(interfaces.__file__).read_text()
     runtime_imports = [
         line
         for line in source.splitlines()

@@ -40,6 +40,7 @@ from markdown_vault_mcp.git.types import (
     RevisionQuery,
 )
 from markdown_vault_mcp.vault import Vault
+from tests.fixtures.logging import own_logs_at
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -424,7 +425,7 @@ class TestTheForcedSyncAndTheHeadRead:
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         with (
-            caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"),
+            own_logs_at(caplog, logging.DEBUG),
             pytest.raises(NoHistoryError) as head,
         ):
             strategy.current_revision(absent_dir)
@@ -442,7 +443,7 @@ class TestTheForcedSyncAndTheHeadRead:
     ) -> None:
         vault = Vault(source_dir=tmp_path, git_strategy=strategy)
         try:
-            with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+            with own_logs_at(caplog, logging.DEBUG):
                 assert vault.current_revision() is None
                 assert vault.reconcile_index_with_revision(source="test") == "current"
             assert [r.getMessage() for r in caplog.records] == []
@@ -479,7 +480,7 @@ class TestTheForcedSyncAndTheHeadRead:
         caplog: pytest.LogCaptureFixture,
         dry_run: bool,
     ) -> None:
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+        with own_logs_at(caplog, logging.DEBUG):
             pulled = strategy.force_pull(dry_run=dry_run)
         assert pulled == PullResult(
             applied=False,
@@ -499,7 +500,7 @@ class TestTheForcedSyncAndTheHeadRead:
         caplog: pytest.LogCaptureFixture,
         dry_run: bool,
     ) -> None:
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+        with own_logs_at(caplog, logging.DEBUG):
             pushed = strategy.force_push(dry_run=dry_run)
         assert pushed == PushResult(
             applied=False,
@@ -543,7 +544,7 @@ class TestThePushSchedulerAndStoredContent:
         scheduler._has_unpushed = lambda root: bool(pushed.append(root)) or True
         strategy._git_lfs = True
         strategy.validate_startup(absent_dir)
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+        with own_logs_at(caplog, logging.DEBUG):
             scheduler.schedule_push()
             scheduler.do_push()
             scheduler.do_push_safe(retry=True)

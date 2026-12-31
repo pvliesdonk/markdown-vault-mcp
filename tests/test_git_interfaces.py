@@ -24,6 +24,7 @@ from markdown_vault_mcp.git import (
     VersionedStore,
     Versioner,
 )
+from markdown_vault_mcp.git import interfaces as git_interfaces
 from markdown_vault_mcp.git.interfaces import UnrecordedPathAnswers
 
 pytestmark = pytest.mark.small
@@ -92,13 +93,7 @@ def test_interfaces_module_imports_nothing_at_runtime() -> None:
     the interface module, whose whole point is to be importable without
     dragging in an implementation.
     """
-    source = (
-        Path(__file__).parent.parent
-        / "src"
-        / "markdown_vault_mcp"
-        / "git"
-        / "interfaces.py"
-    ).read_text()
+    source = Path(git_interfaces.__file__).read_text()
     runtime_imports = [
         line
         for line in source.splitlines()
