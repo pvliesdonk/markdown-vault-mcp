@@ -42,7 +42,7 @@ def surface_lines() -> list[str]:
         if inspect.isclass(value) and value.__module__.startswith(_PACKAGE):
             lines += _class_lines(name, value)
         elif inspect.isfunction(value):
-            lines.append(f"{name}{_signature(value)}")
+            lines.append(f"{name}{signature(value)}")
         elif get_origin(value) is Literal:
             lines.append(f"{name} = {' | '.join(map(repr, get_args(value)))}")
         else:
@@ -89,7 +89,7 @@ def _fields(cls: type) -> dict[str, str]:
 
 def _default(field: dataclasses.Field[Any]) -> str:
     if field.default is not dataclasses.MISSING:
-        shown = repr(field.default)
+        shown = _shown(field.default)
         # A default that is prose may be reworded.
         return f" = {shown}" if len(shown) <= _LONGEST_DEFAULT else " = <text>"
     if field.default_factory is not dataclasses.MISSING:
@@ -106,16 +106,16 @@ def _attributes(name: str, cls: type) -> dict[str, str]:
         for member, value in vars(owner).items():
             if member == "__init__":
                 if _is_constructed(name, cls):
-                    found[member] = _signature(value)
+                    found[member] = signature(value)
             elif member.startswith("_"):
                 continue
             elif isinstance(value, property):
                 assert value.fget is not None
                 found[member] = f": {_returns(value.fget)}"
             elif isinstance(value, staticmethod | classmethod):
-                found[member] = _signature(value.__func__)
+                found[member] = signature(value.__func__)
             elif inspect.isfunction(value):
-                found[member] = _signature(value)
+                found[member] = signature(value)
     return found
 
 
@@ -132,26 +132,46 @@ def _returns(function: Any) -> str:
     return str(inspect.signature(function).return_annotation)
 
 
-def _signature(function: Any) -> str:
+def signature(function: Any) -> str:
     """Return *function*'s parameters, defaults and return type as written."""
     parts: list[str] = []
-    keyword_only = False
+    before = None
     for parameter in inspect.signature(function).parameters.values():
         if parameter.name in ("self", "cls"):
             continue
-        if parameter.kind is parameter.KEYWORD_ONLY and not keyword_only:
-            keyword_only = True
-            parts.append("*")
-        part = f"{parameter.name}: {parameter.annotation}"
+        parts += _marker(before, parameter.kind)
+        before = parameter.kind
+        stars = {parameter.VAR_POSITIONAL: "*", parameter.VAR_KEYWORD: "**"}
+        part = f"{stars.get(before, '')}{parameter.name}: {parameter.annotation}"
         if parameter.default is not parameter.empty:
-            part += f" = {parameter.default!r}"
+            part += f" = {_shown(parameter.default)}"
         parts.append(part)
+    parts += _marker(before, None)
     return f"({', '.join(parts)}) -> {_returns(function)}"
+
+
+def _marker(before: Any, kind: Any) -> list[str]:
+    """Return the bare `/` or `*` that separates two kinds of parameter."""
+    markers = []
+    if before is inspect.Parameter.POSITIONAL_ONLY and kind is not before:
+        markers.append("/")
+    if kind is inspect.Parameter.KEYWORD_ONLY and before not in (
+        kind,
+        inspect.Parameter.VAR_POSITIONAL,
+    ):
+        markers.append("*")
+    return markers
+
+
+def _shown(value: object) -> str:
+    """Return the `repr` of *value* without a memory address."""
+    return re.sub(r" at 0x[0-9a-fA-F]+", "", repr(value))
 
 
 def type_names(line: str) -> set[str]:
     """Return the names of types in *line*'s annotations and bases."""
-    subject, _, shape = line.partition("(") if "(" in line else line.partition(":")
-    del subject
+    shape = re.sub(r"^[\w.]+", "", line)
+    if shape.startswith(":"):
+        shape, _, _ = shape.partition(" = ")
     without_strings = re.sub(r"'[^']*'|\"[^\"]*\"", "", shape)
     return set(re.findall(r"\b[A-Z]\w*[a-z]\w*", without_strings))

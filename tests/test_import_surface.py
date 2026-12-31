@@ -16,6 +16,7 @@ from __future__ import annotations
 import inspect
 import re
 import sys
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -24,10 +25,14 @@ from markdown_vault_core import exceptions
 from tests.fixtures.library_surface import (
     ONLY_MEMBERS,
     UNSUPPORTED_MEMBERS,
+    signature,
     surface_lines,
     type_names,
 )
 from tests.fixtures.source_roots import REPO_ROOT
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 SNAPSHOT = REPO_ROOT / "tests" / "public_import_surface.txt"
 API_PAGES = REPO_ROOT / "docs" / "reference" / "api"
@@ -72,6 +77,7 @@ _STANDARD_TYPES = {
     "Sequence",
     "True",
     "ValueError",
+    "datetime",
 }
 
 
@@ -84,9 +90,10 @@ def _snapshot_lines() -> list[str]:
 @pytest.mark.medium  # reads the snapshot
 def test_the_supported_surface_is_the_recorded_one() -> None:
     actual, recorded = surface_lines(), _snapshot_lines()
+    present, known = set(actual), set(recorded)
     changed = [
-        *(f"  - {line}" for line in recorded if line not in set(actual)),
-        *(f"  + {line}" for line in actual if line not in set(recorded)),
+        *(f"  - {line}" for line in recorded if line not in present),
+        *(f"  + {line}" for line in actual if line not in known),
     ]
     assert not changed, "\n".join(
         [
@@ -106,11 +113,45 @@ def test_a_supported_signature_names_only_supported_types() -> None:
     """A caller can import every type it gets from, or hands to, the library."""
     named = set().union(*map(type_names, surface_lines()))
     supported = set(markdown_vault_core.__all__)
-    assert (
-        named - supported - _STANDARD_TYPES - {"datetime"}
-        == _NOT_SUPPORTED_TYPES.keys()
-    )
+    assert named - supported - _STANDARD_TYPES == _NOT_SUPPORTED_TYPES.keys()
     assert not supported & _NOT_SUPPORTED_TYPES.keys()
+
+
+@pytest.mark.small
+@pytest.mark.parametrize(
+    ("line", "names"),
+    [
+        ("Page.items: tuple[Item, ...] = ()", {"Item"}),
+        ("Page.policy: Policy = Other(count=0)", {"Policy"}),
+        ("Page.find(query: Query = None) -> Hit", {"Query", "None", "Hit"}),
+        ("Page(Base)", {"Base"}),
+        ("Mode = 'Fast' | 'slow'", set()),
+    ],
+)
+def test_the_types_of_a_line_are_found(line: str, names: set[str]) -> None:
+    assert type_names(line) == names
+
+
+def _separators(a: int, /, b: int, *, c: int) -> None: ...
+def _only_positional(a: int, /) -> None: ...
+def _variadic(*args: int, c: int, **more: int) -> None: ...
+def _sentinel(a: object = object()) -> None: ...
+
+
+@pytest.mark.small
+@pytest.mark.parametrize(
+    ("function", "shown"),
+    [
+        (_separators, "(a: int, /, b: int, *, c: int) -> None"),
+        (_only_positional, "(a: int, /) -> None"),
+        (_variadic, "(*args: int, c: int, **more: int) -> None"),
+        (_sentinel, "(a: object = <object object>) -> None"),
+    ],
+)
+def test_a_signature_shows_how_each_parameter_is_passed(
+    function: Callable[..., None], shown: str
+) -> None:
+    assert signature(function) == shown
 
 
 @pytest.mark.small
