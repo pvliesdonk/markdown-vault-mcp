@@ -569,7 +569,6 @@ def settings_from_config(
         okf_maintain_index=config.content.okf_maintain_index,
         okf_maintain_log=config.content.okf_maintain_log,
         okf_generated_indexes=config.content.okf_generated_indexes,
-        okf_verify=config.content.okf_verify,
     )
 
 

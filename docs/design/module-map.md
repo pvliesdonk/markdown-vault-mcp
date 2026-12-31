@@ -128,7 +128,7 @@ src/markdown_vault_mcp/
   _trivial_edit.py     -- whether a write is a trivial edit that keeps generated.at: equal frontmatter apart from server keys and an equal CommonMark token stream (#2418)
   _yaml12.py           -- YAML 1.2 core-schema frontmatter loader, 1.1/1.2-safe dumper and the python-frontmatter handler every read and write uses (#2415)
   _okf_write.py        -- OKF enforced-write runtime: contextvar actor + provenance stamp (#964)
-  _okf_capabilities.py -- configured-versus-effective report of each OKF capability (stamp, index and log upkeep, okf_verify) with its reason, carried by config://vault and stats (#1432)
+  _okf_capabilities.py -- configured-versus-effective report of each OKF capability of the vault (stamp, index and log upkeep) with its reason (#1432)
   _okf_log_repair.py   -- exact-byte legacy log repair proposals, reviewed-etag binding and exclusive original retention (#1403); DocumentManager owns gated application, `admin repair-log` the operator entry
   _identity.py         -- Principal write identity: classification from a subject and claims, contextvar carry, claim-key registration (#1160); sole owner of the subject rules (#1231); library code, reads no request (#2018)
   summarizer.py        -- Summarizer ABC + OpenAI-compatible chat-completions backend (#915), SummarizerSettings and the factory that takes it (#3198)
@@ -213,6 +213,7 @@ src/markdown_vault_mcp/
   _http_logging.py     -- quiet_http_loggers: pin httpx/httpcore to WARNING unless root level is DEBUG (#792)
   _icons.py            -- Lucide SVG tool icons from static/icons/ as data URIs
   server.py            -- generic FastMCP server factory (make_server); template-owned, domain customization confined to DOMAIN-UPSTREAM/DOMAIN-WIRING (#901)
+  _okf_report.py       -- the vault's OKF capability report completed with the server's okf_verify entry, for config://vault and stats (#1432, #3198)
   _cli_client.py       -- nonsecret client TOML/environment selection and credential/URL/timeout validation
   _cli_remote.py       -- lazy native MCP HTTP read transport, capability checks and read dispatch
   _cli_read.py         -- shared read runner seam, lazy local adapters and native read boundary policies

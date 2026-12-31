@@ -247,10 +247,6 @@ class VaultSettings:
         okf_generated_indexes: Folder patterns whose ``index.md`` the index
             grant may regenerate (``.`` the root, ``*`` one folder name,
             ``**`` any depth); ``None`` designates nothing.
-        okf_verify: How the server's ``okf_verify`` tool attests a review
-            (``"elicit"``, ``"trust-auth"`` or ``"off"``). The tool is
-            registered by the MCP layer; the vault records the setting only
-            for :meth:`~markdown_vault_mcp.vault.Vault.okf_capabilities`.
     """
 
     index_path: Path | None = None
@@ -296,7 +292,6 @@ class VaultSettings:
     okf_maintain_index: bool = False
     okf_maintain_log: bool = False
     okf_generated_indexes: Sequence[str] | None = None
-    okf_verify: str = "elicit"
     owns_index_files: bool = True
 
     def effective_indexed_fields(self) -> list[str]:

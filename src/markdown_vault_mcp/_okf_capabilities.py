@@ -2,14 +2,13 @@
 
 One pure function builds the report from the operator's grants, the vault's
 read-only flag and one :class:`~markdown_vault_mcp.okf.OkfState` snapshot.
-``config://vault``, the ``stats`` tool and the CLI all carry its output, so
-they cannot disagree about what is in effect.
+It covers what the vault does itself; a server adds what its own tools do.
 
 Each capability entry carries ``configured``, ``effective`` and a ``reason``
 from a closed set. The reason names the first thing that keeps the
 capability off, checked outermost first: ``okf_mode_off`` (the operator's
-veto), then the capability's own setting (``not_granted`` / ``verify_off``),
-then ``read_only``, then, for index upkeep, ``no_designation``. An effective
+veto), then the capability's own setting (``not_granted``), then
+``read_only``, then, for index upkeep, ``no_designation``. An effective
 capability reports ``active``.
 
 The declaration never appears in a capability's reason: an operator grant
@@ -32,7 +31,6 @@ NOT_GRANTED = "not_granted"
 OKF_MODE_OFF = "okf_mode_off"
 READ_ONLY = "read_only"
 NO_DESIGNATION = "no_designation"
-VERIFY_OFF = "verify_off"
 
 
 @dataclass(frozen=True)
@@ -45,7 +43,6 @@ class OkfCapabilityGrants:
         maintain_log: ``OKF_MAINTAIN_LOG``, the ``log.md`` upkeep grant.
         generated_indexes: ``OKF_GENERATED_INDEXES``, the designated
             folder patterns.
-        verify: ``OKF_VERIFY`` (``elicit`` / ``trust-auth`` / ``off``).
         read_only: Whether the vault refuses writes.
     """
 
@@ -53,7 +50,6 @@ class OkfCapabilityGrants:
     maintain_index: bool
     maintain_log: bool
     generated_indexes: tuple[str, ...]
-    verify: str
     read_only: bool
 
 
@@ -66,8 +62,8 @@ def capability_report(grants: OkfCapabilityGrants, state: OkfState) -> dict[str,
 
     Returns:
         A JSON-ready mapping with ``read_semantics``, ``stamp``,
-        ``maintain_index`` (plus its ``generated_indexes`` patterns),
-        ``maintain_log`` and ``verify``.
+        ``maintain_index`` (plus its ``generated_indexes`` patterns) and
+        ``maintain_log``.
     """
     mode_off = state.mode == "off"
     return {
@@ -83,14 +79,6 @@ def capability_report(grants: OkfCapabilityGrants, state: OkfState) -> dict[str,
             "generated_indexes": list(grants.generated_indexes),
         },
         "maintain_log": _grant(grants.maintain_log, mode_off, grants.read_only),
-        "verify": _entry(
-            grants.verify != "off",
-            (
-                (mode_off, OKF_MODE_OFF),
-                (grants.verify == "off", VERIFY_OFF),
-                (grants.read_only, READ_ONLY),
-            ),
-        ),
     }
 
 

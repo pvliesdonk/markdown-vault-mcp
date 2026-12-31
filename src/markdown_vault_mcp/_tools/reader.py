@@ -8,6 +8,7 @@ from fastmcp import FastMCP
 from fastmcp.dependencies import Depends
 
 from markdown_vault_mcp._cli_read import read_payload
+from markdown_vault_mcp._okf_report import stats_payload
 from markdown_vault_mcp._tool_boundary import tool_boundary
 from markdown_vault_mcp._tools._outcomes import library_outcomes
 from markdown_vault_mcp.config import ProjectConfig
@@ -561,6 +562,7 @@ def register(mcp: FastMCP) -> None:
     @library_outcomes
     async def stats(
         wait_for_pending_writes: _WaitForPendingWrites = False,
+        config: ProjectConfig = Depends(get_config),
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
         """Report the vault's size, link health and capabilities: the search modes it
@@ -632,7 +634,7 @@ def register(mcp: FastMCP) -> None:
         gen_before = vault.index.write_generation()
         result = await asyncio.to_thread(vault.reader.stats)
         payload = asdict(result)
-        payload["okf"] = await asyncio.to_thread(vault.okf_stats_report)
+        payload["okf"] = await asyncio.to_thread(stats_payload, vault, config)
         attach_remote_health(vault, payload)
         return _staleness_result(
             vault, payload, drained_on_request=drained, gen_before=gen_before

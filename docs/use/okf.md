@@ -40,7 +40,7 @@ Check the current state through the `config://vault` resource. `okf_active` repo
 
 ### Checking what is in effect
 
-`config://vault` reports each OKF capability under `okf_capabilities`, and the `stats` tool reports the same object as `okf.capabilities`, as does `markdown-vault-mcp stats --json`. All three come from the same builder, so they report the same thing. The `okf` section of `stats` is present even when read semantics are off; it then carries the capabilities and nothing else. For a writable vault that grants stamping and index upkeep but designates no listing, and declares no `okf_version`:
+`config://vault` reports each OKF capability under `okf_capabilities`, and the `stats` tool reports the same object as `okf.capabilities`, as does `markdown-vault-mcp stats --json`. All three take the report from one place, so they always agree. The `okf` section of `stats` is present even when read semantics are off; it then carries the capabilities and nothing else. For a writable vault that grants stamping and index upkeep but designates no listing, and declares no `okf_version`:
 
 ```json
 {

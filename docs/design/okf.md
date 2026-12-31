@@ -192,10 +192,12 @@ mode, declared version and active state.
 
 **Capability report (#1432).** One pure function,
 `_okf_capabilities.capability_report`, builds the configured-versus-effective
-report from the grants, `OKF_VERIFY`, the read-only flag and one `OkfState`
-snapshot; `Vault.okf_capabilities` serves it, and `config://vault`
-(`okf_capabilities`), the `stats` tool and the `stats` CLI (`okf.capabilities`)
-all carry its output, so they cannot disagree. `stats.okf` is always present
+report from the grants, the read-only flag and one `OkfState` snapshot, and
+`Vault.okf_capabilities` serves it. The `okf_verify` tool belongs to the
+server, not to the vault, so the server adds the `verify` entry from its own
+configuration (#3198). It does that in one place, `_okf_report`, from which
+`config://vault` (`okf_capabilities`), the `stats` tool and the `stats` CLI
+(`okf.capabilities`) all take the report, so they cannot disagree. `stats.okf` is always present
 and carries only the report while read semantics are off; its counts join
 from the same probe once they are on. Entries `stamp`, `maintain_index`
 (with the designated `generated_indexes`), `maintain_log` and `verify`

@@ -487,7 +487,6 @@ class Vault:
             maintain_index=settings.okf_maintain_index,
             maintain_log=settings.okf_maintain_log,
             generated_indexes=tuple(settings.okf_generated_indexes or ()),
-            verify=settings.okf_verify,
             read_only=settings.read_only,
         )
         configured_field_count = len(settings.indexed_frontmatter_fields or [])
@@ -1030,8 +1029,8 @@ class Vault:
         """Return configured and effective OKF provenance-stamping state.
 
         Kept for compatibility: it is the ``stamp`` entry of
-        :meth:`okf_capabilities`, which also reports index upkeep, log
-        upkeep and ``okf_verify``. ``OKF_WRITE`` grants stamping only (#2380).
+        :meth:`okf_capabilities`, which also reports index and log
+        upkeep. ``OKF_WRITE`` grants stamping only (#2380).
 
         Args:
             active: Whether the server's own OKF actions are on
@@ -1047,10 +1046,10 @@ class Vault:
     def okf_capabilities(self, state: OkfState | None = None) -> dict[str, Any]:
         """Report each OKF capability's configured and effective state (#1432).
 
-        Entries ``stamp``, ``maintain_index``, ``maintain_log`` and
-        ``verify`` each carry ``configured``, ``effective`` and a ``reason``
-        (``active``, ``okf_mode_off``, ``not_granted``, ``verify_off``,
-        ``read_only`` or ``no_designation``); ``maintain_index`` also lists
+        Entries ``stamp``, ``maintain_index`` and ``maintain_log`` each
+        carry ``configured``, ``effective`` and a ``reason`` (``active``,
+        ``okf_mode_off``, ``not_granted``, ``read_only`` or
+        ``no_designation``); ``maintain_index`` also lists
         its ``generated_indexes`` patterns. ``read_semantics`` reports
         whether OKF read semantics apply, with ``okf_mode_on``, ``declared``,
         ``not_declared`` or ``okf_mode_off`` as the reason.
@@ -1061,7 +1060,7 @@ class Vault:
                 and the report agree.
 
         Returns:
-            The JSON-ready report ``config://vault`` and ``stats`` carry.
+            The JSON-ready report.
         """
         return capability_report(
             self._okf_grants, state if state is not None else self._okf.state()
@@ -1079,7 +1078,7 @@ class Vault:
         so the probe the counts take themselves finds them on as well.
 
         Returns:
-            The section the ``stats`` tool and ``stats`` CLI report.
+            The JSON-ready section.
         """
         state = self._okf.state()
         section = self._reader_facet.okf_stats() if state.active else None
