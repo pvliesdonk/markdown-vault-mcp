@@ -208,14 +208,15 @@ Returns:
 |      | \`NoteContent | None\`      |
 |      | \`NoteContent | None\`      |
 |      | \`NoteContent | None\`      |
+|      | \`NoteContent | None\`      |
 
 Raises:
 
-| Type                      | Description                                                                                            |
-| ------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `DocumentUnreadableError` | If the file exists but cannot be read, or section is given and the frontmatter does not parse (#1608). |
-| `DocumentNotFoundError`   | If section is given and there is no such note, or path is closed to clients.                           |
-| `InvalidRequestError`     | If path holds a NUL byte (#1636) or a .. segment, or section is empty or names no heading.             |
+| Type                      | Description                                                                                |
+| ------------------------- | ------------------------------------------------------------------------------------------ |
+| `DocumentUnreadableError` | If the file exists but cannot be read (#1608).                                             |
+| `DocumentNotFoundError`   | If section is given and there is no such note, or path is closed to clients.               |
+| `InvalidRequestError`     | If path holds a NUL byte (#1636) or a .. segment, or section is empty or names no heading. |
 
 ### `find_citing_notes(resource)`
 

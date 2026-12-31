@@ -5530,7 +5530,7 @@ the full chunk.  <code>None</code> uses the server default.</p>
       <tbody>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="GroupedResult(path, title, folder, score, search_type, frontmatter, sections)
+                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="GroupedResult(path, title, folder, score, search_type, frontmatter, sections, frontmatter_error=None)
 
   
       dataclass
@@ -5544,7 +5544,7 @@ the full chunk.  <code>None</code> uses the server default.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="GroupedResult(path, title, folder, score, search_type, frontmatter, sections)
+                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="GroupedResult(path, title, folder, score, search_type, frontmatter, sections, frontmatter_error=None)
 
   
       dataclass
@@ -5558,7 +5558,7 @@ the full chunk.  <code>None</code> uses the server default.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="GroupedResult(path, title, folder, score, search_type, frontmatter, sections)
+                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="GroupedResult(path, title, folder, score, search_type, frontmatter, sections, frontmatter_error=None)
 
   
       dataclass
@@ -5715,7 +5715,7 @@ a <code>search</code> result unchanged for guaranteed match. <code>None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>A whole note whose frontmatter does not parse has its text, no</p>
+                <p>A note whose frontmatter does not parse is text, block included:</p>
               </div>
             </td>
           </tr>
@@ -5729,7 +5729,21 @@ a <code>search</code> result unchanged for guaranteed match. <code>None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p><code>frontmatter</code>, and the reason in <code>frontmatter_error</code> (#3253).</p>
+                <p>it has no <code>frontmatter</code>, and the reason in <code>frontmatter_error</code></p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+<td></td>            <td>
+                  <code><a class="autorefs autorefs-internal" title="NoteContent(path, title, folder, content, frontmatter, modified_at, etag=None, frontmatter_error=None)
+
+  
+      dataclass
+   (markdown_vault_mcp.types.NoteContent)" href="../types/#markdown_vault_mcp.types.NoteContent">NoteContent</a> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>(#3253).</p>
               </div>
             </td>
           </tr>
@@ -5752,8 +5766,8 @@ a <code>search</code> result unchanged for guaranteed match. <code>None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If the file exists but cannot be read, or
-<em>section</em> is given and the frontmatter does not parse (#1608).</p>
+                <p>If the file exists but cannot be read
+(#1608).</p>
               </div>
             </td>
           </tr>
@@ -7268,7 +7282,7 @@ ANDed; applied post-hoc against full frontmatter.</p>
       <tbody>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="GroupedResult(path, title, folder, score, search_type, frontmatter, sections)
+                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="GroupedResult(path, title, folder, score, search_type, frontmatter, sections, frontmatter_error=None)
 
   
       dataclass
@@ -7412,7 +7426,7 @@ multiple round trips.</p>
       <tbody>
           <tr class="doc-section-item">
 <td><code>A</code></td>            <td>
-                  <code><a class="autorefs autorefs-internal" title="NoteContext(path, title, folder, frontmatter, modified_at, backlinks, outlinks, similar, folder_notes, tags)
+                  <code><a class="autorefs autorefs-internal" title="NoteContext(path, title, folder, frontmatter, modified_at, backlinks, outlinks, similar, folder_notes, tags, frontmatter_error=None)
 
   
       dataclass
@@ -7426,7 +7440,7 @@ multiple round trips.</p>
           </tr>
           <tr class="doc-section-item">
 <td></td>            <td>
-                  <code><a class="autorefs autorefs-internal" title="NoteContext(path, title, folder, frontmatter, modified_at, backlinks, outlinks, similar, folder_notes, tags)
+                  <code><a class="autorefs autorefs-internal" title="NoteContext(path, title, folder, frontmatter, modified_at, backlinks, outlinks, similar, folder_notes, tags, frontmatter_error=None)
 
   
       dataclass
@@ -7440,7 +7454,7 @@ multiple round trips.</p>
           </tr>
           <tr class="doc-section-item">
 <td></td>            <td>
-                  <code><a class="autorefs autorefs-internal" title="NoteContext(path, title, folder, frontmatter, modified_at, backlinks, outlinks, similar, folder_notes, tags)
+                  <code><a class="autorefs autorefs-internal" title="NoteContext(path, title, folder, frontmatter, modified_at, backlinks, outlinks, similar, folder_notes, tags, frontmatter_error=None)
 
   
       dataclass
@@ -7454,7 +7468,7 @@ multiple round trips.</p>
           </tr>
           <tr class="doc-section-item">
 <td></td>            <td>
-                  <code><a class="autorefs autorefs-internal" title="NoteContext(path, title, folder, frontmatter, modified_at, backlinks, outlinks, similar, folder_notes, tags)
+                  <code><a class="autorefs autorefs-internal" title="NoteContext(path, title, folder, frontmatter, modified_at, backlinks, outlinks, similar, folder_notes, tags, frontmatter_error=None)
 
   
       dataclass
@@ -7468,7 +7482,7 @@ multiple round trips.</p>
           </tr>
           <tr class="doc-section-item">
 <td></td>            <td>
-                  <code><a class="autorefs autorefs-internal" title="NoteContext(path, title, folder, frontmatter, modified_at, backlinks, outlinks, similar, folder_notes, tags)
+                  <code><a class="autorefs autorefs-internal" title="NoteContext(path, title, folder, frontmatter, modified_at, backlinks, outlinks, similar, folder_notes, tags, frontmatter_error=None)
 
   
       dataclass

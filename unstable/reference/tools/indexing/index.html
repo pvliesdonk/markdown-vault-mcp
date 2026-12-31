@@ -2950,12 +2950,13 @@ and when the store does not report them.</p>
 <li><code>skipped_files</code> (list[dict]): Files dropped from the index for a
   surfaced deterministic reason. Each entry is
   <code>{"path", "category", "detail"}</code> where <code>category</code> is one of
-  <code>"parse_error"</code>, <code>"encoding_error"</code>,
-  <code>"missing_frontmatter"</code>, or <code>"internal_error"</code> (an
-  unexpected indexer error, vs a content problem). Empty when
-  nothing was skipped.
-  Distinguishes a parse-dropped note from an unsynced one without
-  reading container logs. Exclude-pattern and transient-I/O skips
+  <code>"encoding_error"</code>, <code>"missing_frontmatter"</code>, or
+  <code>"internal_error"</code> (an unexpected indexer error, vs a content
+  problem). Empty when nothing was skipped.
+  Distinguishes a dropped note from an unsynced one without
+  reading container logs. A note whose frontmatter does not parse
+  is searched as text; it is listed only when the vault requires
+  fields, as missing them. Exclude-pattern and transient-I/O skips
   are intentionally not listed.</li>
 <li><code>skipped_files_stale_since</code> (str | None): <code>None</code> while
   <code>skipped_files</code> is current. Otherwise the UTC time, as an
@@ -3016,7 +3017,7 @@ the reindex counts:</p>
 <li>unchanged (int): Documents with no changes (always 0 on a
   force=True rebuild).</li>
 <li>skipped (int): Files deliberately not indexed (missing required
-  frontmatter, exclude patterns, unparseable).</li>
+  frontmatter, exclude patterns, not UTF-8 text).</li>
 <li><code>full_rebuild</code> (bool): True when force=True re-parsed everything.</li>
 </ul>
 <p>When promoted, a dict with <code>"status": "working"</code>, a <code>job_id</code>,

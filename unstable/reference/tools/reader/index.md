@@ -31,6 +31,7 @@ List of result dicts ranked by file relevance. Each contains:
 - score (float): File-level score = max(section.score). Higher is a better match. BM25 (keyword) or cosine (semantic/ hybrid); not comparable across modes.
 - `search_type` (str): `"keyword"`, `"semantic"`, or `"hybrid"`.
 - frontmatter (dict): Parsed YAML frontmatter of the document.
+- `frontmatter_error` (str | None): Why the frontmatter could not be read, as read gives it; frontmatter is then empty. Null for any other note. Such a hit has no `okf` dict.
 - okf (dict, optional): OKF read annotation: present only when the vault is an active OKF bundle. Carries `type` (when declared), `status` (defaults to `"stable"`), `stale` (bool, `stale_after` reached or unparseable), `trust_tier` (`"unverified"` / `"machine-confirmed"` / `"human-reviewed"`, classifying recorded metadata rather than applicability to current content), `freshness`, `review`, `review_applicability`, `attribution` (`sources` in the shape of `review`), `generation` (`generated` as `{state, basis}`), `sources_count` (when the note cites sources), and, on a deprecated note, `superseded_by` (its replacement's vault path, or null).
 - sections (list[dict]): Up to `chunks_per_file` best-matching sections, each with:
 - heading (str | None): Section heading or null for intro.
@@ -80,7 +81,7 @@ For .md: dict with path, title, folder, content (the full raw file including fro
 **Outcomes and errors**
 
 - ValueError: If no file exists at the given path, the extension is not in the attachment allowlist, the file exceeds `MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB`, or the requested section heading is not found. A whole note over the size limit this server returns in one read (`MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES`) is refused; read it by `section`. With `revision`: if the vault keeps no history or the revision is unusable; if the path is an attachment; or if the history does not show the note existing at that revision (a name later reused by a different note is refused rather than answered with the other note's content). With `include_content=False`: if `section` or `revision` is also given.
-- DocumentUnreadableError: If the file cannot be read or decoded, it is stored in Git LFS at that revision, or section= is given and the note's frontmatter does not parse.
+- DocumentUnreadableError: If the file cannot be read or decoded, it is stored in Git LFS at that revision, or section= is given with revision= and the note's frontmatter there does not parse.
 
 Read a note:
 
@@ -185,7 +186,7 @@ Use search to find notes by what they say.
 
 **Returns**
 
-List of info dicts. Every entry has a 'kind' field. Notes: path, title, folder, frontmatter, `modified_at`, kind=`"note"`, `content_chars` (int): body length in characters, frontmatter excluded; 0 for a note indexed before the field existed or not indexed at all, and state: `"searchable"` when search can return the note, otherwise why not: `"malformed"` (its frontmatter does not parse), `"unreadable"` (not readable as text), `"not_indexed"` (not taken into the index yet), `"not_admitted"` (missing a frontmatter field the vault requires for search) or `"unavailable"` (the vault's storage could not be read where the note was). A `"searchable"` note carries the title and frontmatter the index holds, and an `"unavailable"` one those it last held. A `"not_indexed"` or `"not_admitted"` note carries the frontmatter read from its file and the title search will give it, and filters match it like any note. A `"malformed"` or `"unreadable"` note is titled by its file name, has empty frontmatter and matches no filter. Attachments (when `include_attachments`=True): path, folder, `mime_type`, `size_bytes`, `modified_at`, kind=`"attachment"`. Body content is not included in either case.
+List of info dicts. Every entry has a 'kind' field. Notes: path, title, folder, frontmatter, `modified_at`, kind=`"note"`, `content_chars` (int): body length in characters, frontmatter excluded; 0 for a note indexed before the field existed or not indexed at all, and state: `"searchable"` when search can return the note, `"malformed"` when it can but the note's frontmatter does not parse, so its whole text is searched and it has no properties, otherwise why not: `"unreadable"` (not readable as text), `"not_indexed"` (not taken into the index yet), `"not_admitted"` (missing a frontmatter field the vault requires for search) or `"unavailable"` (the vault's storage could not be read where the note was). A `"searchable"` note carries the title and frontmatter the index holds, and an `"unavailable"` one those it last held. A `"not_indexed"` or `"not_admitted"` note carries the frontmatter read from its file and the title search will give it, and filters match it like any note. A note whose frontmatter does not parse has empty frontmatter and matches no filter, whatever its state. The same holds for an `"unreadable"` note, titled by its file name. Attachments (when `include_attachments`=True): path, folder, `mime_type`, `size_bytes`, `modified_at`, kind=`"attachment"`. Body content is not included in either case.
 
 Index freshness rides in the response's `_meta.index_stale` field: True when the IndexWriter was non-idle, a write completed inside the read window, or `wait_for_pending_writes` timed out; False otherwise.
 
@@ -306,6 +307,7 @@ List of result dicts ranked by file similarity. Each contains:
 - score (float): File-level cosine similarity (max of section scores), 0.0-1.0; higher = more similar.
 - `search_type` (str): Always `"semantic"`.
 - frontmatter (dict): Parsed YAML frontmatter.
+- `frontmatter_error` (str | None): Why the frontmatter could not be read, as read gives it; frontmatter is then empty. Null for any other note.
 - sections (list[dict]): Up to `chunks_per_file` best-matching sections, each with:
 - heading (str | None): Section heading or null for intro.
 - content (str): Matched chunk text.
@@ -411,6 +413,7 @@ Dict with the note context. Fields:
 - title (str): Document title.
 - folder (str): Parent folder path.
 - frontmatter (dict): Parsed YAML frontmatter.
+- `frontmatter_error` (str | None): Why the frontmatter could not be read, as read gives it; frontmatter is then empty. Null for any other note.
 - `modified_at` (float): Unix timestamp of last modification.
 - backlinks (list): Documents linking to this note. List of dicts, each with:
 - `source_path` (str): Path of the document containing the link.
@@ -433,11 +436,12 @@ Dict with the note context. Fields:
 - score (float): File-level cosine similarity 0.0-1.0 = score of the best matching section.
 - `search_type` (str): Always `"semantic"`.
 - frontmatter (dict): Parsed YAML frontmatter.
+- `frontmatter_error` (str | None): Why the frontmatter could not be read, as read gives it; frontmatter is then empty. Null for any other note.
 - sections (list): Single best-matching section, each with heading (str|null), content (str), score (float). Call `get_similar`(path, `chunks_per_file`=N) for more sections.
 - `folder_notes` (list[str]): Paths of other notes in the same folder (up to 20). Plain strings, not dicts.
 - tags (dict\[str, list[str]\]): Indexed frontmatter field → distinct values for this note.
 - conventions (list, optional): the user's authoring conventions for the note's folder (root-first list of {folder, path, content}). Present only when convention files apply. Honor them when writing to or proposing links involving this note; some folders are self-contained by design.
-- okf (dict, optional): OKF read annotation for this note (type, status, stale, `trust_tier` for recorded review metadata, freshness, review, `review_applicability`, attribution, generation, `sources_count`, and `superseded_by` on a deprecated note). Present only when the vault is an active OKF bundle.
+- okf (dict, optional): OKF read annotation for this note (type, status, stale, `trust_tier` for recorded review metadata, freshness, review, `review_applicability`, attribution, generation, `sources_count`, and `superseded_by` on a deprecated note). Present only when the vault is an active OKF bundle and `frontmatter_error` is null.
 
 Index freshness is reported out-of-band in the response's `_meta.index_stale` field: True when the IndexWriter had pending or in-flight work at any of three observation points (`wait_for_pending_writes` timing out, a write completing inside the read window, or non-idle at response time), False otherwise.
 
@@ -595,7 +599,7 @@ Queries with text rank by keyword score then path; blank queries rank by modific
 
 **Returns**
 
-Exact total, items, offset, limit, truncation and `index_stale`. Metadata scope omits sections; body/all include bounded snippets. Active OKF bundles annotate each item. `index_stale` mirrors response \_meta.
+Exact total, items, offset, limit, truncation and `index_stale`. Metadata scope omits sections; body/all include bounded snippets. Active OKF bundles annotate each item. `frontmatter_error` says why an item's frontmatter could not be read; it is null for any other note, and an item with a reason has no annotation. `index_stale` mirrors response \_meta.
 
 Page through notes tagged `release`, with metadata only:
 

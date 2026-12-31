@@ -4351,7 +4351,7 @@ from queries that select a narrower column set, and for a
 
 
 <h2 id="markdown_vault_mcp.types.ParsedNote" class="doc doc-heading">
-              <code class="highlight language-python"><span class="n">ParsedNote</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">frontmatter</span><span class="p">,</span> <span class="n">title</span><span class="p">,</span> <span class="n">chunks</span><span class="p">,</span> <span class="n">content_hash</span><span class="p">,</span> <span class="n">modified_at</span><span class="p">,</span> <span class="n">links</span><span class="o">=</span><span class="nb">list</span><span class="p">(),</span> <span class="n">content_chars</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">headings</span><span class="o">=</span><span class="nb">list</span><span class="p">(),</span> <span class="n">citations</span><span class="o">=</span><span class="nb">list</span><span class="p">())</span></code>
+              <code class="highlight language-python"><span class="n">ParsedNote</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">frontmatter</span><span class="p">,</span> <span class="n">title</span><span class="p">,</span> <span class="n">chunks</span><span class="p">,</span> <span class="n">content_hash</span><span class="p">,</span> <span class="n">modified_at</span><span class="p">,</span> <span class="n">links</span><span class="o">=</span><span class="nb">list</span><span class="p">(),</span> <span class="n">content_chars</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">headings</span><span class="o">=</span><span class="nb">list</span><span class="p">(),</span> <span class="n">citations</span><span class="o">=</span><span class="nb">list</span><span class="p">(),</span> <span class="n">frontmatter_error</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
@@ -4503,6 +4503,20 @@ inflate any count summed from :attr:<code>chunks</code>.</p>
 the chunker drops some (a short note, a heading with no body, a
 parent split at its sub-headings), so an outline read from chunks
 misses them (#2033).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="markdown_vault_mcp.types.ParsedNote.frontmatter_error">frontmatter_error</span></code></td>
+            <td>
+                  <code><span title="str">str</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Why the frontmatter block could not be read, on
+one line, as :attr:<code>NoteContent.frontmatter_error</code> gives it;
+:attr:<code>frontmatter</code> is then empty although the file has a block.
+<code>None</code> for every other note (#3257).</p>
               </div>
             </td>
           </tr>
@@ -4909,7 +4923,7 @@ comparable across search modes.</p>
 
 
 <h2 id="markdown_vault_mcp.types.GroupedResult" class="doc doc-heading">
-              <code class="highlight language-python"><span class="n">GroupedResult</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">title</span><span class="p">,</span> <span class="n">folder</span><span class="p">,</span> <span class="n">score</span><span class="p">,</span> <span class="n">search_type</span><span class="p">,</span> <span class="n">frontmatter</span><span class="p">,</span> <span class="n">sections</span><span class="p">)</span></code>
+              <code class="highlight language-python"><span class="n">GroupedResult</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">title</span><span class="p">,</span> <span class="n">folder</span><span class="p">,</span> <span class="n">score</span><span class="p">,</span> <span class="n">search_type</span><span class="p">,</span> <span class="n">frontmatter</span><span class="p">,</span> <span class="n">sections</span><span class="p">,</span> <span class="n">frontmatter_error</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
@@ -5019,6 +5033,19 @@ comparable across search modes.</p>
 in document order — the <code>section_id</code> key gives a fully
 deterministic order even when chunks share a <code>start_line</code>
 (e.g. word-split fragments of one oversize source line).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="markdown_vault_mcp.types.GroupedResult.frontmatter_error">frontmatter_error</span></code></td>
+            <td>
+                  <code><span title="str">str</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Why the note's frontmatter could not be read, as
+:attr:<code>NoteContent.frontmatter_error</code> gives it; <code>None</code> for
+every other note (#3258).</p>
               </div>
             </td>
           </tr>
@@ -5746,7 +5773,7 @@ led by <code>..</code> when it lies above the vault root (<code>../x.md</code>, 
 
 
 <h2 id="markdown_vault_mcp.types.NoteContext" class="doc doc-heading">
-              <code class="highlight language-python"><span class="n">NoteContext</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">title</span><span class="p">,</span> <span class="n">folder</span><span class="p">,</span> <span class="n">frontmatter</span><span class="p">,</span> <span class="n">modified_at</span><span class="p">,</span> <span class="n">backlinks</span><span class="p">,</span> <span class="n">outlinks</span><span class="p">,</span> <span class="n">similar</span><span class="p">,</span> <span class="n">folder_notes</span><span class="p">,</span> <span class="n">tags</span><span class="p">)</span></code>
+              <code class="highlight language-python"><span class="n">NoteContext</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">title</span><span class="p">,</span> <span class="n">folder</span><span class="p">,</span> <span class="n">frontmatter</span><span class="p">,</span> <span class="n">modified_at</span><span class="p">,</span> <span class="n">backlinks</span><span class="p">,</span> <span class="n">outlinks</span><span class="p">,</span> <span class="n">similar</span><span class="p">,</span> <span class="n">folder_notes</span><span class="p">,</span> <span class="n">tags</span><span class="p">,</span> <span class="n">frontmatter_error</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
@@ -5860,7 +5887,7 @@ led by <code>..</code> when it lies above the vault root (<code>../x.md</code>, 
           <tr class="doc-section-item">
             <td><code><span title="markdown_vault_mcp.types.NoteContext.similar">similar</span></code></td>
             <td>
-                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="GroupedResult(path, title, folder, score, search_type, frontmatter, sections)
+                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="GroupedResult(path, title, folder, score, search_type, frontmatter, sections, frontmatter_error=None)
 
   
       dataclass
@@ -5893,6 +5920,19 @@ exactly one section (chunks_per_file=1 by default).</p>
             <td>
               <div class="doc-md-description">
                 <p>Tag values for each indexed frontmatter field.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="markdown_vault_mcp.types.NoteContext.frontmatter_error">frontmatter_error</span></code></td>
+            <td>
+                  <code><span title="str">str</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Why the note's frontmatter could not be read, as
+:attr:<code>NoteContent.frontmatter_error</code> gives it; <code>None</code> for
+every other note (#3258).</p>
               </div>
             </td>
           </tr>

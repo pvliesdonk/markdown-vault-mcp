@@ -56,7 +56,7 @@ Dict with the following fields:
 - `dirty_paths` (int): Changed notes not yet refreshed in the index.
 - `dirty_embeddings` (int): Changed notes not yet re-embedded.
 - `write_generation` (int): A counter that rises each time the index writer finishes a job.
-- `skipped_files` (list[dict]): Files dropped from the index for a surfaced deterministic reason. Each entry is `{"path", "category", "detail"}` where `category` is one of `"parse_error"`, `"encoding_error"`, `"missing_frontmatter"`, or `"internal_error"` (an unexpected indexer error, vs a content problem). Empty when nothing was skipped. Distinguishes a parse-dropped note from an unsynced one without reading container logs. Exclude-pattern and transient-I/O skips are intentionally not listed.
+- `skipped_files` (list[dict]): Files dropped from the index for a surfaced deterministic reason. Each entry is `{"path", "category", "detail"}` where `category` is one of `"encoding_error"`, `"missing_frontmatter"`, or `"internal_error"` (an unexpected indexer error, vs a content problem). Empty when nothing was skipped. Distinguishes a dropped note from an unsynced one without reading container logs. A note whose frontmatter does not parse is searched as text; it is listed only when the vault requires fields, as missing them. Exclude-pattern and transient-I/O skips are intentionally not listed.
 - `skipped_files_stale_since` (str | None): `None` while `skipped_files` is current. Otherwise the UTC time, as an ISO 8601 timestamp, from which an index refresh could not record a skip change: `skipped_files` can then miss a note dropped since, or list one repaired since. A `reindex` that reads every folder brings it current and resets this to `None`.
 
 The index, and the embeddings when semantic search is configured, have caught up once status is `"queryable"`, `queue_depth` is 0, `in_flight` is `None`, and `dirty_paths` and `dirty_embeddings` are both 0.
@@ -85,7 +85,7 @@ On inline completion, a dict with `"status": "completed"` plus the reindex count
 - modified (int): Documents that changed since the last index (always 0 on a force=True rebuild).
 - deleted (int): Documents removed since the last index (always 0 on a force=True rebuild; the drop is not a vault change).
 - unchanged (int): Documents with no changes (always 0 on a force=True rebuild).
-- skipped (int): Files deliberately not indexed (missing required frontmatter, exclude patterns, unparseable).
+- skipped (int): Files deliberately not indexed (missing required frontmatter, exclude patterns, not UTF-8 text).
 - `full_rebuild` (bool): True when force=True re-parsed everything.
 
 When promoted, a dict with `"status": "working"`, a `job_id`, and a `poll_with` field naming `get_job_result`. A failure after promotion is reported through `get_job_result` and mirrored in `get_index_status`'s `last_reindex_error`.

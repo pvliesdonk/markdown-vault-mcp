@@ -2269,7 +2269,7 @@ Regardless of which provider you choose:
 - Embeddings are built automatically on first startup when a provider is configured. Later starts load the stored vectors and only process changed files.
 - **A failed model change fails the search.** When a changed model or vector size requires a rebuild and no new embeddings are saved, semantic and hybrid searches report an error. The previous stored vectors remain untouched; they cannot answer queries from the new model. Later searches retry the rebuild and recover once the provider works again. A completed rebuild of an empty vault still returns no matches.
 - **A damaged `numpy` or `sqlite` store is set aside, not overwritten.** When the vectors' files no longer read back, at startup, during a search, while updating embeddings or before a full rebuild, the server renames them with a `.corrupt-<time>` suffix (such as `index-db-embeddings.v2.json.corrupt-20261024T120000Z`) and builds the vectors again; the log line `vector_store_moved_aside` names the renamed files. If the 5.x files from an upgrade are still there, it copies every vector whose note text is unchanged from them instead of embedding it again. If an update finds a `sqlite` store damaged after it opened and recovery cannot build every vector, the job reports an error and keeps every note for the next embedding update, which embeds the ones still missing once the provider answers; nothing retries on its own while the provider is down. To finish the rebuild at once, run [`build_embeddings`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/indexing/#build_embeddings), or restart the server if a failed full index build left the tool unavailable; startup builds the index, then the missing vectors. The renamed copies are yours to inspect or delete; the server never touches them again. A store in a read-only folder cannot be renamed: the server leaves it in place, and searches by meaning fail until the folder is writable.
-- **A note that stops parsing keeps its embeddings.** A note whose frontmatter does not parse, that lacks a field `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` asks for, or that is not valid UTF-8 is left out of the index and listed in `get_index_status`'s `skipped_files`. Its embeddings stay stored but never appear in search results. Once you fix the note, only the sections whose text changed are embedded again; a changed title counts as a change to every section. Deleting, renaming or excluding the note removes them; a full rebuild while it is broken drops them too.
+- **A note that drops out of the index keeps its embeddings.** A note that lacks a field `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` asks for, or that is not valid UTF-8, is left out of the index and listed in `get_index_status`'s `skipped_files`. Its embeddings stay stored but never appear in search results. Once you fix the note, only the sections whose text changed are embedded again; a changed title counts as a change to every section. Deleting, renaming or excluding the note removes them; a full rebuild while it is broken drops them too.
 - The build runs in the background. `embeddings_status` reports `available: true` as soon as a provider is configured, whether or not the build has run. The build has caught up once [`get_index_status`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/indexing/#get_index_status) shows `status` as `"queryable"`, `queue_depth` as `0`, `in_flight` as `null`, and `dirty_paths` and `dirty_embeddings` as `0`.
 - Use `mode="hybrid"` in search for best results; it combines keyword (BM25) and semantic (cosine similarity) scores using Reciprocal Rank Fusion.
 
@@ -3776,7 +3776,7 @@ When using `write` to update an existing note or root index, read its current co
 
 Three tools handle the changes you should not make by hand. They are write tools, so they are hidden in read-only mode and when `OKF_MODE` is `off`, and on a git-backed vault each change is committed.
 
-- **`okf_convert_links`** rewrites `[[wikilinks]]` as the root-absolute markdown links OKF recommends, such as `[text](/guides/note.md)`. Spaces in a note or folder name are percent-encoded, as Obsidian does when it writes a link, so `Project Notes/note.md` becomes `[text](/Project%20Notes/note.md)` and stays a link everywhere. Every destination is written as the URI reference OKF requires, so a `%`, `#`, `?`, bracket or accented letter in a name is percent-encoded too (`50% done.md` becomes `50%25%20done.md`), and an unbalanced parenthesis is encoded as well. A bracket in the link text is backslash-escaped. Only links whose target exists are converted, so your link graph is preserved exactly. Unresolvable wikilinks are left alone and reported. You can write in either link style day to day; run this before sharing the bundle.
+- **`okf_convert_links`** rewrites `[[wikilinks]]` as the root-absolute markdown links OKF recommends, such as `[text](/guides/note.md)`. Spaces in a note or folder name are percent-encoded, as Obsidian does when it writes a link, so `Project Notes/note.md` becomes `[text](/Project%20Notes/note.md)` and stays a link everywhere. Every destination is written as the URI reference OKF requires, so a `%`, `#`, `?`, bracket or accented letter in a name is percent-encoded too (`50% done.md` becomes `50%25%20done.md`), and an unbalanced parenthesis is encoded as well. A bracket in the link text is backslash-escaped. Only links whose target exists are converted, so your link graph is preserved exactly. Unresolvable wikilinks are left alone and reported. A note whose frontmatter does not parse is left unchanged and its links are counted in `links_skipped`; repair it and run the tool again. You can write in either link style day to day; run this before sharing the bundle.
 - **`okf_generate_index`** writes a folder's `index.md` as a listing of the notes directly in that folder, plus a pointer into each subfolder's own `index.md`. It lists every note the server serves there, including notes your exclude patterns or `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` keep out of search. The templates folder is vault metadata, so no listing names it or its notes. If the server cannot read part of the folder, it changes no listing there and reports that the request should be retried later. A subfolder without an `index.md` gets one, at every level below, so no pointer leads to a missing file; a subfolder that already has one is left as it is. It draws the description from each note's frontmatter and lists one level at a time, so a nested bundle stays navigable rather than flattening into one long page. It preserves existing frontmatter byte for byte, comments and quoting included, so regenerating the root `index.md` keeps your `okf_version` declaration exactly as you wrote it. It never creates an `index.md` beside a file whose name differs from it only by case, such as your own `Index.md`: OKF says two such paths should not exist, and on macOS or Windows the new file would overwrite yours. It refuses that folder, and in a parent listing it leaves that subfolder out. Automatic upkeep and `okf_seed_log` treat `log.md` the same way.
 - **`okf_seed_log`** creates a `log.md` change history from the history of the vault's notes, newest first. Each entry is one revision's message under its date; no revision identifier is written. The `folder` argument both places the log and scopes its content: seeding a folder includes only the revisions that touched that subtree, while seeding the bundle root includes the whole vault's history. It refuses to overwrite an existing `log.md`, so a hand-maintained history is safe.
 
@@ -3815,7 +3815,7 @@ Both fields describe what this server observed on its own write path. A note cha
 
 The one-shot migration transforms above (`okf_convert_links`, `okf_generate_index`, `okf_seed_log`) are exempt: a mechanical rewrite does not re-stamp provenance, so a human attestation stays current.
 
-A write whose frontmatter block cannot be parsed has no `type` the server can read, so it is not a concept: it lands as you sent it, unstamped, as it does with stamping off. The note is left out of the index until its frontmatter parses, and `okf_validate` reports the block as unparseable.
+A write whose frontmatter block cannot be parsed has no `type` the server can read, so it is not a concept: it lands as you sent it, unstamped, as it does with stamping off. Search finds the note by its whole text, block included, but no property filter matches it until its frontmatter parses. `okf_validate` reports the block as unparseable.
 
 ### Recording a human review
 
@@ -5941,6 +5941,7 @@ List of result dicts ranked by file relevance. Each contains:
 - score (float): File-level score = max(section.score). Higher is a better match. BM25 (keyword) or cosine (semantic/ hybrid); not comparable across modes.
 - `search_type` (str): `"keyword"`, `"semantic"`, or `"hybrid"`.
 - frontmatter (dict): Parsed YAML frontmatter of the document.
+- `frontmatter_error` (str | None): Why the frontmatter could not be read, as read gives it; frontmatter is then empty. Null for any other note. Such a hit has no `okf` dict.
 - okf (dict, optional): OKF read annotation: present only when the vault is an active OKF bundle. Carries `type` (when declared), `status` (defaults to `"stable"`), `stale` (bool, `stale_after` reached or unparseable), `trust_tier` (`"unverified"` / `"machine-confirmed"` / `"human-reviewed"`, classifying recorded metadata rather than applicability to current content), `freshness`, `review`, `review_applicability`, `attribution` (`sources` in the shape of `review`), `generation` (`generated` as `{state, basis}`), `sources_count` (when the note cites sources), and, on a deprecated note, `superseded_by` (its replacement's vault path, or null).
 - sections (list[dict]): Up to `chunks_per_file` best-matching sections, each with:
 - heading (str | None): Section heading or null for intro.
@@ -5990,7 +5991,7 @@ For .md: dict with path, title, folder, content (the full raw file including fro
 **Outcomes and errors**
 
 - ValueError: If no file exists at the given path, the extension is not in the attachment allowlist, the file exceeds `MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB`, or the requested section heading is not found. A whole note over the size limit this server returns in one read (`MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES`) is refused; read it by `section`. With `revision`: if the vault keeps no history or the revision is unusable; if the path is an attachment; or if the history does not show the note existing at that revision (a name later reused by a different note is refused rather than answered with the other note's content). With `include_content=False`: if `section` or `revision` is also given.
-- DocumentUnreadableError: If the file cannot be read or decoded, it is stored in Git LFS at that revision, or section= is given and the note's frontmatter does not parse.
+- DocumentUnreadableError: If the file cannot be read or decoded, it is stored in Git LFS at that revision, or section= is given with revision= and the note's frontmatter there does not parse.
 
 Read a note:
 
@@ -6095,7 +6096,7 @@ Use search to find notes by what they say.
 
 **Returns**
 
-List of info dicts. Every entry has a 'kind' field. Notes: path, title, folder, frontmatter, `modified_at`, kind=`"note"`, `content_chars` (int): body length in characters, frontmatter excluded; 0 for a note indexed before the field existed or not indexed at all, and state: `"searchable"` when search can return the note, otherwise why not: `"malformed"` (its frontmatter does not parse), `"unreadable"` (not readable as text), `"not_indexed"` (not taken into the index yet), `"not_admitted"` (missing a frontmatter field the vault requires for search) or `"unavailable"` (the vault's storage could not be read where the note was). A `"searchable"` note carries the title and frontmatter the index holds, and an `"unavailable"` one those it last held. A `"not_indexed"` or `"not_admitted"` note carries the frontmatter read from its file and the title search will give it, and filters match it like any note. A `"malformed"` or `"unreadable"` note is titled by its file name, has empty frontmatter and matches no filter. Attachments (when `include_attachments`=True): path, folder, `mime_type`, `size_bytes`, `modified_at`, kind=`"attachment"`. Body content is not included in either case.
+List of info dicts. Every entry has a 'kind' field. Notes: path, title, folder, frontmatter, `modified_at`, kind=`"note"`, `content_chars` (int): body length in characters, frontmatter excluded; 0 for a note indexed before the field existed or not indexed at all, and state: `"searchable"` when search can return the note, `"malformed"` when it can but the note's frontmatter does not parse, so its whole text is searched and it has no properties, otherwise why not: `"unreadable"` (not readable as text), `"not_indexed"` (not taken into the index yet), `"not_admitted"` (missing a frontmatter field the vault requires for search) or `"unavailable"` (the vault's storage could not be read where the note was). A `"searchable"` note carries the title and frontmatter the index holds, and an `"unavailable"` one those it last held. A `"not_indexed"` or `"not_admitted"` note carries the frontmatter read from its file and the title search will give it, and filters match it like any note. A note whose frontmatter does not parse has empty frontmatter and matches no filter, whatever its state. The same holds for an `"unreadable"` note, titled by its file name. Attachments (when `include_attachments`=True): path, folder, `mime_type`, `size_bytes`, `modified_at`, kind=`"attachment"`. Body content is not included in either case.
 
 Index freshness rides in the response's `_meta.index_stale` field: True when the IndexWriter was non-idle, a write completed inside the read window, or `wait_for_pending_writes` timed out; False otherwise.
 
@@ -6216,6 +6217,7 @@ List of result dicts ranked by file similarity. Each contains:
 - score (float): File-level cosine similarity (max of section scores), 0.0-1.0; higher = more similar.
 - `search_type` (str): Always `"semantic"`.
 - frontmatter (dict): Parsed YAML frontmatter.
+- `frontmatter_error` (str | None): Why the frontmatter could not be read, as read gives it; frontmatter is then empty. Null for any other note.
 - sections (list[dict]): Up to `chunks_per_file` best-matching sections, each with:
 - heading (str | None): Section heading or null for intro.
 - content (str): Matched chunk text.
@@ -6321,6 +6323,7 @@ Dict with the note context. Fields:
 - title (str): Document title.
 - folder (str): Parent folder path.
 - frontmatter (dict): Parsed YAML frontmatter.
+- `frontmatter_error` (str | None): Why the frontmatter could not be read, as read gives it; frontmatter is then empty. Null for any other note.
 - `modified_at` (float): Unix timestamp of last modification.
 - backlinks (list): Documents linking to this note. List of dicts, each with:
 - `source_path` (str): Path of the document containing the link.
@@ -6343,11 +6346,12 @@ Dict with the note context. Fields:
 - score (float): File-level cosine similarity 0.0-1.0 = score of the best matching section.
 - `search_type` (str): Always `"semantic"`.
 - frontmatter (dict): Parsed YAML frontmatter.
+- `frontmatter_error` (str | None): Why the frontmatter could not be read, as read gives it; frontmatter is then empty. Null for any other note.
 - sections (list): Single best-matching section, each with heading (str|null), content (str), score (float). Call `get_similar`(path, `chunks_per_file`=N) for more sections.
 - `folder_notes` (list[str]): Paths of other notes in the same folder (up to 20). Plain strings, not dicts.
 - tags (dict\[str, list[str]\]): Indexed frontmatter field → distinct values for this note.
 - conventions (list, optional): the user's authoring conventions for the note's folder (root-first list of {folder, path, content}). Present only when convention files apply. Honor them when writing to or proposing links involving this note; some folders are self-contained by design.
-- okf (dict, optional): OKF read annotation for this note (type, status, stale, `trust_tier` for recorded review metadata, freshness, review, `review_applicability`, attribution, generation, `sources_count`, and `superseded_by` on a deprecated note). Present only when the vault is an active OKF bundle.
+- okf (dict, optional): OKF read annotation for this note (type, status, stale, `trust_tier` for recorded review metadata, freshness, review, `review_applicability`, attribution, generation, `sources_count`, and `superseded_by` on a deprecated note). Present only when the vault is an active OKF bundle and `frontmatter_error` is null.
 
 Index freshness is reported out-of-band in the response's `_meta.index_stale` field: True when the IndexWriter had pending or in-flight work at any of three observation points (`wait_for_pending_writes` timing out, a write completing inside the read window, or non-idle at response time), False otherwise.
 
@@ -6505,7 +6509,7 @@ Queries with text rank by keyword score then path; blank queries rank by modific
 
 **Returns**
 
-Exact total, items, offset, limit, truncation and `index_stale`. Metadata scope omits sections; body/all include bounded snippets. Active OKF bundles annotate each item. `index_stale` mirrors response \_meta.
+Exact total, items, offset, limit, truncation and `index_stale`. Metadata scope omits sections; body/all include bounded snippets. Active OKF bundles annotate each item. `frontmatter_error` says why an item's frontmatter could not be read; it is null for any other note, and an item with a reason has no annotation. `index_stale` mirrors response \_meta.
 
 Page through notes tagged `release`, with metadata only:
 
@@ -6876,7 +6880,7 @@ Dict with the following fields:
 - `dirty_paths` (int): Changed notes not yet refreshed in the index.
 - `dirty_embeddings` (int): Changed notes not yet re-embedded.
 - `write_generation` (int): A counter that rises each time the index writer finishes a job.
-- `skipped_files` (list[dict]): Files dropped from the index for a surfaced deterministic reason. Each entry is `{"path", "category", "detail"}` where `category` is one of `"parse_error"`, `"encoding_error"`, `"missing_frontmatter"`, or `"internal_error"` (an unexpected indexer error, vs a content problem). Empty when nothing was skipped. Distinguishes a parse-dropped note from an unsynced one without reading container logs. Exclude-pattern and transient-I/O skips are intentionally not listed.
+- `skipped_files` (list[dict]): Files dropped from the index for a surfaced deterministic reason. Each entry is `{"path", "category", "detail"}` where `category` is one of `"encoding_error"`, `"missing_frontmatter"`, or `"internal_error"` (an unexpected indexer error, vs a content problem). Empty when nothing was skipped. Distinguishes a dropped note from an unsynced one without reading container logs. A note whose frontmatter does not parse is searched as text; it is listed only when the vault requires fields, as missing them. Exclude-pattern and transient-I/O skips are intentionally not listed.
 - `skipped_files_stale_since` (str | None): `None` while `skipped_files` is current. Otherwise the UTC time, as an ISO 8601 timestamp, from which an index refresh could not record a skip change: `skipped_files` can then miss a note dropped since, or list one repaired since. A `reindex` that reads every folder brings it current and resets this to `None`.
 
 The index, and the embeddings when semantic search is configured, have caught up once status is `"queryable"`, `queue_depth` is 0, `in_flight` is `None`, and `dirty_paths` and `dirty_embeddings` are both 0.
@@ -6905,7 +6909,7 @@ On inline completion, a dict with `"status": "completed"` plus the reindex count
 - modified (int): Documents that changed since the last index (always 0 on a force=True rebuild).
 - deleted (int): Documents removed since the last index (always 0 on a force=True rebuild; the drop is not a vault change).
 - unchanged (int): Documents with no changes (always 0 on a force=True rebuild).
-- skipped (int): Files deliberately not indexed (missing required frontmatter, exclude patterns, unparseable).
+- skipped (int): Files deliberately not indexed (missing required frontmatter, exclude patterns, not UTF-8 text).
 - `full_rebuild` (bool): True when force=True re-parsed everything.
 
 When promoted, a dict with `"status": "working"`, a `job_id`, and a `poll_with` field naming `get_job_result`. A failure after promotion is reported through `get_job_result` and mirrored in `get_index_status`'s `last_reindex_error`.
@@ -7256,7 +7260,7 @@ Dict with:
 
 - `files_changed` (int): notes rewritten.
 - `links_converted` (int): wikilinks turned into Markdown links.
-- `links_skipped` (int): wikilinks left as they are because the target is not in the vault.
+- `links_skipped` (int): wikilinks left as they are, because the target is not in the vault or the note's frontmatter does not parse.
 - `notes_scanned` (int): notes examined.
 - remote (dict, optional): present only while the vault cannot reach its remote, with state, reason, since and detail; the change is recorded in this copy only.
 
@@ -8099,7 +8103,7 @@ markdown-vault-mcp search "release notes" --filter tags=release --chunks-per-fil
 
 `--chunks-per-file` requires at least one section; `--snippet-words` accepts zero for full indexed sections. Unset values use the vault's defaults. `--wait-for-pending-writes` asks a remote server to drain its writer within the client deadline. Local reads have no server writer to wait for and do not claim a fresh shared index.
 
-`--json` keeps the grouped-result array, including sections, frontmatter and optional OKF annotations. A stale remote result adds a warning on stderr. `--agent` conflicts with `--json` and emits one `OK search` header followed by one escaped JSON record per note. The header includes count, requested mode, actual modes observed in hits, and `index_stale=true`, `false` or `unknown`. Empty results cannot establish an actual mode; local index freshness is unknown. Printable Unicode remains readable and control characters cannot inject terminal commands or extra records. Human output keeps the existing path, score and title layout.
+`--json` keeps the grouped-result array, including sections, frontmatter and optional OKF annotations. `frontmatter_error` says why a note's frontmatter could not be read, and is `null` for any other note. A stale remote result adds a warning on stderr. `--agent` conflicts with `--json` and emits one `OK search` header followed by one escaped JSON record per note. The header includes count, requested mode, actual modes observed in hits, and `index_stale=true`, `false` or `unknown`. Empty results cannot establish an actual mode; local index freshness is unknown. Printable Unicode remains readable and control characters cannot inject terminal commands or extra records. Human output keeps the existing path, score and title layout.
 
 Older servers can still accept the original search arguments. Requesting an option their tool schema lacks fails explicitly; the client never drops it or retries locally.
 
@@ -9488,14 +9492,15 @@ Returns:
 |      | \`NoteContent | None\`      |
 |      | \`NoteContent | None\`      |
 |      | \`NoteContent | None\`      |
+|      | \`NoteContent | None\`      |
 
 Raises:
 
-| Type                      | Description                                                                                            |
-| ------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `DocumentUnreadableError` | If the file exists but cannot be read, or section is given and the frontmatter does not parse (#1608). |
-| `DocumentNotFoundError`   | If section is given and there is no such note, or path is closed to clients.                           |
-| `InvalidRequestError`     | If path holds a NUL byte (#1636) or a .. segment, or section is empty or names no heading.             |
+| Type                      | Description                                                                                |
+| ------------------------- | ------------------------------------------------------------------------------------------ |
+| `DocumentUnreadableError` | If the file exists but cannot be read (#1608).                                             |
+| `DocumentNotFoundError`   | If section is given and there is no such note, or path is closed to clients.               |
+| `InvalidRequestError`     | If path holds a NUL byte (#1636) or a .. segment, or section is empty or names no heading. |
 
 ### `find_citing_notes(resource)`
 
@@ -12999,24 +13004,25 @@ Attributes:
 | `kind`          | `str`            | Always "note" for markdown documents; distinguishes from :class:AttachmentInfo.                                                                                                                                                                                                          |
 | `content_chars` | `int`            | Character count of the note body, frontmatter excluded, so a caller can budget batches without reading the note (#1039). 0 for a row indexed before this field existed, for rows from queries that select a narrower column set, and for a :class:ListedNote the index holds no row for. |
 
-## `ParsedNote(path, frontmatter, title, chunks, content_hash, modified_at, links=list(), content_chars=0, headings=list(), citations=list())`
+## `ParsedNote(path, frontmatter, title, chunks, content_hash, modified_at, links=list(), content_chars=0, headings=list(), citations=list(), frontmatter_error=None)`
 
 A parsed markdown document with extracted structure.
 
 Attributes:
 
-| Name            | Type                 | Description                                                                                                                                                                                                                                                                                                                                                                          |
-| --------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `path`          | `str`                | Relative path from the vault root.                                                                                                                                                                                                                                                                                                                                                   |
-| `frontmatter`   | `dict[str, Any]`     | Parsed YAML frontmatter as a dict.                                                                                                                                                                                                                                                                                                                                                   |
-| `title`         | `str`                | Document title derived from the first H1 heading or filename.                                                                                                                                                                                                                                                                                                                        |
-| `chunks`        | `list[Chunk]`        | Ordered list of content chunks split by heading.                                                                                                                                                                                                                                                                                                                                     |
-| `content_hash`  | `str`                | SHA-256 hash of the raw file content for change detection.                                                                                                                                                                                                                                                                                                                           |
-| `modified_at`   | `float`              | Last-modified time as a Unix timestamp float.                                                                                                                                                                                                                                                                                                                                        |
-| `links`         | `list[LinkInfo]`     | All links extracted from the document body.                                                                                                                                                                                                                                                                                                                                          |
-| `citations`     | `list[CitationEdge]` | Literal citation edges extracted from this note snapshot.                                                                                                                                                                                                                                                                                                                            |
-| `content_chars` | `int`                | Character count of the document body as parsed: frontmatter removed and surrounding whitespace normalised by the frontmatter parser, except that the first line keeps its indentation (:func:~markdown_vault_mcp.scanner.note_body, 2036). Measured before chunking, because chunk_overlap_words duplicates text across chunks and would inflate any count summed from :attr:chunks. |
-| `headings`      | `list[TocEntry]`     | Every ATX heading in the body, in document order, as read(path, section=...) finds them. Kept apart from :attr:chunks because a chunk carries at most one heading and the chunker drops some (a short note, a heading with no body, a parent split at its sub-headings), so an outline read from chunks misses them (#2033).                                                         |
+| Name                | Type                 | Description                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `path`              | `str`                | Relative path from the vault root.                                                                                                                                                                                                                                                                                                                                                   |
+| `frontmatter`       | `dict[str, Any]`     | Parsed YAML frontmatter as a dict.                                                                                                                                                                                                                                                                                                                                                   |
+| `title`             | `str`                | Document title derived from the first H1 heading or filename.                                                                                                                                                                                                                                                                                                                        |
+| `chunks`            | `list[Chunk]`        | Ordered list of content chunks split by heading.                                                                                                                                                                                                                                                                                                                                     |
+| `content_hash`      | `str`                | SHA-256 hash of the raw file content for change detection.                                                                                                                                                                                                                                                                                                                           |
+| `modified_at`       | `float`              | Last-modified time as a Unix timestamp float.                                                                                                                                                                                                                                                                                                                                        |
+| `links`             | `list[LinkInfo]`     | All links extracted from the document body.                                                                                                                                                                                                                                                                                                                                          |
+| `citations`         | `list[CitationEdge]` | Literal citation edges extracted from this note snapshot.                                                                                                                                                                                                                                                                                                                            |
+| `content_chars`     | `int`                | Character count of the document body as parsed: frontmatter removed and surrounding whitespace normalised by the frontmatter parser, except that the first line keeps its indentation (:func:~markdown_vault_mcp.scanner.note_body, 2036). Measured before chunking, because chunk_overlap_words duplicates text across chunks and would inflate any count summed from :attr:chunks. |
+| `headings`          | `list[TocEntry]`     | Every ATX heading in the body, in document order, as read(path, section=...) finds them. Kept apart from :attr:chunks because a chunk carries at most one heading and the chunker drops some (a short note, a heading with no body, a parent split at its sub-headings), so an outline read from chunks misses them (#2033).                                                         |
+| `frontmatter_error` | \`str                | None\`                                                                                                                                                                                                                                                                                                                                                                               |
 
 ## `Chunk(heading, heading_level, content, start_line)`
 
@@ -13062,7 +13068,7 @@ Attributes:
 | `content` | `str`   | Matched snippet — query-relevant window by default, or full chunk if snippet_words=0 was passed. |
 | `score`   | `float` | Chunk-level relevance score after length-downweight. Not comparable across search modes.         |
 
-## `GroupedResult(path, title, folder, score, search_type, frontmatter, sections)`
+## `GroupedResult(path, title, folder, score, search_type, frontmatter, sections, frontmatter_error=None)`
 
 A file-grouped search result.
 
@@ -13070,15 +13076,16 @@ Replaces the flat per-chunk :class:`SearchResult` across `search`, `get_similar`
 
 Attributes:
 
-| Name          | Type                                       | Description                                                                                                                                                                                                                                                                                 |
-| ------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `path`        | `str`                                      | Relative path of the document.                                                                                                                                                                                                                                                              |
-| `title`       | `str`                                      | Document title.                                                                                                                                                                                                                                                                             |
-| `folder`      | `str`                                      | Parent folder path.                                                                                                                                                                                                                                                                         |
-| `score`       | `float`                                    | File-level score = max(section.score for section in sections).                                                                                                                                                                                                                              |
-| `search_type` | `Literal['keyword', 'semantic', 'hybrid']` | "keyword", "semantic", or "hybrid".                                                                                                                                                                                                                                                         |
-| `frontmatter` | `dict[str, Any]`                           | Parsed YAML frontmatter.                                                                                                                                                                                                                                                                    |
-| `sections`    | `list[SectionHit]`                         | Up to the per-file cap best-matching sections, sorted by (score DESC, start_line ASC, section_id ASC) so ties surface in document order — the section_id key gives a fully deterministic order even when chunks share a start_line (e.g. word-split fragments of one oversize source line). |
+| Name                | Type                                       | Description                                                                                                                                                                                                                                                                                 |
+| ------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`              | `str`                                      | Relative path of the document.                                                                                                                                                                                                                                                              |
+| `title`             | `str`                                      | Document title.                                                                                                                                                                                                                                                                             |
+| `folder`            | `str`                                      | Parent folder path.                                                                                                                                                                                                                                                                         |
+| `score`             | `float`                                    | File-level score = max(section.score for section in sections).                                                                                                                                                                                                                              |
+| `search_type`       | `Literal['keyword', 'semantic', 'hybrid']` | "keyword", "semantic", or "hybrid".                                                                                                                                                                                                                                                         |
+| `frontmatter`       | `dict[str, Any]`                           | Parsed YAML frontmatter.                                                                                                                                                                                                                                                                    |
+| `sections`          | `list[SectionHit]`                         | Up to the per-file cap best-matching sections, sorted by (score DESC, start_line ASC, section_id ASC) so ties surface in document order — the section_id key gives a fully deterministic order even when chunks share a start_line (e.g. word-split fragments of one oversize source line). |
+| `frontmatter_error` | \`str                                      | None\`                                                                                                                                                                                                                                                                                      |
 
 ## `FTSResult(path, title, folder, heading, content, score, chunk_count=1, start_line=0, section_id=0)`
 
@@ -13158,24 +13165,25 @@ Attributes:
 | `fragment`    | \`str                                          | None\`                                                                                         |
 | `raw_target`  | `str`                                          | The unresolved link target exactly as written in the source.                                   |
 
-## `NoteContext(path, title, folder, frontmatter, modified_at, backlinks, outlinks, similar, folder_notes, tags)`
+## `NoteContext(path, title, folder, frontmatter, modified_at, backlinks, outlinks, similar, folder_notes, tags, frontmatter_error=None)`
 
 Consolidated context for a document, returned by :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.get_context`.
 
 Attributes:
 
-| Name           | Type                   | Description                                                                                                                                                    |
-| -------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `path`         | `str`                  | Relative path from the vault root.                                                                                                                             |
-| `title`        | `str`                  | Document title.                                                                                                                                                |
-| `folder`       | `str`                  | Parent folder path.                                                                                                                                            |
-| `frontmatter`  | `dict[str, Any]`       | Parsed YAML frontmatter.                                                                                                                                       |
-| `modified_at`  | `float`                | Last-modified time as a Unix timestamp float.                                                                                                                  |
-| `backlinks`    | `list[BacklinkInfo]`   | Documents that link to this document.                                                                                                                          |
-| `outlinks`     | `list[OutlinkInfo]`    | Links from this document with existence flags.                                                                                                                 |
-| `similar`      | `list[GroupedResult]`  | Up to similar_limit semantically similar notes, field-collapsed. Each entry is a :class:GroupedResult with exactly one section (chunks_per_file=1 by default). |
-| `folder_notes` | `list[str]`            | Paths of other notes in the same folder (up to 20).                                                                                                            |
-| `tags`         | `dict[str, list[str]]` | Tag values for each indexed frontmatter field.                                                                                                                 |
+| Name                | Type                   | Description                                                                                                                                                    |
+| ------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`              | `str`                  | Relative path from the vault root.                                                                                                                             |
+| `title`             | `str`                  | Document title.                                                                                                                                                |
+| `folder`            | `str`                  | Parent folder path.                                                                                                                                            |
+| `frontmatter`       | `dict[str, Any]`       | Parsed YAML frontmatter.                                                                                                                                       |
+| `modified_at`       | `float`                | Last-modified time as a Unix timestamp float.                                                                                                                  |
+| `backlinks`         | `list[BacklinkInfo]`   | Documents that link to this document.                                                                                                                          |
+| `outlinks`          | `list[OutlinkInfo]`    | Links from this document with existence flags.                                                                                                                 |
+| `similar`           | `list[GroupedResult]`  | Up to similar_limit semantically similar notes, field-collapsed. Each entry is a :class:GroupedResult with exactly one section (chunks_per_file=1 by default). |
+| `folder_notes`      | `list[str]`            | Paths of other notes in the same folder (up to 20).                                                                                                            |
+| `tags`              | `dict[str, list[str]]` | Tag values for each indexed frontmatter field.                                                                                                                 |
+| `frontmatter_error` | \`str                  | None\`                                                                                                                                                         |
 
 ## `MostLinkedNote(path, title, folder, backlink_count)`
 
@@ -13582,7 +13590,7 @@ Bases: `MarkdownMCPError`
 
 Raised when a document exists but the server cannot read or parse it.
 
-The file is there, so this is not "not found": the bytes are not valid UTF-8, or the file system refused a stat or a read. A frontmatter block that does not parse raises it only where the properties are needed: a section read, and the OKF tools that rewrite a file from what they read (#3253); a whole-note read returns the text. A revision read raises it too, when the note's content at that revision is not valid UTF-8 or is a Git LFS pointer. Not a `ValueError`. The cause is chained as `__cause__` (#1608).
+The file is there, so this is not "not found": the bytes are not valid UTF-8, or the file system refused a stat or a read. A frontmatter block that does not parse raises it only in a section read at a revision and in the OKF tools that need the properties (#3253); any other read takes the file as text (#3225). A revision read raises it too, when the note's content at that revision is not valid UTF-8 or is a Git LFS pointer. Not a `ValueError`. The cause is chained as `__cause__` (#1608).
 
 Attributes:
 

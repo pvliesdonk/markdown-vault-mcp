@@ -3673,8 +3673,8 @@ changes nothing already converted.</p>
 <ul>
 <li><code>files_changed</code> (int): notes rewritten.</li>
 <li><code>links_converted</code> (int): wikilinks turned into Markdown links.</li>
-<li><code>links_skipped</code> (int): wikilinks left as they are because the target
-  is not in the vault.</li>
+<li><code>links_skipped</code> (int): wikilinks left as they are, because the target
+  is not in the vault or the note's frontmatter does not parse.</li>
 <li><code>notes_scanned</code> (int): notes examined.</li>
 <li>remote (dict, optional): present only while the vault
   cannot reach its remote, with state, reason, since and detail; the

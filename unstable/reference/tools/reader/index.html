@@ -3260,6 +3260,9 @@ its best-matching sections as snippets.</p>
   hybrid); not comparable across modes.</li>
 <li><code>search_type</code> (str): <code>"keyword"</code>, <code>"semantic"</code>, or <code>"hybrid"</code>.</li>
 <li>frontmatter (dict): Parsed YAML frontmatter of the document.</li>
+<li><code>frontmatter_error</code> (str | None): Why the frontmatter could not be read,
+  as read gives it; frontmatter is then empty. Null for any other note.
+  Such a hit has no <code>okf</code> dict.</li>
 <li>okf (dict, optional): OKF read annotation: present only when
   the vault is an active OKF bundle. Carries <code>type</code> (when
   declared), <code>status</code> (defaults to <code>"stable"</code>), <code>stale</code>
@@ -3387,7 +3390,7 @@ no 'okf' block for the same reason.</p>
 <p><strong>Outcomes and errors</strong></p>
 <ul>
 <li>ValueError: If no file exists at the given path, the extension is not in the attachment allowlist, the file exceeds <code>MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB</code>, or the requested section heading is not found. A whole note over the size limit this server returns in one read (<code>MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES</code>) is refused; read it by <code>section</code>. With <code>revision</code>: if the vault keeps no history or the revision is unusable; if the path is an attachment; or if the history does not show the note existing at that revision (a name later reused by a different note is refused rather than answered with the other note's content). With <code>include_content=False</code>: if <code>section</code> or <code>revision</code> is also given.</li>
-<li>DocumentUnreadableError: If the file cannot be read or decoded, it is stored in Git LFS at that revision, or section= is given and the note's frontmatter does not parse.</li>
+<li>DocumentUnreadableError: If the file cannot be read or decoded, it is stored in Git LFS at that revision, or section= is given with revision= and the note's frontmatter there does not parse.</li>
 </ul>
 <!-- DOMAIN-EXAMPLE-read-START -->
 <p>Read a note:</p>
@@ -3560,8 +3563,9 @@ Notes: path, title, folder, frontmatter, <code>modified_at</code>, kind=<code>"n
 <code>content_chars</code> (int): body length in characters, frontmatter
 excluded; 0 for a note indexed before the field existed or not
 indexed at all, and state: <code>"searchable"</code> when search can return
-the note, otherwise why not: <code>"malformed"</code> (its frontmatter does
-not parse), <code>"unreadable"</code> (not readable as text),
+the note, <code>"malformed"</code> when it can but the note's frontmatter
+does not parse, so its whole text is searched and it has no
+properties, otherwise why not: <code>"unreadable"</code> (not readable as text),
 <code>"not_indexed"</code> (not taken into the index yet), <code>"not_admitted"</code>
 (missing a frontmatter field the vault requires for search) or
 <code>"unavailable"</code> (the vault's storage could not be read where the
@@ -3569,8 +3573,9 @@ note was). A <code>"searchable"</code> note carries the title and frontmatter
 the index holds, and an <code>"unavailable"</code> one those it last held. A
 <code>"not_indexed"</code> or <code>"not_admitted"</code> note carries the frontmatter
 read from its file and the title search will give it, and filters
-match it like any note. A <code>"malformed"</code> or <code>"unreadable"</code> note is titled
-by its file name, has empty frontmatter and matches no filter.
+match it like any note. A note whose frontmatter does not parse
+has empty frontmatter and matches no filter, whatever its state.
+The same holds for an <code>"unreadable"</code> note, titled by its file name.
 Attachments (when <code>include_attachments</code>=True): path, folder,
 <code>mime_type</code>, <code>size_bytes</code>, <code>modified_at</code>, kind=<code>"attachment"</code>.
 Body content is not included in either case.</p>
@@ -3818,6 +3823,8 @@ built yet has no similar notes.</p>
   scores), 0.0-1.0; higher = more similar.</li>
 <li><code>search_type</code> (str): Always <code>"semantic"</code>.</li>
 <li>frontmatter (dict): Parsed YAML frontmatter.</li>
+<li><code>frontmatter_error</code> (str | None): Why the frontmatter could not be read,
+  as read gives it; frontmatter is then empty. Null for any other note.</li>
 <li>
 <p>sections (list[dict]): Up to <code>chunks_per_file</code> best-matching
   sections, each with:</p>
@@ -4008,6 +4015,8 @@ than one of them.</p>
 <li>title (str): Document title.</li>
 <li>folder (str): Parent folder path.</li>
 <li>frontmatter (dict): Parsed YAML frontmatter.</li>
+<li><code>frontmatter_error</code> (str | None): Why the frontmatter could not be read,
+  as read gives it; frontmatter is then empty. Null for any other note.</li>
 <li><code>modified_at</code> (float): Unix timestamp of last modification.</li>
 <li>
 <p>backlinks (list): Documents linking to this note. List of dicts,
@@ -4050,6 +4059,8 @@ than one of them.</p>
     of the best matching section.</li>
 <li><code>search_type</code> (str): Always <code>"semantic"</code>.</li>
 <li>frontmatter (dict): Parsed YAML frontmatter.</li>
+<li><code>frontmatter_error</code> (str | None): Why the frontmatter could not be read,
+    as read gives it; frontmatter is then empty. Null for any other note.</li>
 <li>
 <p>sections (list): Single best-matching section, each with
     heading (str|null), content (str), score (float).
@@ -4070,7 +4081,8 @@ than one of them.</p>
   (type, status, stale, <code>trust_tier</code> for recorded review metadata,
   freshness, review, <code>review_applicability</code>, attribution,
   generation, <code>sources_count</code>, and <code>superseded_by</code> on a deprecated
-  note). Present only when the vault is an active OKF bundle.</li>
+  note). Present only when the vault is an active OKF bundle and
+  <code>frontmatter_error</code> is null.</li>
 </ul>
 <p>Index freshness is reported out-of-band in the response's
 <code>_meta.index_stale</code> field: True when the IndexWriter had
@@ -4364,7 +4376,10 @@ writes can move notes between pages. Use read to retrieve full note content.</p>
 <p><strong>Returns</strong></p>
 <p>Exact total, items, offset, limit, truncation and <code>index_stale</code>. Metadata
 scope omits sections; body/all include bounded snippets. Active OKF
-bundles annotate each item. <code>index_stale</code> mirrors response _meta.</p>
+bundles annotate each item. <code>frontmatter_error</code> says why an item's
+frontmatter could not be read; it is null for any other note, and an
+item with a reason has no annotation. <code>index_stale</code> mirrors response
+_meta.</p>
 <!-- DOMAIN-EXAMPLE-query_documents-START -->
 <p>Page through notes tagged <code>release</code>, with metadata only:</p>
 <div class="highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"scope"</span><span class="p">:</span><span class="w"> </span><span class="s2">"metadata"</span><span class="p">,</span><span class="w"> </span><span class="nt">"filters"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"tags"</span><span class="p">:</span><span class="w"> </span><span class="s2">"release"</span><span class="p">},</span><span class="w"> </span><span class="nt">"offset"</span><span class="p">:</span><span class="w"> </span><span class="mi">20</span><span class="p">,</span><span class="w"> </span><span class="nt">"limit"</span><span class="p">:</span><span class="w"> </span><span class="mi">20</span><span class="p">}</span>
