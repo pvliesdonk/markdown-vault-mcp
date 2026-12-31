@@ -1006,7 +1006,11 @@ carry. Both generators and the upkeep maintainer write through it:
   required field is spliced in, so comments and quoting survive (OKF 0.3
   §8.1 "MUST keep the existing frontmatter", §4 "SHOULD NOT re-serialize",
   #2485; `okf.compose_regenerated_reserved`). Only a block the splice
-  cannot handle is serialized whole.
+  cannot handle is serialized whole. The `log.md` upkeep writes through the
+  same function. A block that holds only comments has no key, and stays too
+  (account holder, 30 December 2026, #3071), also in a folder `index.md` or
+  a `log.md`, where §8 and §9 allow no frontmatter: the audit reports it and
+  the author decides. An empty block is dropped there.
 - **No case-only twins.** The server never creates an `index.md` or
   `log.md` beside an entry whose name differs from it only by case (OKF 0.3
   §6, "Producers SHOULD NOT make two paths that differ only by case",

@@ -54,6 +54,7 @@ from markdown_vault_mcp.okf import (
     build_log_markdown,
     compose_regenerated_reserved,
     convert_wikilinks_to_markdown,
+    has_comments_only,
 )
 from markdown_vault_mcp.okf_navigation import listing_entries
 from markdown_vault_mcp.utils import normalize_folder
@@ -301,7 +302,9 @@ class OkfMigrationManager:
         index_path = f"{folder}/index.md" if folder else "index.md"
         existing = self._doc_mgr.read(index_path)
         existing_fm = existing.frontmatter if existing is not None else None
-        preserved = bool(existing_fm)
+        preserved = bool(existing_fm) or (
+            existing is not None and has_comments_only(existing.content)
+        )
         heading = folder.rsplit("/", 1)[-1] if folder else OKF_ROOT_INDEX_TITLE
         body = build_index_markdown(heading, entries)
         text = compose_regenerated_reserved(

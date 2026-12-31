@@ -115,7 +115,7 @@ def _loses_its_block(text: str, post: frontmatter.Post) -> bool:
     if post.metadata or frontmatter_handler(text) is None:
         return False
     block = leading_block(text)
-    return block is None or (block.kind == "empty" and bool(block.source.strip()))
+    return block is None or block.holds_only_comments
 
 
 def _marked(text: str, points_at: str, date: str) -> bytes | None:
