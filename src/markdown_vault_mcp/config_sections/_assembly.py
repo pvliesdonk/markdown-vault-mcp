@@ -35,9 +35,14 @@ from markdown_vault_mcp.vault_settings import (
 
 if TYPE_CHECKING:
     from markdown_vault_mcp.config import ProjectConfig
+    from markdown_vault_mcp.config_sections.embeddings import EmbeddingsConfig
+    from markdown_vault_mcp.config_sections.summarize import SummarizeConfig
     from markdown_vault_mcp.git.interfaces import VersionedStore
-    from markdown_vault_mcp.providers import EmbeddingProvider
-    from markdown_vault_mcp.summarizer import Summarizer
+    from markdown_vault_mcp.providers import (
+        EmbeddingProvider,
+        EmbeddingProviderSettings,
+    )
+    from markdown_vault_mcp.summarizer import Summarizer, SummarizerSettings
     from markdown_vault_mcp.types import WriteCallback
 
 logger = logging.getLogger(__name__)
@@ -245,6 +250,42 @@ class VaultInstances:
                 close()
 
 
+def _embedding_provider_settings(
+    embeddings: EmbeddingsConfig,
+) -> EmbeddingProviderSettings:
+    """Map the embeddings section onto the library's provider settings."""
+    from markdown_vault_mcp.providers import EmbeddingProviderSettings
+
+    return EmbeddingProviderSettings(
+        provider=embeddings.provider,
+        ollama_host=embeddings.ollama_host,
+        ollama_model=embeddings.ollama_model,
+        ollama_cpu_only=embeddings.ollama_cpu_only,
+        openai_api_key=embeddings.openai_api_key,
+        openai_base_url=embeddings.openai_base_url,
+        openai_model=embeddings.openai_embedding_model,
+        voyage_api_key=embeddings.voyage_api_key,
+        voyage_model=embeddings.voyage_model,
+        fastembed_model=embeddings.fastembed_model,
+        fastembed_cache_dir=embeddings.fastembed_cache_dir,
+        timeout=embeddings.embed_timeout_s,
+    )
+
+
+def _summarizer_settings(summarize: SummarizeConfig) -> SummarizerSettings:
+    """Map the summarize section onto the library's summarizer settings."""
+    from markdown_vault_mcp.summarizer import SummarizerSettings
+
+    return SummarizerSettings(
+        provider=summarize.provider,
+        openai_api_key=summarize.openai_api_key,
+        openai_base_url=summarize.openai_base_url,
+        openai_model=summarize.openai_model,
+        max_tokens=summarize.max_tokens,
+        timeout=summarize.timeout,
+    )
+
+
 def _resolve_embedding_provider(config: ProjectConfig) -> EmbeddingProvider | None:
     """Resolve the embedding provider, honouring the explicit-vs-auto posture.
 
@@ -279,7 +320,9 @@ def _resolve_embedding_provider(config: ProjectConfig) -> EmbeddingProvider | No
     try:
         from markdown_vault_mcp import providers as _providers
 
-        return _providers.get_embedding_provider(config)
+        return _providers.get_embedding_provider(
+            _embedding_provider_settings(config.embeddings)
+        )
     except (ImportError, RuntimeError) as exc:
         if explicit_provider:
             # The operator explicitly chose a backend; a load failure is
@@ -316,7 +359,9 @@ def _load_provider_or_keyword_only(
     try:
         from markdown_vault_mcp import providers as _providers
 
-        return _providers.get_embedding_provider(config)
+        return _providers.get_embedding_provider(
+            _embedding_provider_settings(config.embeddings)
+        )
     # Broad by design: provider constructors raise heterogeneous types (an
     # unknown name, a missing extra, an unsupported model, a failed model
     # download), and any of them must leave the server starting (#1708).
@@ -353,7 +398,7 @@ def _resolve_summarizer(config: ProjectConfig) -> Summarizer | None:
     try:
         from markdown_vault_mcp import summarizer as _summarizer
 
-        return _summarizer.get_summarizer(config)
+        return _summarizer.get_summarizer(_summarizer_settings(config.summarize))
     except (ImportError, RuntimeError) as exc:
         if explicit_summarizer:
             raise ConfigurationError(

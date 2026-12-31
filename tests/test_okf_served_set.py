@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.okf_bundle import build_okf_bundle
 from markdown_vault_mcp.vault import Vault
 from markdown_vault_mcp.vault_settings import VaultSettings
@@ -82,9 +81,8 @@ def test_generated_listings_never_reach_an_unserved_folder(bundle: Vault) -> Non
 
 @pytest.mark.medium
 def test_the_export_holds_no_unserved_file(bundle: Vault) -> None:
-    config = ProjectConfig(source_dir=bundle.source_dir, okf_mode="on")
     names = zipfile.ZipFile(
-        io.BytesIO(build_okf_bundle(bundle, config, folder="").data)
+        io.BytesIO(build_okf_bundle(bundle, folder="").data)
     ).namelist()
     assert not any("private" in n or "notes/in" in n for n in names)
     assert "notes/open.md" in names

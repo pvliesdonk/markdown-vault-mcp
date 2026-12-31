@@ -6,7 +6,7 @@ chat-completions API.  A single ``base_url`` / ``api_key`` / ``model`` triple
 covers OpenAI, Ollama (``http://localhost:11434/v1``), Anthropic's
 OpenAI-compat endpoint (``https://api.anthropic.com/v1``), vLLM, and any other
 compatible server.  Use :func:`get_summarizer` to resolve a backend from a
-:class:`~markdown_vault_mcp.config.ProjectConfig`.
+:class:`SummarizerSettings`.
 
 The abstraction is the seam that keeps everything above it — the manager,
 facet, tool, and gating logic — free of any provider name.
@@ -16,14 +16,13 @@ from __future__ import annotations
 
 import logging
 from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from markdown_vault_mcp.exceptions import ConfigurationError, SummarizeTimeoutError
 
 if TYPE_CHECKING:
     from openai.types.chat import ChatCompletionMessageParam
-
-    from markdown_vault_mcp.config import ProjectConfig
 
 logger = logging.getLogger(__name__)
 
@@ -266,16 +265,44 @@ class OpenAISummarizer(Summarizer):
         return _OPENAI
 
 
-def get_summarizer(config: ProjectConfig) -> Summarizer:
-    """Resolve a summarization backend from config.
+@dataclass(frozen=True)
+class SummarizerSettings:
+    """Which summarization backend to build, and how to reach it.
 
-    Honours ``config.summarize.provider`` when set; otherwise auto-detects:
+    Attributes:
+        provider: ``"openai"``, the one built-in backend, or ``None``
+            (default) to use it when a key or a base URL is set.
+        openai_api_key: Key for the OpenAI-compatible endpoint; ``None`` for
+            a keyless one. Left out of the ``repr``.
+        openai_base_url: Base URL of the endpoint; ``None`` uses the SDK's
+            default.
+        openai_model: Chat model id.
+        max_tokens: Upper bound on generated tokens per call.
+        timeout: Per-request wall-clock budget in seconds.
+    """
+
+    provider: str | None = None
+    openai_api_key: str | None = field(default=None, repr=False)
+    openai_base_url: str | None = None
+    openai_model: str = "gpt-5-mini"
+    max_tokens: int = 8192
+    timeout: float = 120.0
+
+    def names_backend(self) -> bool:
+        """Return whether a key or an explicit endpoint is set."""
+        return self.openai_api_key is not None or self.openai_base_url is not None
+
+
+def get_summarizer(settings: SummarizerSettings) -> Summarizer:
+    """Build the summarization backend *settings* describe.
+
+    Honours ``settings.provider`` when set; otherwise auto-detects:
     the OpenAI-compatible backend is used when an API key or an explicit base
     URL is configured.  Mirrors
     :func:`markdown_vault_mcp.providers.get_embedding_provider`.
 
     Args:
-        config: Vault configuration containing summarize settings.
+        settings: Which backend to build, and how to reach it.
 
     Returns:
         An initialised :class:`Summarizer`.
@@ -283,11 +310,10 @@ def get_summarizer(config: ProjectConfig) -> Summarizer:
     Raises:
         RuntimeError: If no backend is available and no provider is explicitly
             selected.
-        ConfigurationError: If ``config.summarize.provider`` is unrecognised
+        ConfigurationError: If ``settings.provider`` is unrecognised
             (including the removed ``anthropic`` backend).
     """
-    summ = config.summarize
-    explicit = (summ.provider or "").strip().lower()
+    explicit = (settings.provider or "").strip().lower()
 
     if explicit == _ANTHROPIC_REMOVED:
         raise ConfigurationError(
@@ -306,7 +332,7 @@ def get_summarizer(config: ProjectConfig) -> Summarizer:
             "Valid values: 'openai'."
         )
 
-    if explicit == _OPENAI and not summ.has_provider():
+    if explicit == _OPENAI and not settings.names_backend():
         # An explicit provider with neither a key nor an endpoint would
         # otherwise construct a client aimed at the SDK default endpoint
         # with a placeholder key, deferring the failure to request time.
@@ -317,19 +343,19 @@ def get_summarizer(config: ProjectConfig) -> Summarizer:
             "local endpoint)."
         )
 
-    if explicit == _OPENAI or summ.has_provider():
+    if explicit == _OPENAI or settings.names_backend():
         logger.info(
             "openai_summarizer_selected summarize_provider=%s base_url=%s model=%s",
             explicit or "auto",
-            summ.openai_base_url or "default",
-            summ.openai_model,
+            settings.openai_base_url or "default",
+            settings.openai_model,
         )
         return OpenAISummarizer(
-            api_key=summ.openai_api_key,
-            model=summ.openai_model,
-            base_url=summ.openai_base_url,
-            max_tokens=summ.max_tokens,
-            timeout=summ.timeout,
+            api_key=settings.openai_api_key,
+            model=settings.openai_model,
+            base_url=settings.openai_base_url,
+            max_tokens=settings.max_tokens,
+            timeout=settings.timeout,
         )
 
     raise RuntimeError(

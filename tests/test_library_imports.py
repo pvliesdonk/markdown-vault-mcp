@@ -5,7 +5,8 @@ import from library code to the server or its framework, "not even inside a
 function". An import check at run time sees only what a given call reached, so
 all but the last test read the source: they follow every first-party import from the
 modules a library caller starts from, function-local ones and parent packages
-included. They leave out what only a type checker reads, and cannot see a
+included. Only the check on the server's configuration also reads what a type
+checker reads, because an annotation is part of a signature. They cannot see a
 module named in a string, such as an ``importlib.import_module`` argument. The
 last test uses the library with the server stack out of reach.
 """
@@ -48,6 +49,9 @@ ENTRY_POINTS = (
     "write_callback",
 )
 
+#: Library modules that only the server reaches today.
+SERVER_REACHED = ("managers.embedding_import", "okf_bundle")
+
 SERVER_STACK = {"fastmcp", "mcp", "starlette", "typer", "uvicorn"}
 
 #: The modules that read the server's configuration from the environment.
@@ -72,10 +76,13 @@ def _type_checking_only(tree: ast.AST) -> set[ast.AST]:
     }
 
 
-def _imported(module: str, path: Path) -> set[str]:
-    """Return the absolute names *module* imports when it runs."""
+def _imported(module: str, path: Path, *, annotations: bool = False) -> set[str]:
+    """Return the absolute names *module* imports when it runs.
+
+    With *annotations*, the names it imports for a type checker as well.
+    """
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    skipped = _type_checking_only(tree)
+    skipped = set() if annotations else _type_checking_only(tree)
     package = module if path.name == "__init__.py" else module.rpartition(".")[0]
     names: set[str] = set()
     for node in ast.walk(tree):
@@ -107,7 +114,8 @@ def _library_imports() -> tuple[dict[str, str], dict[str, str]]:
         The package's own modules, then the names imported from elsewhere,
         each with the chain of modules that leads to it.
     """
-    chains = {PACKAGE: PACKAGE} | {f"{PACKAGE}.{name}": name for name in ENTRY_POINTS}
+    starts = (*ENTRY_POINTS, *SERVER_REACHED)
+    chains = {PACKAGE: PACKAGE} | {f"{PACKAGE}.{name}": name for name in starts}
     pending = list(chains)
     external: dict[str, str] = {}
     while pending:
@@ -156,10 +164,18 @@ def test_no_library_module_reaches_the_server_stack() -> None:
 
 @pytest.mark.medium  # parses every module of the library
 def test_no_library_module_reaches_the_servers_configuration() -> None:
-    """Reading the environment is the server's work (#3198)."""
+    """Reading the environment is the server's work (#3198).
+
+    A signature that asks for the server's configuration counts too, so this
+    one also reads the imports made for a type checker.
+    """
     modules, _ = _library_imports()
     offending = [
-        chain for name, chain in modules.items() if name in SERVER_CONFIGURATION
+        f"{chain} -> {imported}"
+        for module, chain in modules.items()
+        if (path := _source(module)) is not None
+        for imported in sorted(_imported(module, path, annotations=True))
+        if not SERVER_CONFIGURATION.isdisjoint(_with_parents(imported))
     ]
     assert not offending, "\n".join(offending)
 

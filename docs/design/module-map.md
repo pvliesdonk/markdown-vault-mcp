@@ -113,7 +113,7 @@ src/markdown_vault_mcp/
   _scheduler.py        -- Scheduler / ThreadScheduler / THREAD_SCHEDULER: delayed, cancellable callbacks; Debouncer: one action after a quiet period, owned by the file watcher; a small test passes the fake scheduler (#2890)
   _fts_connection.py   -- per-thread sqlite connection registry + SQLITE_LOCKED retry (#760); the retry waits on a Clock (#2860)
   embed_text.py        -- EmbedTextBuilder: single shared builder for (context-enriched) embedding input text
-  providers.py         -- embedding provider ABC + implementations
+  providers.py         -- embedding provider ABC + implementations, EmbeddingProviderSettings and the factory that takes it (#3198)
   tracker.py           -- hash-based change detection
   hashing.py           -- compute_etag / compute_file_hash: shared SHA-256 helpers
   types.py             -- shared dataclasses and result types (NoteInfo, SkippedFile, SKIP_CATEGORIES, ...); storage-contract value types StoreFamily/RevisionToken/PublicationOutcome/SourceState (#1766); EmbeddingIdentity/VectorRow/DocumentRows/ANY_TOKEN (#1767)
@@ -131,7 +131,7 @@ src/markdown_vault_mcp/
   _okf_capabilities.py -- configured-versus-effective report of each OKF capability (stamp, index and log upkeep, okf_verify) with its reason, carried by config://vault and stats (#1432)
   _okf_log_repair.py   -- exact-byte legacy log repair proposals, reviewed-etag binding and exclusive original retention (#1403); DocumentManager owns gated application, `admin repair-log` the operator entry
   _identity.py         -- Principal write identity: classification from a subject and claims, contextvar carry, claim-key registration (#1160); sole owner of the subject rules (#1231); library code, reads no request (#2018)
-  summarizer.py        -- Summarizer ABC + OpenAI-compatible chat-completions backend (#915)
+  summarizer.py        -- Summarizer ABC + OpenAI-compatible chat-completions backend (#915), SummarizerSettings and the factory that takes it (#3198)
   source_probe.py      -- FileSourceProbe: the file-backed SourceProbe, a stat classified by errno; present carries the content hash (#1785); FileContentEnumerator: the served notes and attachments, without vault metadata, and whether the walk was complete (#1442)
   vault.py             -- thin composition root: settings-only construction (#1225), lifecycle, wiring, facet accessors (index-write → indexing/coordinator.py); builds, owns and closes the no-history store of a vault given none (#2504)
   vault_settings.py    -- VaultSettings: frozen Vault construction settings + pure effective_* derivations (#1158); store_default_search and the conventions filenames; knows nothing of the server's configuration (#3198)
@@ -142,7 +142,7 @@ src/markdown_vault_mcp/
   config.py            -- template-owned skeleton: flat metadata-carrying ProjectConfig fields + section-view properties + from_env, all inside CONFIG-* sentinels (#900, #952)
   config_sections/
     __init__.py          -- package aggregator: re-exports the seven section configs (Content/Embeddings/Git/Indexing/Search/Summarize/Sync)
-    _assembly.py         -- domain config-assembly kept out of template-owned config.py: to_vault_settings/to_vault_instances (#1225), settings_from_config (the map from ProjectConfig onto the library's VaultSettings, #3198), derive_max_chunk_chars, git-strategy builder, from_env value resolvers (#900, #952); VaultInstances.close() closes the collaborators it built, after the vault (#1765)
+    _assembly.py         -- domain config-assembly kept out of template-owned config.py: to_vault_settings/to_vault_instances (#1225), settings_from_config (the map from ProjectConfig onto the library's VaultSettings, #3198), the same maps for the embedding and summarizer settings, derive_max_chunk_chars, git-strategy builder, from_env value resolvers (#900, #952); VaultInstances.close() closes the collaborators it built, after the vault (#1765)
     _helpers.py          -- shared env-reading helpers for the sections' from_env classmethods (no config.py import)
     content.py           -- ContentConfig: attachment/read limits, template/prompt folders, conventions file
     embeddings.py        -- EmbeddingsConfig: provider selection + per-provider and shared embedding knobs
