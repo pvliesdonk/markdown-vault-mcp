@@ -1547,7 +1547,14 @@ boundary itself. `library_outcomes` raises each "change the request" and
 "retry shortly" `ToolError` at WARNING, as it does a `VaultUnavailableError`
 (an empty vault folder while the index holds notes, #1791, or a folder the
 store could not read in full under a generated listing, #1442), whose
-message tells the model to retry later or tell the user. Everything else reaches the boundary,
+message tells the model to retry later or tell the user. A
+`DocumentUnreadableError` caused by the note's content, frontmatter that does
+not parse or bytes that are not UTF-8, becomes a `ToolError` at ERROR that
+names the problem and says that calling again will not help, and is logged as
+`document_unreadable` with the traceback (#3224). It is still the server
+failing: only the advice differs, because the content stays as it is until
+someone repairs it. Everything else, a read the file system refused included,
+reaches the boundary,
 which logs it once as `tool_failed` at ERROR with the traceback and tells the
 model the request was fine. A tool that refuses on its own raises a library
 signal (`read`'s missing note is `DocumentNotFoundError`) or an INFO

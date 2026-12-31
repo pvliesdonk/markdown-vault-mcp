@@ -16,6 +16,7 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 
 import pytest
+import yaml
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -132,19 +133,21 @@ class TestWholeNote:
         assert manager.read("a.md") is None
 
     @pytest.mark.parametrize(
-        "raw",
+        ("raw", "cause"),
         [
-            b"# caf\xe9\n",
-            b"---\ntitle: [open\n---\ntext\n",
-            b"{\n  not json,\n}\ntext\n",
+            (b"# caf\xe9\n", UnicodeDecodeError),
+            (b"---\ntitle: [open\n---\ntext\n", yaml.YAMLError),
+            (b"{\n  not json,\n}\ntext\n", yaml.YAMLError),
         ],
         ids=["not UTF-8", "bad YAML", "bad JSON"],
     )
     def test_a_note_that_does_not_parse_is_unreadable(
-        self, tmp_path: Path, raw: bytes
+        self, tmp_path: Path, raw: bytes, cause: type[Exception]
     ) -> None:
-        with pytest.raises(DocumentUnreadableError, match=r"a\.md"):
+        """The cause decides what a tool advises, so it stays chained (#3224)."""
+        with pytest.raises(DocumentUnreadableError, match=r"a\.md") as exc:
             document_manager(tmp_path, {"a.md": raw}).read("a.md")
+        assert isinstance(exc.value.__cause__, cause)
 
     @needs_permissions
     @pytest.mark.parametrize("locked", ["sub", "sub/a.md"])

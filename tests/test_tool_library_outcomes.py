@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 
 import pytest
+import yaml
 from fastmcp.exceptions import ToolError
 
 from markdown_vault_mcp._tool_boundary import tool_boundary
@@ -95,12 +96,52 @@ def test_an_unavailable_vault_keeps_its_message_at_warning() -> None:
     assert str(err) == "The vault folder is empty."
 
 
+def _unreadable(cause: Exception) -> DocumentUnreadableError:
+    """Return the signal a read raises for *cause*, chained as a read does."""
+    exc = DocumentUnreadableError("a.md", "the reason a read gives")
+    exc.__cause__ = cause
+    return exc
+
+
+@pytest.mark.parametrize(
+    ("cause", "said"),
+    [
+        (yaml.YAMLError("bad alias"), "frontmatter"),
+        (UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid"), "UTF-8"),
+    ],
+    ids=["frontmatter", "encoding"],
+)
+def test_a_note_only_a_person_can_repair_is_not_worth_a_retry(
+    cause: Exception, said: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The content stays unreadable until someone changes the file (#3224)."""
+    exc = _unreadable(cause)
+
+    err = outcome_error(exc)
+
+    assert err is not None
+    assert err.log_level == logging.ERROR
+    assert "'a.md'" in str(err)
+    assert said in str(err)
+    assert "calling again will not help" in str(err)
+    assert "Tell the user" in str(err)
+    assert "the reason a read gives" not in str(err)
+    (record,) = caplog.records
+    assert (record.levelname, record.getMessage()) == (
+        "ERROR",
+        "document_unreadable path=a.md",
+    )
+    assert record.exc_info is not None
+    assert record.exc_info[1] is exc
+
+
 @pytest.mark.parametrize(
     "exc",
     [
         IndexUnavailableError("x", reason="broken"),
         IndexUnavailableError("x", reason="never_built"),
-        DocumentUnreadableError("a.md", "bad bytes"),
+        # Reading it again can work once the file system answers.
+        _unreadable(PermissionError("denied")),
         # A streamed vector read that fails needs an operator (#1377).
         StoreUnavailableError("x", backend="sqlite", location="v"),
         StoreCorruptError("x", backend="sqlite", location="v"),
