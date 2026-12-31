@@ -463,7 +463,6 @@ class Vault:
         self._embedding_batch_size = settings.embedding_batch_size
         self._read_only = settings.read_only
         self._write_protect_existing = settings.write_protect_existing
-        self._report_unresolved_links = settings.report_unresolved_links
         # OKF detection (disk probe, index-independent). The grant keeps the
         # server's own OKF actions on whatever the declaration says (#2487);
         # the first state() latches a declaration present at startup. Unless
@@ -568,7 +567,6 @@ class Vault:
             *map(ClosedPattern, closed_patterns(settings.no_access_patterns)),
         ]
         self._attachment_extensions = settings.attachment_extensions
-        self._max_attachment_size_mb = settings.max_attachment_size_mb
         self._max_note_read_bytes = settings.max_note_read_bytes
         self._summarize_max_notes = settings.summarize_max_notes
         self._summarize_max_input_chars = settings.summarize_max_input_chars
@@ -1136,25 +1134,6 @@ class Vault:
     def source_dir(self) -> Path:
         """The vault's root directory."""
         return self._source_dir
-
-    @property
-    def report_unresolved_links(self) -> bool:
-        """Whether the write tools report the unresolved links a write added.
-
-        Read by the ``write`` / ``edit`` / ``append`` MCP tools, which pass it
-        as ``report_unresolved_links`` to the writer facet (#1725).  The vault
-        library itself reports only when a call asks.
-        """
-        return self._report_unresolved_links
-
-    @property
-    def max_attachment_size_mb(self) -> float:
-        """The attachment context-size cap in MB (``0`` = unlimited).
-
-        Enforced by the ``read`` / ``write`` / ``fetch`` MCP tools, not by the
-        vault library itself.
-        """
-        return self._max_attachment_size_mb
 
     # ------------------------------------------------------------------
     # Lifecycle

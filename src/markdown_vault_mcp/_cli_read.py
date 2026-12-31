@@ -89,7 +89,7 @@ def local_read(tool: str, arguments: dict[str, Any], source_dir: str | None) -> 
             for key, value in arguments.items()
             if key != "wait_for_pending_writes"
         }
-        data = _reader_payload(built.vault, tool, native)
+        data = _reader_payload(built.vault, tool, native, config)
         # Match MCP conversion without classifying native backend faults as input.
         try:
             return TypeAdapter(Any).dump_python(data, mode="json")
@@ -151,9 +151,15 @@ def _build_reader_vault(
         raise
 
 
-def _reader_payload(vault: Vault, tool: str, arguments: dict[str, Any]) -> Any:
+def _reader_payload(
+    vault: Vault, tool: str, arguments: dict[str, Any], config: ProjectConfig
+) -> Any:
     if tool == "read":
-        return read_payload(vault, **arguments)
+        return read_payload(
+            vault,
+            max_attachment_size_mb=config.content.max_attachment_size_mb,
+            **arguments,
+        )
     if tool in _QUERY_TOOLS:
         return _query_payload(vault, tool, arguments)
     if tool == "search_paths":
@@ -226,6 +232,7 @@ def read_payload(
     vault: Vault,
     path: str,
     *,
+    max_attachment_size_mb: float,
     section: str | None = None,
     revision: str | None = None,
     include_content: bool = True,
@@ -233,8 +240,10 @@ def read_payload(
     """Read through the native note and attachment response policies.
 
     Args:
-        vault: Vault whose reader and configured limits apply.
+        vault: Vault whose reader and note limit apply.
         path: Vault-relative note or allowed attachment path.
+        max_attachment_size_mb: The largest attachment to return, in MB;
+            ``0`` returns any size.
         section: Optional native section heading.
         revision: Optional historical note revision.
         include_content: ``False`` returns only the whole file's path, size,
@@ -261,7 +270,7 @@ def read_payload(
     if revision is not None:
         return asdict(vault.reader.read_revision(path, revision, section=section))
     if not is_note(path):
-        return _attachment_payload(vault, path)
+        return _attachment_payload(vault, path, max_attachment_size_mb)
     note = vault.reader.read(path, section=section)
     if note is None:
         raise DocumentNotFoundError.note(path)
@@ -298,12 +307,11 @@ def _etag_payload(
     return asdict(vault.reader.read_etag(path))
 
 
-def _attachment_payload(vault: Vault, path: str) -> dict[str, Any]:
+def _attachment_payload(vault: Vault, path: str, cap_mb: float) -> dict[str, Any]:
     from dataclasses import asdict
 
     from markdown_vault_mcp.exceptions import InvalidRequestError
 
-    cap_mb = vault.max_attachment_size_mb
     if cap_mb > 0:
         size = vault.reader.attachment_size(path)
         limit = int(cap_mb * 1024 * 1024)

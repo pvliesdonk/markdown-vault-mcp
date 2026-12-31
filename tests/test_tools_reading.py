@@ -241,6 +241,17 @@ async def test_a_note_that_is_not_there_is_an_error(stub_tools: StubTools) -> No
     assert "with search" in text  # What to do next.
 
 
+@pytest.mark.small
+async def test_read_returns_no_attachment_over_the_servers_limit(
+    stub_tools: StubTools,
+) -> None:
+    stub_tools.configure(max_attachment_size_mb=16 / 1048576)
+    stub_tools.vault.reader.attachment_size.return_value = 17
+    result = await stub_tools.call("read", path="p.png")
+    assert result.is_error
+    assert "over the 16-byte limit" in result.content[0].text
+
+
 @pytest.mark.medium  # The server builds a vault of files, with its writer thread.
 async def test_the_tools_answer_from_a_vault_on_disk(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

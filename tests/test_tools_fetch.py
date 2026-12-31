@@ -44,7 +44,7 @@ def download(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
 async def test_a_note_is_downloaded_whole_and_written(
     stub_tools: StubTools, download: AsyncMock
 ) -> None:
-    stub_tools.vault.max_attachment_size_mb = 1.0  # not for a note
+    stub_tools.configure(max_attachment_size_mb=1.0)  # not for a note
     writer = stub_tools.vault.writer
     writer.write.return_value = WriteResult("n/a.md", created=True)
     result = await stub_tools.call("fetch", url=_URL, path="n/a.md")
@@ -109,7 +109,7 @@ async def test_an_attachment_is_downloaded_up_to_the_cap_and_saved_as_it_is(
     raw = b"\xef\xbb\xbf\x89PNG\xff"
     download.return_value = FetchResult(raw, "image/png", _URL)
     vault = stub_tools.vault
-    vault.max_attachment_size_mb = cap_mb
+    stub_tools.configure(max_attachment_size_mb=cap_mb)
     vault.writer.write_attachment.return_value = WriteResult("p.png", created=True)
     result = await stub_tools.call("fetch", url=_URL, path="p.png", if_match="e")
     assert result.structured_content == {
@@ -218,7 +218,7 @@ async def test_a_failed_download_saves_nothing_and_says_what_to_do(
 ) -> None:
     told, level = outcome
     download.side_effect = raised
-    stub_tools.vault.max_attachment_size_mb = 1.0
+    stub_tools.configure(max_attachment_size_mb=1.0)
     secret = "https://user:hunter2@example.com/x?sig=SECRET"
     with caplog.at_level(logging.INFO):
         result = await stub_tools.call("fetch", url=secret, path="p.png")

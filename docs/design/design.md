@@ -4619,6 +4619,11 @@ settings and the server's defaults, so a caller names only what differs.
 and fails when one of them names the server's configuration, in an annotation
 too.
 
+``VaultSettings`` holds only what the library acts on (#3198). A setting that
+only a tool or a command reads stays in the server's configuration, and the
+tool reads it there: the attachment size limit of ``read``, ``write`` and
+``fetch``, and whether the write tools report unresolved links.
+
 ```python
 class Vault:
     def __init__(

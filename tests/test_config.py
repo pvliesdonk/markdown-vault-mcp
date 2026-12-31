@@ -362,16 +362,6 @@ class TestReportUnresolvedLinks:
                 f"Expected False for {val!r}"
             )
 
-    def test_reaches_vault_settings(self) -> None:
-        settings = to_vault_settings(
-            ProjectConfig(
-                version_control="none",
-                source_dir=Path("/tmp/vault"),
-                report_unresolved_links=True,
-            )
-        )
-        assert settings.report_unresolved_links is True
-
 
 @pytest.mark.small
 class TestLoadConfig:
@@ -456,7 +446,6 @@ class TestVaultAssembly:
         assert settings.required_frontmatter == ("title",)
         assert settings.exclude_patterns == (".obsidian/**",)
         assert settings.attachment_extensions is None
-        assert settings.max_attachment_size_mb == 1.0
         assert settings.git_pull_interval_s == 0
         assert instances.embedding_provider is fake
         # The resolved provider's context length drives the chunk char cap (#649).
@@ -881,15 +870,13 @@ class TestAttachmentConfig:
     def test_attachment_config_passed_through_to_vault_settings(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """to_vault_settings() includes attachment_extensions and max_attachment_size_mb."""
+        """to_vault_settings() includes attachment_extensions."""
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_VERSION_CONTROL", "none")
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", "/tmp/vault")
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_ATTACHMENT_EXTENSIONS", "pdf,png")
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB", "5.0")
         config = ProjectConfig.from_env()
         settings = to_vault_settings(config)
         assert settings.attachment_extensions == ("pdf", "png")
-        assert settings.max_attachment_size_mb == 5.0
 
 
 @pytest.mark.small
