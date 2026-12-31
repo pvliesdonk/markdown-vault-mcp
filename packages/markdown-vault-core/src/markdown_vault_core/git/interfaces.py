@@ -410,7 +410,7 @@ class Syncer(Protocol):
 
 @runtime_checkable
 class Versioner(Protocol):
-    """Records the vault's writes: one at a time, or one tool call at a time.
+    """Records the vault's writes: one at a time, or one group at a time.
 
     The whole of what the write-callback dispatcher asks of a store, declared
     here so a store written to this protocol gets exactly the dispatch it
@@ -450,10 +450,10 @@ class Versioner(Protocol):
 
     @property
     def accepts_batch(self) -> bool:
-        """Whether one tool call's writes are recorded together.
+        """Whether the writes of one group are recorded together.
 
-        True: the dispatcher holds the writes a tool call fires and hands
-        them to :meth:`on_write_batch` once, when the call ends or a pull
+        True: the dispatcher holds the writes a group fires and hands
+        them to :meth:`on_write_batch` once, when the group ends or a pull
         needs them recorded first.  False: nothing is held, and every write
         reaches :meth:`__call__` as it arrives.
         """
@@ -486,7 +486,7 @@ class Versioner(Protocol):
         """Record one write.
 
         Called for every write when :attr:`accepts_batch` is false, and for
-        a write outside any tool call when it is true.
+        a write outside any group when it is true.
 
         Args:
             path: The file that changed.
@@ -511,14 +511,14 @@ class Versioner(Protocol):
         primary_paths: frozenset[Path] | None = None,
         written_bytes: Sequence[bytes | None] | None = None,
     ) -> None:
-        """Record every write one tool call fired, as one change.
+        """Record every write of one group, as one change.
 
         Never called on a store whose :attr:`accepts_batch` is false; such a
         store still defines it, and may leave the body empty.
 
         Args:
             items: The writes, in the order they were fired; never empty.
-            tool_name: The tool that produced them.
+            tool_name: The group's label.
             primary_paths: The paths written outside secondary maintenance.
                 Passed only when :attr:`accepts_primary_paths` is true.
             written_bytes: One entry per item, in the items' order: the

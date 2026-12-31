@@ -386,7 +386,7 @@ class WriteCallbackDispatcher:
         Raises:
             InvalidRequestError: If *label* is blank or longer than one line.
         """
-        if len(label.splitlines()) != 1 or not label.strip():
+        if label.splitlines() != [label] or not label.strip():
             raise InvalidRequestError(
                 f"label {label!r} must be one line that is not blank."
             )

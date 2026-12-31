@@ -157,7 +157,7 @@ class TestScopeBinding:
             left_running = contextvars.copy_context()
         assert left_running.run(self._label, owner) is None
 
-    @pytest.mark.parametrize("label", ["", "  ", "two\nlines", "line\n\n"])
+    @pytest.mark.parametrize("label", ["", "  ", "two\nlines", "line\n"])
     def test_a_label_that_is_not_one_line_is_refused(self, label: str) -> None:
         dispatcher = WriteCallbackDispatcher(None)
         with pytest.raises(InvalidRequestError, match="one line"):

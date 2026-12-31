@@ -8128,13 +8128,13 @@ manager that records the writes made inside it as one change (#3200).
 inside one, with the tool name as the label; when there is no vault to ask, the
 call runs without a group. The operation binds a `CommitScope` — a
 process-unique token, the label and the dispatcher that opened it — and
-`WriteCallbackDispatcher.fire` snapshots it into the queue item. The worker buffers writes by token and dispatches each group once, via
-`on_write_batch`, for a store that declares `accepts_batch` on the
-`Versioner` protocol and for a plain callback that set the attribute
-(`ACCEPTS_BATCH_ATTR`), producing one commit
-subject of the form `<label>: N files` — or the single-file `<operation>: <path>`
-subject when the call staged exactly one path. Folder moves name their source
-and destination instead.
+`WriteCallbackDispatcher.fire` snapshots it into the queue item. The worker
+buffers writes by token and dispatches each group once, via `on_write_batch`,
+for a store that declares `accepts_batch` on the `Versioner` protocol and for a
+plain callback that set the attribute (`ACCEPTS_BATCH_ATTR`), producing one
+commit subject of the form `<label>: N files` — or the single-file
+`<operation>: <path>` subject when the call staged exactly one path. Folder
+moves name their source and destination instead.
 
 The bytes a write stored travel with it through a third opt-in,
 `ACCEPTS_WRITTEN_BYTES_ATTR` (`accepts_written_bytes`, #2726), so whatever
