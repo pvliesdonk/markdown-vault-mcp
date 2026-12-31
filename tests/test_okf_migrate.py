@@ -218,6 +218,7 @@ class TestConvertLinks:
         vault.index.reindex()
         result = vault.writer.okf_convert_links()
         assert (result.files_changed, result.links_converted) == (1, 1)
+        assert result.links_skipped == 2
         assert (source_dir / "note.md").read_text(encoding="utf-8") == broken
 
     def test_unresolvable_wikilink_skipped(self, vault: Vault) -> None:

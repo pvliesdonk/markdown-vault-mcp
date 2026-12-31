@@ -514,7 +514,8 @@ class TestPipelines:
         assert fts.get_note("note.md") is None
         # ...but the path is distinguishable from a deletion.
         tomb = fts.get_tombstone("note.md")
-        assert tomb is not None and tomb["skip_category"] == "encoding_error"
+        assert tomb is not None
+        assert tomb["skip_category"] == "encoding_error"
         # Lockstep with the get_index_status registry.
         assert [s.category for s in mgr.skipped_files()] == ["encoding_error"]
 

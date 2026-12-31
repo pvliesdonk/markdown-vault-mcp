@@ -1442,8 +1442,9 @@ class OkfConvertResult:
     Attributes:
         files_changed: Notes whose body was rewritten.
         links_converted: Wikilink occurrences turned into markdown links.
-        links_skipped: Unresolvable wikilink occurrences left untouched
-            (their target is not indexed, so no root-absolute path exists).
+        links_skipped: Wikilink occurrences left untouched: unresolvable ones
+            (their target is not indexed, so no root-absolute path exists),
+            and all in a note whose frontmatter does not parse (#3225).
             A wikilink naming an attachment is not a link and is not
             counted here (#1333).
         notes_scanned: Notes examined.

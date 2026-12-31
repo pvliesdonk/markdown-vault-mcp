@@ -218,8 +218,8 @@ from what it read, or judges it by its properties, passes the note through
 `managers.document.require_frontmatter`, which refuses it: the OKF index and
 log tools, and `okf_navigation`. `okf_convert_links` leaves such a note as it
 is and goes on with the rest, because a wikilink in the block may be the value
-of a property. Its title is the first heading in the file, one inside the
-block included: a heading in prose and a YAML comment look the same there, and
+of a property; its links count in `links_skipped`. Its title is the first
+heading in the file, one inside the block included: a heading in prose and a YAML comment look the same there, and
 the server does not guess which it was. `summarize` works from the text, so it
 includes the note. The `okf` annotation is left out, because it would report
 every record as missing. A value that does not fit its type tag, such as a

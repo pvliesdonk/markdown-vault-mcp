@@ -158,14 +158,15 @@ class OkfMigrationManager:
                 note_content = self._doc_mgr.read(note.path)
                 if note_content is None:  # pragma: no cover - deleted mid-scan
                     continue
+                new_content, n_conv, n_skip = convert_wikilinks_to_markdown(
+                    note_content.content, outlinks
+                )
                 if note_content.frontmatter_error is not None:
                     # A wikilink in the broken block may be a property's value,
                     # so the note waits for its repair (#3225).
                     unread += 1
+                    skipped += n_conv + n_skip
                     continue
-                new_content, n_conv, n_skip = convert_wikilinks_to_markdown(
-                    note_content.content, outlinks
-                )
                 converted += n_conv
                 skipped += n_skip
                 if new_content != note_content.content:
