@@ -86,6 +86,11 @@ class TestChangeAuthor:
         with change_author(name="Ann", email=blank):
             assert _named() == ("Ann", None)
 
+    def test_blanks_around_a_part_are_dropped(self) -> None:
+        """Otherwise one person counts as two authors and splits a group."""
+        with change_author(name=" Ann ", email="ann@example.com\n"):
+            assert _named() == ("Ann", "ann@example.com")
+
     def test_an_inner_block_replaces_the_author_whole(self) -> None:
         with change_author(name="Ann", email="ann@example.com"):
             with change_author(name="Bo"):

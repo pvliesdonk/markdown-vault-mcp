@@ -135,8 +135,9 @@ def change_author(
     author than the one before it starts a new change with the same label.
 
     Args:
-        name: The author's name. A blank one counts as left out.
-        email: The author's email address. A blank one counts as left out.
+        name: The author's name. Blanks around it are dropped, and a blank one
+            counts as left out.
+        email: The author's email address, treated the same way.
 
     Yields:
         Control while the author is set.
@@ -153,8 +154,8 @@ def change_author(
 
 
 def _given(value: str | None) -> str | None:
-    """Return *value*, or ``None`` when it is blank."""
-    return value if value and value.strip() else None
+    """Return *value* without surrounding blanks, or ``None`` when that is all."""
+    return (value or "").strip() or None
 
 
 def same_author(one: Principal | None, other: Principal | None) -> bool:
