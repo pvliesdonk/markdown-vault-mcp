@@ -8938,7 +8938,12 @@ do instead is #1395). The rules:
   repository-relative path) and `x-markdown-vault-mcp-conflict-date` in the
   frontmatter of both, written as the earlier resolver wrote them
   (`tests/fixtures/conflict_frontmatter_expected.json` is its captured
-  output); a note whose every line ends in CRLF keeps CRLF. Any other file,
+  output); a note whose every line ends in CRLF keeps CRLF. A version whose
+  frontmatter cannot be read as keys (YAML that does not parse, a list, a
+  comment alone, a block that never closes), or not written back, is its stored object, without
+  the two keys (#2553): a new block would push the author's into the body, or
+  lose it. That logs `git_conflict_note_left_unmarked` at WARNING. Each version
+  is judged by itself, so a readable one still gets the keys. Any other file,
   and a note that is not UTF-8 on either side, is the two stored objects
   unchanged, with no frontmatter and no re-hashing.
 - `removed`: the other copy's side stands. Removed there, the path is gone

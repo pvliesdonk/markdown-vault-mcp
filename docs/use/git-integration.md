@@ -555,7 +555,11 @@ same merge commit settles it, following the Syncthing-style flow of
   pull ran, however many local commits changed it.
 - For a Markdown note, both files get two frontmatter keys:
   `x-markdown-vault-mcp-conflict-with` names the other file of the pair, and
-  `x-markdown-vault-mcp-conflict-date` holds the time of the pull.
+  `x-markdown-vault-mcp-conflict-date` holds the time of the pull. A version
+  whose frontmatter cannot be read, such as one with a YAML error, is kept
+  exactly as it was, without the keys, and the server logs
+  `git_conflict_note_left_unmarked`. The other version still gets them if its
+  own frontmatter can be read.
 - Any other file is kept byte for byte, with nothing added to either copy.
   That covers images and other attachments, and a Markdown note that is not
   valid UTF-8.

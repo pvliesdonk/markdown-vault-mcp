@@ -1,6 +1,6 @@
 {
   "when": "2026-12-08T09:30:15+00:00",
-  "message": "conflict: saved 9 MCP version(s) for manual reconciliation\n\nnote.conflict-mcp-20261208-093015.md, plain.conflict-mcp-20261208-093015.md, projects/alpha/plan.conflict-mcp-20261208-093015.md, broken.conflict-mcp-20261208-093015.md, broken2.conflict-mcp-20261208-093015.md, again.conflict-mcp-20261208-093015.md, journée.conflict-mcp-20261208-093015.md, empty.conflict-mcp-20261208-093015.md, v1.2.notes.conflict-mcp-20261208-093015.md\n\n",
+  "message": "conflict: saved 7 MCP version(s) for manual reconciliation\n\nnote.conflict-mcp-20261208-093015.md, plain.conflict-mcp-20261208-093015.md, projects/alpha/plan.conflict-mcp-20261208-093015.md, again.conflict-mcp-20261208-093015.md, journée.conflict-mcp-20261208-093015.md, empty.conflict-mcp-20261208-093015.md, v1.2.notes.conflict-mcp-20261208-093015.md\n\n",
   "cases": [
     {
       "name": "both-frontmatter",
@@ -28,24 +28,6 @@
       "sibling_path": "projects/alpha/plan.conflict-mcp-20261208-093015.md",
       "sibling": "---\nstatus: draft\nx-markdown-vault-mcp-conflict-with: projects/alpha/plan.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\nlocal",
       "original": "---\nstatus: final\nx-markdown-vault-mcp-conflict-with: projects/alpha/plan.conflict-mcp-20261208-093015.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\nremote"
-    },
-    {
-      "name": "unparsable-local",
-      "path": "broken.md",
-      "here": "---\ntitle: [unclosed\n---\nlocal body\n",
-      "there": "---\ntitle: fine\n---\nremote body\n",
-      "sibling_path": "broken.conflict-mcp-20261208-093015.md",
-      "sibling": "---\nx-markdown-vault-mcp-conflict-with: broken.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\n---\ntitle: [unclosed\n---\nlocal body",
-      "original": "---\ntitle: fine\nx-markdown-vault-mcp-conflict-with: broken.conflict-mcp-20261208-093015.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\nremote body"
-    },
-    {
-      "name": "unparsable-remote",
-      "path": "broken2.md",
-      "here": "---\ntitle: fine\n---\nlocal body\n",
-      "there": "---\ntitle: [unclosed\n---\nremote body\n",
-      "sibling_path": "broken2.conflict-mcp-20261208-093015.md",
-      "sibling": "---\ntitle: fine\nx-markdown-vault-mcp-conflict-with: broken2.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\nlocal body",
-      "original": "---\nx-markdown-vault-mcp-conflict-with: broken2.conflict-mcp-20261208-093015.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\n---\ntitle: [unclosed\n---\nremote body"
     },
     {
       "name": "existing-keys",

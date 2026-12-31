@@ -5,8 +5,9 @@ from __future__ import annotations
 import datetime
 import json
 import logging
+import sys
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -17,6 +18,9 @@ from markdown_vault_mcp.git.conflict import (
     conflict_message,
     resolve_conflicts,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 pytestmark = pytest.mark.small
 
@@ -159,21 +163,110 @@ def test_a_byte_order_mark_is_not_part_of_the_note() -> None:
     assert kept is not None and kept.startswith(b"---\ntitle: Ours\n")
 
 
-def test_frontmatter_that_cannot_be_read_is_kept_as_body_and_logged(
+_UNREADABLE = b"\xef\xbb\xbf---\r\ntitle: [unclosed\r\n---\r\n\r\nbody\r\n\r\n"
+
+
+def test_a_local_version_with_unreadable_frontmatter_is_kept_as_stored(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """New keys would push the author's own into the body (#2553)."""
+    with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
+        decided = _decide(
+            Conflict("n.md", "contents", None, _OURS, _THEIRS),
+            _UNREADABLE,
+            b"theirs\n",
+        )
+
+    sibling = f"n.conflict-mcp-{_STAMP}.md"
+    original, kept = decided.standing
+    assert kept == Standing(sibling, _OURS)
+    assert original.content is not None
+    assert f"conflict-with: {sibling}\n".encode() in original.content
+    assert [(r.msg.split()[0], r.args) for r in caplog.records] == [
+        ("git_conflict_note_left_unmarked", (sibling,))
+    ]
+
+
+def test_a_remote_version_with_unreadable_frontmatter_stands_as_stored(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
-        _decide(
-            Conflict("n.md", "contents", None, _OURS, _THEIRS),
-            b"---\ntitle: [unclosed\n---\nours\n",
-            b"---\ntitle: [unclosed\n---\ntheirs\n",
+        decided = _decide(
+            Conflict("n.md", "contents", None, _OURS, _THEIRS), b"ours\n", _UNREADABLE
         )
 
-    warned = [(r.msg.split()[0], r.args) for r in caplog.records]
-    assert warned == [
-        ("git_conflict_frontmatter_parse_failed", (f"n.conflict-mcp-{_STAMP}.md",)),
-        ("git_conflict_original_frontmatter_parse_failed", ("n.md",)),
+    original, kept = decided.standing
+    assert original == Standing("n.md", _THEIRS)
+    assert kept.content is not None
+    assert b"conflict-with: n.md\n" in kept.content
+    assert [(r.msg.split()[0], r.args) for r in caplog.records] == [
+        ("git_conflict_note_left_unmarked", ("n.md",))
     ]
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        pytest.param(b"---\n- a\n- b\n---\nbody\n", id="a-list"),
+        pytest.param(b"---\n# a comment\n---\nbody\n", id="a-comment"),
+        pytest.param(b"---\ntitle: x\nno closing line\n", id="never-closed"),
+        pytest.param(b'{\n"a": 1,\n}\nbody\n', id="json-that-does-not-parse"),
+        pytest.param(b"---\ncontent: x\n---\nbody\n", id="a-key-named-content"),
+        pytest.param(b"---\n1: a\n---\nbody\n", id="a-key-that-is-a-number"),
+        pytest.param(b"---\na: !!timestamp foo\n---\nbody\n", id="a-bad-timestamp"),
+    ],
+)
+def test_frontmatter_that_cannot_be_rewritten_is_kept_as_stored(note: bytes) -> None:
+    """The parser drops a list without an error, and the note lost it."""
+    decided = _decide(
+        Conflict("n.md", "contents", None, _OURS, _THEIRS), note, b"theirs\n"
+    )
+
+    assert decided.standing[1] == Standing(f"n.conflict-mcp-{_STAMP}.md", _OURS)
+
+
+@pytest.fixture
+def default_recursion_limit() -> Iterator[None]:
+    """Python's own limit, which mypy raises when another test runs it here."""
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(1000)
+    yield
+    sys.setrecursionlimit(limit)
+
+
+@pytest.mark.usefixtures("default_recursion_limit")
+def test_frontmatter_nested_too_deep_to_write_is_kept_as_stored() -> None:
+    note = b"---\na: " + b"[" * 500 + b"]" * 500 + b"\n---\nbody\n"
+
+    decided = _decide(
+        Conflict("n.md", "contents", None, _OURS, _THEIRS), note, b"theirs\n"
+    )
+
+    assert decided.standing[1] == Standing(f"n.conflict-mcp-{_STAMP}.md", _OURS)
+
+
+@pytest.mark.parametrize("note", [b"---\n---\nbody\n", b"---\n\n---\nbody\n"])
+def test_an_empty_block_gets_the_keys(note: bytes) -> None:
+    decided = _decide(
+        Conflict("n.md", "contents", None, _OURS, _THEIRS), note, b"theirs\n"
+    )
+
+    assert (
+        decided.standing[1].content
+        == (
+            "---\nx-markdown-vault-mcp-conflict-with: n.md\n"
+            f"x-markdown-vault-mcp-conflict-date: '{_DATE}'\n---\n\nbody"
+        ).encode()
+    )
+
+
+def test_an_unreadable_note_the_other_copy_removed_is_kept_as_stored() -> None:
+    decided = _decide(Conflict("n.md", "removed", _OURS, _OURS, None), _UNREADABLE)
+
+    assert decided.standing == (
+        Standing("n.md"),
+        Standing(f"n.conflict-mcp-{_STAMP}.md", _OURS),
+    )
 
 
 def test_a_file_the_other_copy_removed_is_gone_and_kept_beside() -> None:
