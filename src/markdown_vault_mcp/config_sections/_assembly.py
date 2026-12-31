@@ -20,10 +20,6 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from markdown_vault_core._identity import (
-    configure_identity_claims,
-    configure_service_subjects,
-)
 from markdown_vault_core.embed_text import check_embed_input
 from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_core.utils.fs import is_directory
@@ -32,6 +28,10 @@ from markdown_vault_core.vault_settings import (
     VaultSettings,
 )
 from markdown_vault_mcp._env import parse_bool as _parse_bool
+from markdown_vault_mcp._token_identity import (
+    configure_identity_claims,
+    configure_service_subjects,
+)
 
 if TYPE_CHECKING:
     from markdown_vault_core.git.interfaces import VersionedStore

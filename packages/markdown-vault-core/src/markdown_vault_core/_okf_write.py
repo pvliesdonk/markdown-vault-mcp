@@ -21,12 +21,12 @@ Actor resolution rules (design §6):
 - a tool actor ``markdown-vault-mcp/<version>`` otherwise (service credentials,
   unauthenticated callers, or a non-tool write with no request identity).
 
-Those rules are applied once, in :mod:`markdown_vault_core._identity` —
-including that a caller without a token has no human identity even when
-``get_subject()`` returns the no-auth sentinel ``"local"``. An actual token
-subject with that spelling is distinct. This module is given a ``Principal``
-and never looks one up (#1231, #2018); a second copy of the rules is a second
-thing to keep in agreement.
+What makes a principal human is decided by whoever makes it; the server's
+rules are in :mod:`markdown_vault_mcp._token_identity`, including that a caller
+without a token has no human identity even when ``get_subject()`` returns the
+no-auth sentinel ``"local"``. An actual token subject with that spelling is
+distinct. This module is given a ``Principal`` and never looks one up (#1231,
+#2018); a second copy of the rules is a second thing to keep in agreement.
 """
 
 from __future__ import annotations
@@ -53,10 +53,11 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 #: The subject recorded for an unattributable elicit-mode verification. Shares
-#: its spelling with the ``get_subject()`` sentinel that :mod:`._identity`
-#: treats as *no human identity*, but the role here is the opposite: this is a
-#: value deliberately stamped (``human:local``), not one detected and
-#: discarded. Kept separate so narrowing one never silently moves the other.
+#: its spelling with the ``get_subject()`` sentinel that the server's
+#: ``_token_identity`` treats as *no human identity*, but the role here is the
+#: opposite: this is a value deliberately stamped (``human:local``), not one
+#: detected and discarded. Kept separate so narrowing one never silently moves
+#: the other.
 _LOCAL_SUBJECT = "local"
 
 
@@ -158,8 +159,7 @@ def resolve_human_subject(principal: Principal) -> str | None:
     """Return *principal*'s human subject, or ``None`` if unattributable.
 
     Used by ``okf_verify`` to decide whether a verification is attributable.
-    What counts as human is decided where the principal is made
-    (:func:`~markdown_vault_core._identity.principal_from_claims`, #1231), so
+    What counts as human is decided where the principal is made (#1231), so
     this reads only its ``kind``.
 
     Args:

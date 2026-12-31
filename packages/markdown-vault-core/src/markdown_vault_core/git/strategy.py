@@ -328,9 +328,7 @@ class GitWriteStrategy:
     field.
 
     Author identity arrives per write as a resolved ``principal``. OIDC
-    claim-key registration belongs to
-    :func:`markdown_vault_core._identity.configure_identity_claims`, not this
-    constructor (#1236).
+    claims are read by whoever makes that principal, not here (#1236).
 
     Whoever builds the strategy owns it: retain a reference and call
     :meth:`close` after ``Vault.close()``, so the final push flushes behind

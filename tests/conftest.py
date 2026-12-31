@@ -103,10 +103,10 @@ def _reset_identity_registration() -> Iterator[None]:
     from config would leak them into every later principal resolution.
     """
     yield
-    from markdown_vault_core import _identity
+    from markdown_vault_mcp import _token_identity
 
-    _identity.configure_identity_claims(name_claim=None, email_claim=None)
-    _identity.configure_service_subjects(None)
+    _token_identity.configure_identity_claims(name_claim=None, email_claim=None)
+    _token_identity.configure_service_subjects(None)
 
 
 @pytest.fixture
