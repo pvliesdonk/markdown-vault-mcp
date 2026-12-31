@@ -86,7 +86,7 @@ def vault(tmp_path: Path) -> Iterator[Vault]:
 
 
 def _archive(vault: Vault, folder: str = "") -> zipfile.ZipFile:
-    result = build_okf_bundle(vault, _config(vault.source_dir), folder=folder)
+    result = build_okf_bundle(vault, folder=folder)
     return zipfile.ZipFile(io.BytesIO(result.data))
 
 
@@ -128,7 +128,7 @@ def test_rewrites_links_only_in_notes_the_index_holds(vault: Vault) -> None:
 
 @pytest.mark.medium
 def test_counts_the_members_it_writes(vault: Vault) -> None:
-    result = build_okf_bundle(vault, _config(vault.source_dir), folder="")
+    result = build_okf_bundle(vault, folder="")
     assert (result.notes, result.attachments, result.excluded) == (8, 1, 0)
 
 
@@ -149,8 +149,7 @@ def test_leaves_out_a_dot_path_the_store_serves(tmp_path: Path) -> None:
     try:
         col.index.build_index()
         assert any(d.path == ".claude/notes.md" for d in col.reader.list_documents())
-        config = ProjectConfig(source_dir=root, read_only=False)
-        result = build_okf_bundle(col, config, folder="")
+        result = build_okf_bundle(col, folder="")
         names = zipfile.ZipFile(io.BytesIO(result.data)).namelist()
         assert names == ["a.md"]
         assert result.excluded == 1
@@ -173,9 +172,9 @@ def test_refuses_an_incomplete_walk(
 ) -> None:
     _incomplete(vault, monkeypatch)
     with pytest.raises(VaultUnavailableError, match="the whole vault"):
-        build_okf_bundle(vault, _config(vault.source_dir), folder="")
+        build_okf_bundle(vault, folder="")
     with pytest.raises(VaultUnavailableError, match="'drafts'"):
-        build_okf_bundle(vault, _config(vault.source_dir), folder="drafts")
+        build_okf_bundle(vault, folder="drafts")
 
 
 @pytest.mark.medium
@@ -185,7 +184,7 @@ def test_refuses_a_folder_it_cannot_read(vault: Vault) -> None:
     locked.chmod(0)
     try:
         with pytest.raises(VaultUnavailableError):
-            build_okf_bundle(vault, _config(vault.source_dir), folder="")
+            build_okf_bundle(vault, folder="")
     finally:
         locked.chmod(0o700)
 
@@ -197,7 +196,7 @@ def test_refuses_a_member_it_cannot_read(vault: Vault) -> None:
     locked.chmod(0)
     try:
         with pytest.raises(VaultUnavailableError, match=r"'b\.md'"):
-            build_okf_bundle(vault, _config(vault.source_dir), folder="")
+            build_okf_bundle(vault, folder="")
     finally:
         locked.chmod(0o600)
 
@@ -226,8 +225,7 @@ def test_an_empty_vault_exports_an_empty_bundle(tmp_path: Path) -> None:
     col = Vault(source_dir=root, settings=VaultSettings(read_only=False))
     try:
         col.index.build_index()
-        config = ProjectConfig(source_dir=root, read_only=False)
-        result = build_okf_bundle(col, config, folder="")
+        result = build_okf_bundle(col, folder="")
         assert zipfile.ZipFile(io.BytesIO(result.data)).namelist() == []
     finally:
         col.close()

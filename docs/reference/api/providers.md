@@ -14,10 +14,15 @@ library without adding the source checkout to their search path.
 ## Quick Start
 
 ```python { .fragment }
-from markdown_vault_mcp.providers import get_embedding_provider
+from markdown_vault_mcp.providers import (
+    EmbeddingProviderSettings,
+    get_embedding_provider,
+)
 
-# Auto-detect based on environment variables
-provider = get_embedding_provider()
+# Name a provider, or call get_embedding_provider() to detect one
+provider = get_embedding_provider(
+    EmbeddingProviderSettings(provider="ollama", ollama_model="nomic-embed-text")
+)
 
 # Embed a batch of texts
 vectors = provider.embed(["hello world", "example text"])
@@ -26,22 +31,23 @@ print(f"Dimension: {provider.dimension}")
 
 ## Provider Selection
 
-The `get_embedding_provider()` function auto-detects the best available provider:
+`get_embedding_provider()` reads no environment variables: everything it uses
+is in the `EmbeddingProviderSettings` you pass. Set `provider` to `"openai"`,
+`"voyage"`, `"ollama"` or `"fastembed"` to choose one. Without it, the function
+takes the first provider available:
 
-1. **OpenAI** (if `OPENAI_API_KEY` is set)
-2. **Ollama** (if `OLLAMA_HOST` is reachable)
+1. **OpenAI** (if `openai_api_key` is set)
+2. **Ollama** (if a server answers at `ollama_host`)
 3. **FastEmbed** (if the package is installed)
 
-Override with `MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER=openai|voyage|ollama|fastembed`.
-For OpenAI-compatible APIs, set `OPENAI_BASE_URL` and
-`OPENAI_EMBEDDING_MODEL`, or the prefixed equivalents
-`MARKDOWN_VAULT_MCP_OPENAI_BASE_URL` and
-`MARKDOWN_VAULT_MCP_OPENAI_EMBEDDING_MODEL`.
+For another OpenAI-compatible API, set `openai_base_url` and `openai_model`.
 
 `voyage` is a preset over the same OpenAI-compatible transport, pinned to
-`https://api.voyageai.com/v1` and configured with `VOYAGE_API_KEY` and
-`MARKDOWN_VAULT_MCP_VOYAGE_MODEL`. It is never auto-detected: select it
-explicitly.
+`https://api.voyageai.com/v1` and configured with `voyage_api_key` and
+`voyage_model`. It is never auto-detected: select it explicitly.
+
+The MCP server fills these settings from its environment variables, which are
+in the [configuration reference](../configuration.md).
 
 ## Documents and Queries
 
@@ -73,6 +79,8 @@ which the vector sidecar records next to the provider and model names.
 ::: markdown_vault_mcp.providers.VoyageProvider
 
 ::: markdown_vault_mcp.providers.FastEmbedProvider
+
+::: markdown_vault_mcp.providers.EmbeddingProviderSettings
 
 ::: markdown_vault_mcp.providers.get_embedding_provider
 <!-- vale on -->

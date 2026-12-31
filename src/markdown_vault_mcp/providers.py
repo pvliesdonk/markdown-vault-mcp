@@ -19,19 +19,17 @@ shape their responses, Gemini's missing ``index`` included, is recorded in
 ``docs/design/reference/openai-compatible-embeddings.md``.
 
 Use :func:`get_embedding_provider` to auto-detect and return the best
-available provider based on a :class:`ProjectConfig` instance.
+available provider, or the one :class:`EmbeddingProviderSettings` names.
 """
 
 from __future__ import annotations
 
 import logging
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass, field
+from typing import Any
 
 from markdown_vault_mcp.exceptions import ConfigurationError
-
-if TYPE_CHECKING:
-    from markdown_vault_mcp.config import ProjectConfig
 
 logger = logging.getLogger(__name__)
 
@@ -795,9 +793,11 @@ class FastEmbedProvider(EmbeddingProvider):
     time so that it does not need to be installed unless this provider is used.
     """
 
+    _DEFAULT_MODEL = "BAAI/bge-small-en-v1.5"
+
     def __init__(
         self,
-        model_name: str = "BAAI/bge-small-en-v1.5",
+        model_name: str = _DEFAULT_MODEL,
         cache_dir: str | None = None,
     ) -> None:
         """Initialise FastEmbed model.
@@ -885,8 +885,49 @@ class FastEmbedProvider(EmbeddingProvider):
         return _FASTEMBED_CONTEXT_LENGTHS.get(self._model_name)
 
 
-def _explicit_provider(name: str, config: ProjectConfig) -> EmbeddingProvider:
-    """Build the provider named by ``EMBEDDING_PROVIDER``.
+@dataclass(frozen=True)
+class EmbeddingProviderSettings:
+    """Which embedding provider to build, and each provider's own settings.
+
+    Only the chosen provider's settings are read. Without a choice,
+    :func:`get_embedding_provider` detects a provider.
+
+    Attributes:
+        provider: ``"openai"``, ``"voyage"``, ``"ollama"`` or
+            ``"fastembed"``; ``None`` (default) detects one.
+        ollama_host: Base URL of the Ollama server.
+        ollama_model: Ollama embedding model.
+        ollama_cpu_only: Request CPU-only inference from Ollama.
+        openai_api_key: Key for the OpenAI-compatible API. Setting it makes
+            detection choose OpenAI. Left out of the ``repr``.
+        openai_base_url: Base URL of the OpenAI-compatible API.
+        openai_model: OpenAI embedding model.
+        voyage_api_key: Voyage API key. Left out of the ``repr``.
+        voyage_model: Voyage embedding model.
+        fastembed_model: FastEmbed model identifier.
+        fastembed_cache_dir: FastEmbed model cache directory; ``None`` uses
+            FastEmbed's own.
+        timeout: Per-request timeout in seconds for the API providers.
+    """
+
+    provider: str | None = None
+    ollama_host: str = "http://localhost:11434"
+    ollama_model: str = "nomic-embed-text"
+    ollama_cpu_only: bool = False
+    openai_api_key: str | None = field(default=None, repr=False)
+    openai_base_url: str = OpenAIProvider._BASE_URL
+    openai_model: str = OpenAIProvider._MODEL
+    voyage_api_key: str | None = field(default=None, repr=False)
+    voyage_model: str = VoyageProvider._MODEL
+    fastembed_model: str = FastEmbedProvider._DEFAULT_MODEL
+    fastembed_cache_dir: str | None = None
+    timeout: float = 30.0
+
+
+def _explicit_provider(
+    name: str, settings: EmbeddingProviderSettings
+) -> EmbeddingProvider:
+    """Build the provider *settings* names explicitly.
 
     Split out of :func:`get_embedding_provider` so the explicit dispatch and
     the auto-detect probe stay independently readable as provider names are
@@ -894,7 +935,7 @@ def _explicit_provider(name: str, config: ProjectConfig) -> EmbeddingProvider:
 
     Args:
         name: Normalised (stripped, lower-cased) provider name; never empty.
-        config: Vault configuration containing embedding settings.
+        settings: Which provider to build, and each provider's own settings.
 
     Returns:
         An initialised :class:`EmbeddingProvider` instance.
@@ -905,34 +946,34 @@ def _explicit_provider(name: str, config: ProjectConfig) -> EmbeddingProvider:
     if name == "openai":
         logger.info("embedding_provider_selected provider=openai")
         return OpenAIProvider(
-            api_key=config.embeddings.openai_api_key or "",
-            base_url=config.embeddings.openai_base_url,
-            model=config.embeddings.openai_embedding_model,
-            timeout=config.embeddings.embed_timeout_s,
+            api_key=settings.openai_api_key or "",
+            base_url=settings.openai_base_url,
+            model=settings.openai_model,
+            timeout=settings.timeout,
         )
 
     if name == "voyage":
         logger.info("embedding_provider_selected provider=voyage")
         return VoyageProvider(
-            api_key=config.embeddings.voyage_api_key or "",
-            model=config.embeddings.voyage_model,
-            timeout=config.embeddings.embed_timeout_s,
+            api_key=settings.voyage_api_key or "",
+            model=settings.voyage_model,
+            timeout=settings.timeout,
         )
 
     if name == "ollama":
         logger.info("embedding_provider_selected provider=ollama")
         return OllamaProvider(
-            host=config.embeddings.ollama_host,
-            model=config.embeddings.ollama_model,
-            cpu_only=config.embeddings.ollama_cpu_only,
-            timeout=config.embeddings.embed_timeout_s,
+            host=settings.ollama_host,
+            model=settings.ollama_model,
+            cpu_only=settings.ollama_cpu_only,
+            timeout=settings.timeout,
         )
 
     if name == "fastembed":
         logger.info("embedding_provider_selected provider=%s", name)
         return FastEmbedProvider(
-            model_name=config.embeddings.fastembed_model,
-            cache_dir=config.embeddings.fastembed_cache_dir,
+            model_name=settings.fastembed_model,
+            cache_dir=settings.fastembed_cache_dir,
         )
 
     raise ConfigurationError(
@@ -941,14 +982,16 @@ def _explicit_provider(name: str, config: ProjectConfig) -> EmbeddingProvider:
     )
 
 
-def get_embedding_provider(config: ProjectConfig) -> EmbeddingProvider:
-    """Auto-detect and return an embedding provider from config.
+def get_embedding_provider(
+    settings: EmbeddingProviderSettings | None = None,
+) -> EmbeddingProvider:
+    """Build the embedding provider *settings* names, or detect one.
 
-    Checks ``config.embeddings.provider`` for an explicit selection. When
+    Checks ``settings.provider`` for an explicit selection. When
     that field is ``None``, probes for available providers in this order:
 
-    1. If ``config.embeddings.openai_api_key`` is set → :class:`OpenAIProvider`.
-    2. If Ollama is reachable at ``config.embeddings.ollama_host`` →
+    1. If ``settings.openai_api_key`` is set → :class:`OpenAIProvider`.
+    2. If Ollama is reachable at ``settings.ollama_host`` →
        :class:`OllamaProvider`.
     3. If ``fastembed`` can be imported →
        :class:`FastEmbedProvider`.
@@ -956,41 +999,42 @@ def get_embedding_provider(config: ProjectConfig) -> EmbeddingProvider:
 
     :class:`VoyageProvider` is deliberately absent from that probe: a
     ``VOYAGE_API_KEY`` exported for some other tool must not silently take over
-    an existing index. Select it explicitly with ``EMBEDDING_PROVIDER=voyage``.
+    an existing index. Select it explicitly with ``provider="voyage"``.
 
     Args:
-        config: Vault configuration containing embedding settings.
+        settings: Which provider to build, and each provider's own settings.
+            ``None`` uses the defaults, which detect a provider.
 
     Returns:
         An initialised :class:`EmbeddingProvider` instance.
 
     Raises:
         RuntimeError: If no provider is available and
-            ``config.embeddings.provider`` is not set, or if the explicitly
+            ``settings.provider`` is not set, or if the explicitly
             requested provider cannot be initialised.
-        ConfigurationError: If ``config.embeddings.provider`` is set to an
+        ConfigurationError: If ``settings.provider`` is set to an
             unrecognised value.
     """
-    explicit = (config.embeddings.provider or "").strip().lower()
+    settings = settings or EmbeddingProviderSettings()
+    explicit = (settings.provider or "").strip().lower()
 
     if explicit:
-        return _explicit_provider(explicit, config)
+        return _explicit_provider(explicit, settings)
 
     # Auto-detect: OpenAI API key present?
-    if config.embeddings.openai_api_key:
+    if settings.openai_api_key:
         logger.info(
             "embedding_provider_autodetected provider=openai reason=openai_api_key_set"
         )
         return OpenAIProvider(
-            api_key=config.embeddings.openai_api_key,
-            base_url=config.embeddings.openai_base_url,
-            model=config.embeddings.openai_embedding_model,
-            timeout=config.embeddings.embed_timeout_s,
+            api_key=settings.openai_api_key,
+            base_url=settings.openai_base_url,
+            model=settings.openai_model,
+            timeout=settings.timeout,
         )
 
-    # Auto-detect: Ollama reachable? (EmbeddingsConfig.__post_init__ already
-    # guarantees ollama_host is non-empty with no trailing slash.)
-    host = config.embeddings.ollama_host
+    # Auto-detect: Ollama reachable?
+    host = settings.ollama_host.rstrip("/")
     try:
         import httpx
 
@@ -1004,9 +1048,9 @@ def get_embedding_provider(config: ProjectConfig) -> EmbeddingProvider:
             )
             return OllamaProvider(
                 host=host,
-                model=config.embeddings.ollama_model,
-                cpu_only=config.embeddings.ollama_cpu_only,
-                timeout=config.embeddings.embed_timeout_s,
+                model=settings.ollama_model,
+                cpu_only=settings.ollama_cpu_only,
+                timeout=settings.timeout,
             )
     except Exception:
         logger.debug("ollama_unreachable host=%s", host)
@@ -1017,8 +1061,8 @@ def get_embedding_provider(config: ProjectConfig) -> EmbeddingProvider:
 
         logger.info("embedding_provider_autodetected provider=fastembed")
         return FastEmbedProvider(
-            model_name=config.embeddings.fastembed_model,
-            cache_dir=config.embeddings.fastembed_cache_dir,
+            model_name=settings.fastembed_model,
+            cache_dir=settings.fastembed_cache_dir,
         )
     except ImportError:
         logger.debug("fastembed_unavailable")

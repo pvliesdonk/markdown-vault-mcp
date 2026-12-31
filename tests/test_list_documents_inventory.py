@@ -17,7 +17,6 @@ from unittest.mock import Mock
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.fts_index import FTSIndex
 from markdown_vault_mcp.okf_bundle import build_okf_bundle
 from markdown_vault_mcp.types import ContentEntry, ContentListing, ListedNote
@@ -315,8 +314,7 @@ def _writable(tmp_path: Path) -> Vault:
 def test_the_export_holds_every_served_note(tmp_path: Path) -> None:
     col = _writable(tmp_path)
     try:
-        config = ProjectConfig(source_dir=col.source_dir, read_only=False)
-        result = build_okf_bundle(col, config, folder="")
+        result = build_okf_bundle(col, folder="")
         members = set(zipfile.ZipFile(io.BytesIO(result.data)).namelist())
         assert members == {"index.md", "a.md", "b.md", "bad.md", "binary.md"}
     finally:

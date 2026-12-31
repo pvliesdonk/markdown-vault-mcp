@@ -4611,7 +4611,13 @@ overrides use ``dataclasses.replace``; collaborators stay explicit.
 The dependency points one way (#3198): the server's configuration imports
 ``vault_settings.py``, and no field, method or annotation there names
 ``ProjectConfig``. The mapping between the two is the server's, in
-``_assembly.py``.
+``_assembly.py``. The backend factories follow the same rule:
+``get_embedding_provider`` takes ``EmbeddingProviderSettings`` and
+``get_summarizer`` takes ``SummarizerSettings``, each with every provider's
+settings and the server's defaults, so a caller names only what differs.
+``tests/test_library_imports.py`` follows the imports of the library's modules
+and fails when one of them names the server's configuration, in an annotation
+too.
 
 ```python
 class Vault:
@@ -6936,7 +6942,7 @@ repo as a side effect). The summarization backend sits behind a provider-neutral
 ``Summarizer`` abstraction (``summarizer.py``): ``OpenAISummarizer`` speaks the
 OpenAI-compatible chat-completions API (OpenAI, Ollama, Anthropic's compat
 endpoint, vLLM, ...) via a configurable base URL / API key / model, resolved by
-``get_summarizer(config)`` with the same explicit-provider-vs-auto-detect
+``get_summarizer(settings)`` with the same explicit-provider-vs-auto-detect
 posture as ``get_embedding_provider``. Enablement is key-or-base-URL: an API
 key (prefixed ``SUMMARIZE_OPENAI_API_KEY`` or bare ``OPENAI_API_KEY``) or an
 explicit ``SUMMARIZE_OPENAI_BASE_URL`` (keyless local endpoints such as

@@ -42,7 +42,6 @@ from markdown_vault_mcp.okf import convert_wikilinks_to_markdown, is_bundle_memb
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from markdown_vault_mcp.config import ProjectConfig
     from markdown_vault_mcp.vault import Vault
 
 logger = logging.getLogger(__name__)
@@ -129,16 +128,13 @@ def _note_bytes(vault: Vault, path: str, raw: bytes) -> bytes:
     return converted.encode("utf-8")
 
 
-def build_okf_bundle(
-    vault: Vault, config: ProjectConfig, *, folder: str = ""
-) -> OkfBundleResult:
+def build_okf_bundle(vault: Vault, *, folder: str = "") -> OkfBundleResult:
     """Build an OKF bundle zip of *folder* (or the whole vault) from live state.
 
     Args:
-        vault: The live vault: its content store enumerates the members and
-            its graph supplies the resolved outlinks for wikilink rewriting.
-        config: The project config, which supplies the vault root files are
-            read from.
+        vault: The live vault: its content store enumerates the members, its
+            graph supplies the resolved outlinks for wikilink rewriting, and
+            the files are read from its folder.
         folder: Vault-relative folder to scope the bundle to; ``""`` is the whole
             vault.
 
@@ -171,7 +167,7 @@ def build_okf_bundle(
             if not is_bundle_member_path(entry.path):
                 excluded += 1
                 continue
-            raw = _read_member(config.source_dir, entry.path)
+            raw = _read_member(vault.source_dir, entry.path)
             if raw is None:
                 continue
             if entry.kind == "note":

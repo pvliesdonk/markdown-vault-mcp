@@ -478,9 +478,7 @@ class VaultTransferSink:
                 f"bundle folder no longer available: {scope}"
             )
         try:
-            result = await asyncio.to_thread(
-                build_okf_bundle, vault, self._config, folder=scope
-            )
+            result = await asyncio.to_thread(build_okf_bundle, vault, folder=scope)
         except VaultUnavailableError as exc:
             logger.warning(
                 "transfer_download_bundle_unavailable scope=%s", scope or "(root)"

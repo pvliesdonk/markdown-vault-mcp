@@ -232,11 +232,9 @@ def test_the_bundle_export_names_no_dot_path(vault: Vault) -> None:
     import io
     import zipfile
 
-    from markdown_vault_mcp.config import ProjectConfig
     from markdown_vault_mcp.okf_bundle import build_okf_bundle
 
-    config = ProjectConfig(source_dir=vault.source_dir, okf_mode="on")
     names = zipfile.ZipFile(
-        io.BytesIO(build_okf_bundle(vault, config, folder="").data)
+        io.BytesIO(build_okf_bundle(vault, folder="").data)
     ).namelist()
     assert sorted(names) == ["note.md", "sub/a.md", "sub/pic.json"]

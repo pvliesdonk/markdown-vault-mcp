@@ -44,6 +44,11 @@ The library's settings no longer depend on the server's configuration. Change th
 | `markdown_vault_mcp.config_sections.vault_settings.VaultSettings` | `markdown_vault_mcp.vault.VaultSettings` |
 | any other name in `markdown_vault_mcp.config_sections.vault_settings` | the same name in `markdown_vault_mcp.vault_settings` |
 | `VaultSettings.from_project_config(config)` | `markdown_vault_mcp.config_sections._assembly.settings_from_config(config)`, with the same `embedding_context_length` argument |
+| `markdown_vault_mcp.providers.get_embedding_provider(config)` | `get_embedding_provider(EmbeddingProviderSettings(...))`, both from `markdown_vault_mcp.providers` |
+| `markdown_vault_mcp.summarizer.get_summarizer(config)` | `get_summarizer(SummarizerSettings(...))`, both from `markdown_vault_mcp.summarizer` |
+| `markdown_vault_mcp.okf_bundle.build_okf_bundle(vault, config, folder=...)` | `build_okf_bundle(vault, folder=...)` |
+
+In `EmbeddingProviderSettings`, two fields have other names than in the server's configuration: `openai_embedding_model` is `openai_model`, and `embed_timeout_s` is `timeout`.
 
 ## Migrating from 4.x
 
