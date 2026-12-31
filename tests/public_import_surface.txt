@@ -80,6 +80,18 @@ EditResult.path: str
 EditResult.replacements: int
 EditResult.unresolved_links: list[str] | None = None
 EmbedInput = 'body' | 'context' | 'context+fields'
+EmbeddingImportRefusal = 'no_provider' | 'in_memory' | 'same_store' | 'busy' | 'vault_empty' | 'no_source_path' | 'no_source_schema' | 'no_source_dsn' | 'source_not_configured' | 'source_empty' | 'identity_unknown' | 'identity_differs' | 'source_corrupt' | 'source_unavailable' | 'source_unsupported'
+EmbeddingImportRefused(MarkdownMCPError)
+EmbeddingImportReport
+EmbeddingImportReport.chunks: int
+EmbeddingImportReport.destination: str
+EmbeddingImportReport.dry_run: bool
+EmbeddingImportReport.embedded: int
+EmbeddingImportReport.failed_batches: int = 0
+EmbeddingImportReport.published: bool
+EmbeddingImportReport.refused_rows: int
+EmbeddingImportReport.reused: int
+EmbeddingImportReport.source: str
 EmbeddingProviderSettings
 EmbeddingProviderSettings.fastembed_cache_dir: str | None = None
 EmbeddingProviderSettings.fastembed_model: str = 'BAAI/bge-small-en-v1.5'
@@ -93,6 +105,12 @@ EmbeddingProviderSettings.provider: str | None = None
 EmbeddingProviderSettings.timeout: float = 30.0
 EmbeddingProviderSettings.voyage_api_key: str | None = None
 EmbeddingProviderSettings.voyage_model: str = 'voyage-4'
+EmbeddingSource
+EmbeddingSource.dsn: str | None = None
+EmbeddingSource.kind: EmbeddingSourceKind
+EmbeddingSource.path: Path | None = None
+EmbeddingSource.schema: str | None = None
+EmbeddingSourceKind = 'numpy' | 'sqlite' | 'postgres'
 EmbeddingsNotConfiguredError(InvalidRequestError)
 EmbeddingsNotPublishedError(MarkdownMCPError, RuntimeError)
 EmbeddingsRebuildFailedError(MarkdownMCPError, RuntimeError)
@@ -676,3 +694,4 @@ WriterFacet.write_attachment(path: str, content: bytes, if_match: str | None = N
 change_author(*, name: str | None = None, email: str | None = None) -> Iterator[None]
 get_embedding_provider(settings: EmbeddingProviderSettings | None = None) -> EmbeddingProvider
 get_summarizer(settings: SummarizerSettings) -> Summarizer
+import_embeddings(source: EmbeddingSource, *, source_dir: Path, settings: VaultSettings, embedding_provider: EmbeddingProvider | None, chunk_strategy: str | ChunkStrategy = 'heading', dry_run: bool = False) -> EmbeddingImportReport

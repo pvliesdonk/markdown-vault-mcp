@@ -96,16 +96,14 @@ class TestTheRequest:
 class TestAFault:
     """How a command ends that could not do its work."""
 
-    @pytest.mark.parametrize(
-        "command", ["index", "reindex", "embeddings import --from numpy"]
-    )
+    @_BOTH
     def test_a_store_that_does_not_open_is_one_line(
         self, built_vault: BuiltVault, command: str
     ) -> None:
         built_vault.build.side_effect = StoreUnavailableError(
             "no such volume", backend="sqlite", location="i.db"
         )
-        result = CliRunner().invoke(app, ["admin", *command.split()])
+        result = CliRunner().invoke(app, ["admin", command])
         assert result.exit_code == 1
         assert result.stderr == "ERROR: no such volume\n"
         assert result.stdout == ""

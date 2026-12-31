@@ -9,14 +9,19 @@ writing nothing. Each refusal says what is wrong, not which option or variable
 of a caller fixes it: the caller adds that by its reason. It is logged once as
 ``embeddings_import_refused``.
 
-Refusals that change nothing come first: no provider, a destination kept in
-memory, the source being the destination; then a built-in destination's
-writer lock (a running server) and the source (identity, emptiness, damage).
-The keyword index is then brought up to date with vectors deferred, so no
-vector store is opened, embedded into or purged early; a vault that then
-holds no notes is refused, so a missing folder never empties a store. Last
-the destination opens for writing, where a PostgreSQL destination's lease
-refuses.
+The function builds the vault it imports into and closes it, because the
+import writes the store on the caller's thread, not on the writer thread that
+serializes the writes of a vault in use. The writer locks keep out another
+process only.
+
+Refusals that change nothing come first: a keyword index another process
+writes, no provider, a destination kept in memory, the source being the
+destination; then a built-in destination's writer lock (a running server) and
+the source (identity, emptiness, damage). The keyword index is then brought up
+to date with vectors deferred, so no vector store is opened, embedded into or
+purged early; a vault that then holds no notes is refused, so a missing folder
+never empties a store. Last the destination opens for writing, where a
+PostgreSQL destination's lease refuses.
 
 See ``docs/design/design.md`` § "The explicit import (#1505)".
 """
@@ -46,14 +51,16 @@ if TYPE_CHECKING:
     from markdown_vault_core.indexing.donor import DonorRefusal
     from markdown_vault_core.interfaces import EmbeddingStore, StoreBackend
     from markdown_vault_core.managers.embeddings import EmbeddingsManager
+    from markdown_vault_core.providers import EmbeddingProvider
+    from markdown_vault_core.scanner import ChunkStrategy
     from markdown_vault_core.vault import Vault
     from markdown_vault_core.vault_settings import VaultSettings
 
 logger = logging.getLogger(__name__)
 
-SourceKind = Literal["numpy", "sqlite", "postgres"]
+EmbeddingSourceKind = Literal["numpy", "sqlite", "postgres"]
 
-ImportRefusal = Literal[
+EmbeddingImportRefusal = Literal[
     "no_provider",
     "in_memory",
     "same_store",
@@ -73,39 +80,43 @@ ImportRefusal = Literal[
 
 
 @dataclass(frozen=True)
-class ImportSource:
-    """The store to import from.
+class EmbeddingSource:
+    """A store of embeddings to copy from; see :func:`import_embeddings`.
 
     Attributes:
-        kind: The source's backend.
-        path: A numpy or SQLite base path; ``None`` takes the configured one.
-        schema: A PostgreSQL schema; ``None`` takes the configured one.
+        kind: What keeps the embeddings: ``"numpy"``, ``"sqlite"`` or
+            ``"postgres"``, as in ``VaultSettings.embedding_store``.
+        path: The base path of a numpy or SQLite source; ``None`` takes the
+            configured one.
+        schema: The schema of a PostgreSQL source; ``None`` takes the
+            configured one.
         dsn: A PostgreSQL source's connection string; ``None`` takes the
             configured one, and a blank one is refused. It is left out of
             the ``repr``, since it may hold a password.
     """
 
-    kind: SourceKind
+    kind: EmbeddingSourceKind
     path: Path | None = None
     schema: str | None = None
     dsn: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
-class ImportReport:
+class EmbeddingImportReport:
     """What an import did, or with *dry_run* would do.
 
     Attributes:
-        source: ``<backend>:<location>``; never a DSN.
-        destination: ``<backend>:<location>``; never a DSN.
-        chunks: Every chunk the keyword index holds.
+        source: ``<kind>:<location>``; never a connection string.
+        destination: ``<kind>:<location>``; never a connection string.
+        chunks: Every chunk of the vault.
         reused: Chunks copied (or, in a dry run, copyable).
         embedded: Inputs the provider embedded (or would embed).
         refused_rows: Source rows skipped for a broken vector.
         dry_run: Whether nothing was written.
-        published: Whether a generation was published.
-        failed_batches: Provider batches that failed; into an empty store the
-            build is published without them (#649).
+        published: Whether the configured store was replaced.
+        failed_batches: Batches the provider failed on. A store that was
+            empty is filled without them (#649), and the next
+            ``build_embeddings()`` embeds what is missing.
     """
 
     source: str
@@ -142,16 +153,16 @@ class _SourceDonor(Donor):
             raise _SourceUnreadable(exc) from exc
 
 
-class ImportRefused(MarkdownMCPError):
-    """The import will not run; ``str(exc)`` says why, in one sentence.
+class EmbeddingImportRefused(MarkdownMCPError):
+    """An import of embeddings may not run; ``str(exc)`` says why.
 
     Attributes:
-        reason: The tag the log carries, by which a caller adds its remedy.
+        reason: Which problem it is, for a caller to say what to do about it.
     """
 
-    def __init__(self, message: str, *, reason: ImportRefusal) -> None:
+    def __init__(self, message: str, *, reason: EmbeddingImportRefusal) -> None:
         super().__init__(message)
-        self.reason: ImportRefusal = reason
+        self.reason: EmbeddingImportRefusal = reason
 
 
 @dataclass(frozen=True)
@@ -164,7 +175,7 @@ class _Side:
     label: str
 
 
-_DONOR_REFUSALS: dict[DonorRefusal, ImportRefusal] = {
+_DONOR_REFUSALS: dict[DonorRefusal, EmbeddingImportRefusal] = {
     "empty": "source_empty",
     "identity_unknown": "identity_unknown",
     "identity_differs": "identity_differs",
@@ -175,26 +186,95 @@ _DONOR_REFUSALS: dict[DonorRefusal, ImportRefusal] = {
 }
 
 
-def import_embeddings(
-    vault: Vault, settings: VaultSettings, source: ImportSource, *, dry_run: bool
-) -> ImportReport:
-    """Import vectors from *source* into the configured store, or count a dry run.
+def import_embeddings(  # noqa: PLR0913, RUF100 -- what a Vault is built from
+    source: EmbeddingSource,
+    *,
+    source_dir: Path,
+    settings: VaultSettings,
+    embedding_provider: EmbeddingProvider | None,
+    chunk_strategy: str | ChunkStrategy = "heading",
+    dry_run: bool = False,
+) -> EmbeddingImportReport:
+    """Copy the embeddings of another store into the one a vault is configured with.
+
+    Every chunk whose text and embedding model are unchanged is copied, from
+    the configured store's own rows or from *source*; the provider embeds
+    only the rest. The result replaces the configured store in one step, so
+    a repeated import embeds nothing. The source is only read.
+
+    The function opens the vault itself and closes it again. Close every
+    :class:`~markdown_vault_core.vault.Vault` of your own on the same files
+    first: one in another process is refused as ``busy``, one in this
+    process is not noticed.
 
     Args:
-        vault: The vault of the configured store; for a dry run, one with a
-            scratch keyword index and every store opened read-only.
-        settings: The settings *vault* was built from.
-        source: The store to import from.
-        dry_run: Count what would be copied and embedded; write nothing.
+        source: The store to copy from.
+        source_dir: The vault's folder.
+        settings: The vault's settings. They name the store to fill, and what
+            *source* leaves out.
+        embedding_provider: The provider the vault embeds with. It stays the
+            caller's to close.
+        chunk_strategy: How the vault splits its notes. Pass what you pass
+            to :class:`~markdown_vault_core.vault.Vault`: the import also
+            brings the vault's index up to date.
+        dry_run: Count what would be copied and embedded, and stop. It writes
+            nothing, asks the provider for no embedding and works while
+            another vault uses the files.
 
     Returns:
-        What the import did, or would do.
+        What the import did, or with *dry_run* would do. Check ``published``:
+        it is ``False`` when the provider embedded none of the chunks and
+        none could be copied.
 
     Raises:
-        ImportRefused: When the import may not run.
-        EmbeddingsNotPublishedError: If a provider batch failed while the
-            destination held vectors: nothing was published.
-        StoreOpenError: If the destination cannot be opened for another reason.
+        EmbeddingImportRefused: When the import may not run. No embeddings
+            were changed.
+        EmbeddingsNotPublishedError: If the provider failed on some chunks
+            while the configured store held embeddings: it keeps those.
+        StoreOpenError: If the vault's index or its configured store cannot
+            be opened for another reason.
+        ConfigurationError: If *settings* cannot work.
+    """
+    from markdown_vault_core.vault import Vault
+
+    opened = settings
+    if dry_run:
+        # Nothing is written: the keyword index and its state are built in
+        # memory, and the configured store is opened read-only where
+        # *settings* put it, beside the index the copy no longer names.
+        opened = dataclasses.replace(
+            settings,
+            embeddings_path=settings.effective_embeddings_path(),
+            index_path=None,
+            state_path=None,
+            owns_index_files=False,
+        )
+    try:
+        vault = Vault(
+            source_dir=source_dir,
+            settings=opened,
+            embedding_provider=embedding_provider,
+            chunk_strategy=chunk_strategy,
+        )
+    except StoreBusyError as exc:
+        raise _busy(f"{exc.backend}:{exc.location}") from None
+    try:
+        return _import(vault, opened, source, dry_run=dry_run)
+    finally:
+        vault.close()
+
+
+def _import(
+    vault: Vault, settings: VaultSettings, source: EmbeddingSource, *, dry_run: bool
+) -> EmbeddingImportReport:
+    """Import into *vault*'s store, or count a dry run; see :func:`import_embeddings`.
+
+    Args:
+        vault: The vault of the configured store; for a dry run, one that
+            writes no file.
+        settings: The settings *vault* was built from.
+        source: The store to import from.
+        dry_run: Whether to count only.
     """
     manager: EmbeddingsManager = vault._index_mgr._embeddings
     destination = _destination(manager, settings)
@@ -230,10 +310,7 @@ def import_embeddings(
                 ) from exc.cause
             refused_rows = donor.refused_rows
     except StoreBusyError:
-        raise _refuse(
-            "busy",
-            f"{destination.label} is being written by another process.",
-        ) from None
+        raise _busy(destination.label) from None
     logger.info(
         "embeddings_import_completed source=%s destination=%s chunks=%d reused=%d "
         "embedded=%d refused_rows=%d failed_batches=%d published=%s",
@@ -246,7 +323,7 @@ def import_embeddings(
         outcome.failed_batches,
         outcome.published,
     )
-    return ImportReport(
+    return EmbeddingImportReport(
         side.label,
         destination.label,
         outcome.attempted,
@@ -278,7 +355,7 @@ def _refuse_an_empty_vault(
 
 def _preview(
     vault: Vault, manager: EmbeddingsManager, side: _Side, destination: _Side
-) -> ImportReport:
+) -> EmbeddingImportReport:
     """Count a dry run against *vault*'s scratch keyword index."""
     with _donor(manager, side) as donor:
         vault.index.build_index()
@@ -294,7 +371,7 @@ def _preview(
         preview.to_embed,
         refused_rows,
     )
-    return ImportReport(
+    return EmbeddingImportReport(
         side.label,
         destination.label,
         preview.chunks,
@@ -330,7 +407,7 @@ def _destination(manager: EmbeddingsManager, settings: VaultSettings) -> _Side:
     return _Side(None, slot.location, key, f"{name}:{slot.location}")
 
 
-def _source(settings: VaultSettings, source: ImportSource) -> _Side:
+def _source(settings: VaultSettings, source: EmbeddingSource) -> _Side:
     """Resolve *source* to a backend and location, opening nothing."""
     if source.kind == "postgres":
         return _postgres_source(settings, source)
@@ -372,7 +449,7 @@ def _source(settings: VaultSettings, source: ImportSource) -> _Side:
     )
 
 
-def _postgres_source(settings: VaultSettings, source: ImportSource) -> _Side:
+def _postgres_source(settings: VaultSettings, source: EmbeddingSource) -> _Side:
     """Resolve a PostgreSQL source; no message quotes its DSN."""
     from markdown_vault_core.vault import _postgres_backend
 
@@ -488,7 +565,12 @@ def _donor_message(side: _Side, refused: DonorRefused) -> str:
     return f"{side.label} cannot be read: {detail}. No vectors were changed."
 
 
-def _refuse(reason: ImportRefusal, message: str) -> ImportRefused:
+def _busy(label: str) -> EmbeddingImportRefused:
+    """Refuse an import into files that another process is writing."""
+    return _refuse("busy", f"{label} is being written by another process.")
+
+
+def _refuse(reason: EmbeddingImportRefusal, message: str) -> EmbeddingImportRefused:
     """Log one refusal and return it for the caller to raise."""
     logger.warning("embeddings_import_refused reason=%s", reason)
-    return ImportRefused(message, reason=reason)
+    return EmbeddingImportRefused(message, reason=reason)

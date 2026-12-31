@@ -108,6 +108,40 @@ In a git repository, Ann is now the author of that commit, and the configured `c
 
 ::: markdown_vault_core.change_author
 
+## Moving embeddings to another store
+
+Switching `VaultSettings.embedding_store` leaves the new store empty, and filling it from scratch embeds every note again. `import_embeddings()` copies the embeddings you already have:
+
+```python { .fragment }
+from pathlib import Path
+from markdown_vault_core import EmbeddingSource, import_embeddings
+
+report = import_embeddings(
+    EmbeddingSource("numpy", path=Path("/path/to/embeddings")),
+    source_dir=Path("/path/to/vault"),
+    settings=settings,  # names the store to fill
+    embedding_provider=provider,
+)
+print(f"{report.reused} copied, {report.embedded} embedded")
+```
+
+- **It opens the vault itself.** Close your own `Vault` on the same files first. One in another process is refused, but one in the same process isn't noticed, and the two can overwrite each other's work.
+- **It needs what your `Vault` gets.** Pass the same settings, provider and, if you set one, `chunk_strategy`, because the import also brings the index up to date.
+- **It copies only what is still right.** A chunk whose text changed is embedded again. A source made with another embedding model is refused.
+- **It fills the configured store in one step.** The source is only read, so you can delete it afterwards.
+- **`dry_run=True` counts and changes nothing.** You can use it while a server runs.
+- **A refusal is an `EmbeddingImportRefused`.** Its `reason` is a fixed word, such as `same_store` or `identity_differs`, that your program can act on.
+
+The server offers the same import as a [command](../../use/embeddings.md).
+
+<!-- vale off -->
+::: markdown_vault_core.import_embeddings
+
+::: markdown_vault_core.EmbeddingSource
+
+::: markdown_vault_core.EmbeddingImportReport
+<!-- vale on -->
+
 ## Synchronising with a remote
 
 A vault whose store exchanges revisions with a remote does so on request too:
