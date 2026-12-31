@@ -1545,7 +1545,16 @@ boundary itself. `library_outcomes` raises each "change the request" and
 "retry shortly" `ToolError` at WARNING, as it does a `VaultUnavailableError`
 (an empty vault folder while the index holds notes, #1791, or a folder the
 store could not read in full under a generated listing, #1442), whose
-message tells the model to retry later or tell the user. Everything else reaches the boundary,
+message tells the model to retry later or tell the user. A
+`DocumentUnreadableError` caused by the note's content, frontmatter that does
+not parse, bytes that are not UTF-8 or a Git LFS pointer at a revision, becomes a `ToolError` at ERROR that
+names the problem and says that calling again will not help, and is logged as
+`document_unreadable` with the traceback (#3224). It is still the server
+failing: only the advice differs, because the content stays as it is until
+someone repairs it, and a revision never changes. As for every fault,
+FastMCP and the request-logging middleware (`tool_call_failed`) each add an
+ERROR line without a traceback. Everything else, a read the file system refused included,
+reaches the boundary,
 which logs it once as `tool_failed` at ERROR with the traceback and tells the
 model the request was fine. A tool that refuses on its own raises a library
 signal (`read`'s missing note is `DocumentNotFoundError`) or an INFO
@@ -1581,7 +1590,7 @@ operator learns why the note was left out.
 | `SummarizeTimeoutError` | `summarize()` | The summarization backend outran its per-request budget; the caller can ask for less. A subclass of `InvalidRequestError` and of `RuntimeError`, the type a timeout had before (#1608) |
 | `NoteTooLargeError` | `read()` | A whole-note read is over `max_note_read_bytes`; the caller can read by section. A subclass of `InvalidRequestError`, with its own type so `summarize()` can report the skip's reason (#1637) |
 | `None` return | `read()` | No file at the path: it escapes `source_dir`, does not exist, or is not a regular file |
-| `DocumentUnreadableError` | `read()`, revision reads | The file exists but cannot be read: a failed stat or read, invalid UTF-8, or frontmatter that does not parse. At a revision: invalid UTF-8, or a Git LFS pointer in place of the note. The cause is chained (#1608) |
+| `DocumentUnreadableError` | `read()`, revision reads | The file exists but cannot be read: a failed stat or read, invalid UTF-8, or frontmatter that does not parse. At a revision: invalid UTF-8, or a Git LFS pointer in place of the note, marked `lfs_pointer`. Any other cause is chained (#1608) |
 | `IndexUnavailableError` | Queries and mutations that need the FTS index | The index was never built or its build failed (`reason` `never_built`, `build_failed`), or waiting for a build timed out (`timeout`). The tool layer adds `busy` and `broken` for SQLite errors |
 | `StoreIncompatibleError`, `StoreCorruptError` | `search()` (semantic/hybrid mode), `get_similar()` | The stored vectors were embedded with another provider, model, variant, text format or dimension, or are corrupt, and the vault was built with `owns_index_files=False` or handed the store (`vector_store=`), so they are left as they are instead of rebuilt; only the CLI `search` builds one so. The store's own open outcome, raised as it is (#1734, #1778). Not a `ValueError`: `get_context()` and the graph view catch `StoreOpenError` explicitly to leave their similar notes and semantic edges out instead of failing |
 
@@ -6941,10 +6950,10 @@ the index reconcile. It runs after every pull that ran, whatever its
 outcome, as the tick's does, and not after a pull that raised or one that
 answered ``pull_disabled`` or ``no_history``. It pushes nothing when no push
 is pending, when pushing is off, or when the vault keeps no history. The
-delivery's answer is the pull's alone: the retry's outcome goes to the log
+retry's outcome goes to the log
 (``git_push_succeeded`` at INFO, ``git_push_failed`` at DEBUG as for the
-tick) and to sync health, never to the HTTP status, because a non-200 makes
-the host send the delivery again. The retry is not part of
+tick) and to sync health; the host has had its answer by then (#3238). The
+retry is not part of
 ``Syncer.force_pull``, so ``sync_now(direction="pull")`` still only pulls.
 
 **The visibility passes run in one order, and the operator's lists run
@@ -8800,9 +8809,9 @@ reads no file.
     vault keeps no history. Neither is
     evidence of an outage: the sync-health tracker ignores both, and neither
     entry point records anything there, takes the lock or logs. A disabled
-    pull still answers `pull_disabled` first. The webhook answers a
-    `no_history` pull with 200 and logs `webhook_no_history` at WARNING, as
-    it does for a disabled pull: a retry would change nothing.
+    pull still answers `pull_disabled` first. The webhook logs a
+    `no_history` pull as `webhook_no_history` at WARNING, and does nothing
+    after it, as for a disabled pull.
   - `current_revision` raises `NoHistoryError`
     (`exceptions.py`): the vault is at no revision. It keeps returning
     `str`, so the `Syncer` protocol is unchanged. `Vault.current_revision` returns `None` for it and logs nothing;
@@ -8811,8 +8820,7 @@ reads no file.
   - A served vault reaches the webhook case with `GIT_TOKEN` set, no
     `GIT_REPO_URL`, and a folder in no repository: config assembly enables
     pulling for a token alone. Such a delivery used to answer
-    `503 {"error": "pull failed"}` with a traceback at ERROR, and the host
-    retried it every time.
+    `503 {"error": "pull failed"}` with a traceback at ERROR.
 - **The push scheduler and stored content.** `PushScheduler.do_push` and
   `push_if_unpushed` ask the engine of the root the bootstrap found, and
   `flush` leaves the question to `do_push`; `_lfs_pull` asks the same way.
@@ -9056,7 +9064,7 @@ predicts from history alone, for a fast-forward as for a divergence. The
 refusal opens the sync-health condition a refused divergence opens, so a
 deployment on a detached checkout that fast-forwarded on every tick now
 reports the health reason `not_combined` from the first tick after the remote
-moves, and a webhook delivery answers 503, until a branch is checked out.
+moves, and a webhook delivery's pull is refused, until a branch is checked out.
 This change is breaking for an
 operator (decided on #2515): history
 after such a pull has a merge revision, a remote that requires linear
@@ -9189,20 +9197,18 @@ that is not a git repository at all. `force_pull` now returns
 outcome is terminal by construction: retrying cannot change it without
 reconfiguring the deployment.
 
-The webhook handler treats it as such, answering 200 so the host records the
-delivery rather than spending its full retry budget on every push, and logs a
+The webhook handler treats it as such: it does nothing after the pull and logs a
 warning naming the misconfiguration; `register_webhook_routes` logs the same
 warning once at startup, when any webhook credential is set with neither
 `GIT_REPO_URL` nor `GIT_TOKEN` — a route that mounts and answers, with nothing
 to pull, which is a different inertness from the transport that mounts no route
-at all (#1263, below). The handler also wraps `force_pull` so no
-exception escapes as an unhandled 500 — its documented outcome set is
-401 / 200 / 503. The
+at all (#1263, below). The handler also wraps `force_pull`, so an
+exception is logged with the delivery's id instead of surfacing as the web
+server's own unhandled error. The
 `sync_now` tool cannot reach any of this: `_require_managed` refuses
 outside managed mode, and managed mode always has `enable_pull=True`. A
 library consumer's `Vault(git_strategy=None)` reaches the same branch: its
-store has pulling off, so the handler answers
-`200 {"ok": true, "message": "pull disabled"}` and logs
+store has pulling off, so the handler logs
 `webhook_pull_disabled` at WARNING. The handler's former `pull_result is None`
 branch, its `"no git strategy"` body and its `webhook_no_git_strategy` line
 are gone (#2504): `Vault.force_pull` always returns a `PullResult`.
@@ -9211,6 +9217,29 @@ A server that started without a vault (a missing folder, or an index another
 process holds) answers a push with `503 {"error": "vault not initialised"}`, as
 one still starting does. The reason names a folder, so the answer leaves it
 out; the server logs it once, at startup, and not again per delivery (#3076).
+
+**A push is answered before it is acted on (#3238).** A valid push to a server
+with a vault gets `202 {"ok": true, "message": "accepted"}`, and the pull, the
+index reconcile and the push retry run after that answer is sent, as a Starlette
+background task. Both hosts stop waiting after 10 seconds, and a reindex waits
+behind whatever holds the index writer, so an answer that waited for the work
+came too late on a large vault. GitLab.com also counts failures and switches off
+a webhook that keeps failing, which a pull that failed for a lasting reason
+brought about ([reference](reference/webhook-delivery-failures.md)).
+
+The cost, accepted by the owner on #3238: the host's list, and a test delivery,
+show a success also when the pull then fails. The outcome is in the log
+(`webhook_push_processed`, `webhook_force_pull_not_applied`,
+`webhook_force_pull_raised`), and in sync health for a pull that could not
+integrate. The remaining answers are 401 for a bad credential, 200 for a ping or
+an event that is no push, and 503 for a server without a vault.
+
+Neither host sends a failed delivery again on its own (#3209), and neither
+learns of a failed pull. The vault catches
+up at the next push, or at the next periodic pull or server start unless
+`GIT_PULL_INTERVAL_S=0` turns both pulls off. There is no queue: a server that
+stops during the work loses it, after the same grace as any request
+(`SHUTDOWN_GRACE_S`), and catches up in the same ways.
 
 ### The index follows HEAD, not pull events (#1532)
 

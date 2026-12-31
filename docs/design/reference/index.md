@@ -72,6 +72,10 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
   of pull requests a stack, linking one through the extension or the REST
   API, and what merging, rebasing and CI do with it. Read before changing
   the `stacking-prs` skill or telling anyone what merging a stack does.
+- [What GitHub and GitLab do after a failed webhook delivery](webhook-delivery-failures.md) —
+  when a delivery counts as failed, that neither host sends it again, and when
+  GitLab switches the webhook off. Read before changing what `_webhooks.py`
+  answers.
 - [GitHub planning objects](github-planning-objects.md) — milestones,
   issue relationships, and PR design material used by roadmapping and releases.
 - [GitHub repository security settings](github-repository-security-settings.md) —

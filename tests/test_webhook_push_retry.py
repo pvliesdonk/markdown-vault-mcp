@@ -6,7 +6,7 @@ remote's commits, for the next write or a clean shutdown.  The delivery now
 ends as a tick of the periodic pull does: with a retry of what is pending.
 
 These tests drive a whole server, its mounted route and real repositories.
-What the handler answers to each outcome is in ``test_webhooks.py``.
+What the handler answers and logs is in ``test_webhooks.py``.
 """
 
 from __future__ import annotations
@@ -38,11 +38,14 @@ pytestmark = pytest.mark.medium
 _PREFIX = "MARKDOWN_VAULT_MCP_"
 #: What a refusing ``pre-receive`` hook on the remote says.
 _HOOK_WORDS = "the remote refuses every push"
-_PULLED = (200, {"ok": True, "applied": True, "commits_pulled": 1})
+_ACCEPTED = (202, {"ok": True, "message": "accepted"})
 
 
 async def _deliver(server: FastMCP) -> tuple[int, Any]:
-    """POST a signed push delivery to the route the server mounted."""
+    """POST a signed push delivery to the route the server mounted.
+
+    Returns once the server has also done the work that follows its answer.
+    """
     transport = httpx.ASGITransport(app=server.http_app())
     async with httpx.AsyncClient(
         transport=transport, base_url="http://vault.test"
@@ -146,7 +149,7 @@ async def test_a_rejected_push_is_published_by_the_next_delivery(
             answer = await _deliver(server)
 
         # The server is still up, so its shutdown has not pushed anything.
-        assert answer == _PULLED
+        assert answer == _ACCEPTED
         assert _remote_holds(git_repo_pair, ours)
         assert _head(git_repo_pair.remote_path) == _head(git_repo_pair.local_path)
         assert await _stats_remote(client) is None
@@ -157,10 +160,9 @@ async def test_a_rejected_push_is_published_by_the_next_delivery(
 
 
 @pytest.mark.usefixtures("_webhook_only")
-async def test_a_retry_the_remote_refuses_leaves_the_answer_alone(
+async def test_a_retry_the_remote_refuses_waits_for_the_next_delivery(
     git_repo_pair: GitRepoPair, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The host is told of its pull; the push waits for the delivery after."""
     server = make_server(transport="http")
     async with Client(server) as client:
         ours = await _write_whose_push_is_rejected(client, git_repo_pair, caplog)
@@ -169,7 +171,7 @@ async def test_a_retry_the_remote_refuses_leaves_the_answer_alone(
         with own_logs_at(caplog, logging.DEBUG):
             answer = await _deliver(server)
 
-        assert answer == _PULLED
+        assert answer == _ACCEPTED
         assert not _remote_holds(git_repo_pair, ours)
         assert await _stats_remote(client) is not None
         ((level, line),) = _pushes(caplog)
