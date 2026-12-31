@@ -44,7 +44,7 @@ class ContentConfig:
     ``service_subjects``), ``"off"`` hides the tool.
 
     ``service_subjects`` lists token ``sub`` values the operator declares are
-    applications; the identity layer resolves them to service principals
+    applications; ``_token_identity`` resolves them to service principals
     (#1480).
     """
 

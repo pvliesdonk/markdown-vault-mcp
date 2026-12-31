@@ -96,7 +96,7 @@ def _reset_auth_mode() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _reset_identity_registration() -> Iterator[None]:
-    """Reset the identity layer's startup registrations after each test.
+    """Reset ``_token_identity``'s startup registrations after each test.
 
     ``to_vault_instances`` registers the claim keys and the declared service
     subjects in module state (#1480); without this, a test that builds a vault

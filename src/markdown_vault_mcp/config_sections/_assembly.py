@@ -467,7 +467,7 @@ def to_vault_instances(config: ProjectConfig) -> VaultInstances:
     """
     provider = _resolve_embedding_provider(config)
     summarizer = _resolve_summarizer(config)
-    # Register the OIDC claim keys with the identity layer, which resolves
+    # Register the OIDC claim keys with ``_token_identity``, which resolves
     # them at the MCP tool edge into a Principal (#1160) — the strategy's own
     # dispatcher thread has no request token (#1218). Done here rather than
     # inside the git-strategy builder so the identity and versioning seams

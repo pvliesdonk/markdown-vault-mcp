@@ -17,7 +17,7 @@ the stamps' departure from it is #1372.
 
 Actor resolution rules (design §6):
 
-- ``human:<subject>`` for a principal classified as human by the identity layer.
+- ``human:<subject>`` for a principal whose kind is ``human``.
 - a tool actor ``markdown-vault-mcp/<version>`` otherwise (service credentials,
   unauthenticated callers, or a non-tool write with no request identity).
 
