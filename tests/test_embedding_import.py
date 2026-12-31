@@ -445,15 +445,16 @@ class TestAPostgresSide:
     def test_a_source_that_is_not_all_there_is_refused(
         self, place: _Place, source: ImportSource, reason: str
     ) -> None:
+        settings = place.settings("sqlite")
         with pytest.raises(ImportRefused) as refusal:
-            place.import_into(place.settings("sqlite"), source)
+            place.import_into(settings, source)
         assert refusal.value.reason == reason
 
     def test_a_blank_connection_is_not_the_configured_one(self, place: _Place) -> None:
+        settings = self._beside(place, _dsn())
+        source = ImportSource("postgres", dsn="")
         with pytest.raises(ImportRefused) as refusal:
-            place.import_into(
-                self._beside(place, _dsn()), ImportSource("postgres", dsn="")
-            )
+            place.import_into(settings, source)
         assert refusal.value.reason == "no_source_dsn"
 
     def test_a_source_without_its_driver_is_refused(self, place: _Place) -> None:
@@ -494,8 +495,10 @@ class TestAPostgresSide:
     def test_a_built_in_source_beside_a_server_needs_its_path(
         self, place: _Place
     ) -> None:
+        settings = self._beside(place, _dsn())
+        source = ImportSource("numpy")
         with pytest.raises(ImportRefused, match="no base path is known") as refusal:
-            place.import_into(self._beside(place, _dsn()), ImportSource("numpy"))
+            place.import_into(settings, source)
         assert refusal.value.reason == "no_source_path"
 
     @pytest.mark.parametrize(
