@@ -28,8 +28,8 @@ if TYPE_CHECKING:
 
     from markdown_vault_core._okf_convention import ConventionMaintainer
     from markdown_vault_core._okf_log_repair import (
-        LogRepairPreview,
-        LogRepairResult,
+        OkfLogRepairPreview,
+        OkfLogRepairResult,
     )
     from markdown_vault_core.managers.document import DocumentManager
     from markdown_vault_core.managers.link_report import UnresolvedLinkReporter
@@ -290,32 +290,58 @@ class WriterFacet:
             raise RuntimeError("OKF migration manager is not configured")
         return self._okf_migrate
 
-    def okf_preview_log_repair(self, path: str) -> LogRepairPreview:
-        """Preview exact candidate bytes for an operator to review.
+    def okf_preview_log_repair(self, path: str) -> OkfLogRepairPreview:
+        """Show what repairing a ``log.md`` would remove; write nothing (#1403).
+
+        Versions 4.1.0 and 4.2.0-rc.0 could repeat the frontmatter block at the
+        start of a log. Only identical copies directly after the first block
+        are proposed.
 
         Args:
-            path: Vault-relative path ending in log.md.
+            path: Vault-relative path ending in ``log.md``.
 
         Returns:
-            The exact candidate removal and the snapshot ``etag`` that applying
-            it requires, or an explanation that there is no candidate. A
-            closed path gets what a missing log of that spelling gets (#2686).
+            The exact text it would remove and the ``etag`` that applying it
+            takes, or an explanation that there is nothing to remove.
+
+        Raises:
+            InvalidRequestError: If *path* does not name a ``log.md`` in the
+                vault.
+            DocumentNotFoundError: If there is no such log. A path the vault
+                keeps closed gets the same answer (#2686).
+            DocumentUnreadableError: If the log cannot be read as UTF-8 text.
+            NoteTooLargeError: If it is larger than the note read limit.
         """
         path = self._paths.admit_read(
             path, check=check_log_repair_path, missing=DocumentNotFoundError.note
         )
         return self._doc_mgr.okf_preview_log_repair(path)
 
-    def okf_apply_log_repair(self, path: str, *, etag: str) -> LogRepairResult:
-        """Apply an operator-reviewed legacy repair, retaining the complete original.
+    def okf_apply_log_repair(self, path: str, *, etag: str) -> OkfLogRepairResult:
+        """Remove what a preview showed, keeping the complete original beside the log.
+
+        Matching blocks can have been written on purpose, so apply only a
+        preview that a person has reviewed. The rest of the log stays byte
+        for byte.
 
         Args:
-            path: Exact log.md path used for the preview.
-            etag: The ``etag`` of the preview the operator reviewed; a log
-                changed since then is refused.
+            path: The path that was previewed.
+            etag: The ``etag`` of the reviewed preview.
 
         Returns:
-            The resulting byte etag and adjacent recovery artifact path.
+            The etag of the repaired log and where the original is kept.
+
+        Raises:
+            ConcurrentModificationError: If the log changed since the preview.
+            InvalidRequestError: If there is nothing to remove, a copy of an
+                original is already in the way, or *path* does not name a
+                ``log.md`` or is one the vault keeps closed.
+            OkfLogRepairInterruptedError: If the repair stopped part-way.
+            ReadOnlyError: If the vault is read-only.
+            DocumentNotFoundError: If there is no such log.
+            DocumentUnreadableError: If the log cannot be read as UTF-8 text.
+            NoteTooLargeError: If it is larger than the note read limit.
+            SubmodulePathError: If the log is in a git submodule.
         """
         path = self._paths.admit_write(path)
         return self._doc_mgr.okf_apply_log_repair(path, etag=etag)

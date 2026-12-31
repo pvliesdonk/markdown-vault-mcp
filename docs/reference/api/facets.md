@@ -104,8 +104,27 @@ path before doing the work that leads up to it, such as a download, call
 <!-- vale off -->
 ::: markdown_vault_core.WriterFacet
     options:
-      filters: ["!^_[^_]", "!^okf_(preview|apply)_log_repair$"]
+      filters: ["!^_[^_]"]
 <!-- vale on -->
+
+### Repairing an OKF log
+
+Versions 4.1.0 and 4.2.0-rc.0 could repeat the frontmatter block at the start of a `log.md`. `okf_preview_log_repair` shows the exact text a repair would remove, and `okf_apply_log_repair` removes it:
+
+```python { .fragment }
+preview = vault.writer.okf_preview_log_repair("guides/log.md")
+if preview.status == "review_required":
+    print(preview.removal_text)  # let a person decide
+    result = vault.writer.okf_apply_log_repair("guides/log.md", etag=preview.etag)
+    print(f"The original is at {result.recovery_path}")
+```
+
+- **A person has to look first.** Identical blocks can also be written on purpose, and the library can't tell.
+- **It applies only what was previewed.** If the log changed since, it raises `ConcurrentModificationError` and changes nothing.
+- **It keeps the original** beside the log and never overwrites or deletes such a copy. Move the copy away before you repair the same log again.
+- **It isn't a transaction.** If it stops part-way, it raises `OkfLogRepairInterruptedError`, which says whether the log may have changed.
+
+[Repairing legacy log frontmatter](../../use/okf.md#repairing-legacy-log-frontmatter) describes the same repair as a command, with its limits.
 
 ### Replacing text across notes
 
