@@ -237,10 +237,22 @@ def import_embeddings(  # noqa: PLR0913, RUF100 -- what a Vault is built from
     """
     from markdown_vault_core.vault import Vault
 
+    opened = settings
+    if dry_run:
+        # Nothing is written: the keyword index and its state are built in
+        # memory, and the configured store is opened read-only where
+        # *settings* put it, beside the index the copy no longer names.
+        opened = dataclasses.replace(
+            settings,
+            embeddings_path=settings.effective_embeddings_path(),
+            index_path=None,
+            state_path=None,
+            owns_index_files=False,
+        )
     try:
         vault = Vault(
             source_dir=source_dir,
-            settings=_read_only(settings) if dry_run else settings,
+            settings=opened,
             embedding_provider=embedding_provider,
             chunk_strategy=chunk_strategy,
         )
@@ -252,31 +264,14 @@ def import_embeddings(  # noqa: PLR0913, RUF100 -- what a Vault is built from
         vault.close()
 
 
-def _read_only(settings: VaultSettings) -> VaultSettings:
-    """Return *settings* for a dry run: nothing they lead to is written.
-
-    The keyword index and its state are built in memory, and the configured
-    store is opened read-only where *settings* put it, beside the index the
-    copy no longer names.
-    """
-    scratch: VaultSettings = dataclasses.replace(
-        settings,
-        embeddings_path=settings.effective_embeddings_path(),
-        index_path=None,
-        state_path=None,
-        owns_index_files=False,
-    )
-    return scratch
-
-
 def _import(
     vault: Vault, settings: VaultSettings, source: EmbeddingSource, *, dry_run: bool
 ) -> EmbeddingImportReport:
     """Import into *vault*'s store, or count a dry run; see :func:`import_embeddings`.
 
     Args:
-        vault: The vault of the configured store; for a dry run, one built
-            from :func:`_read_only` settings.
+        vault: The vault of the configured store; for a dry run, one that
+            writes no file.
         settings: The settings the caller gave.
         source: The store to import from.
         dry_run: Whether to count only.

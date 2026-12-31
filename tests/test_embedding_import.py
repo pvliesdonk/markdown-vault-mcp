@@ -217,11 +217,13 @@ class TestAnImport:
         place.build(place.settings("sqlite"))
         before = place.files("*embeddings.sqlite3")
         full = OSError("disk full")
+        settings = place.settings("sqlite")
+        source = EmbeddingSource("numpy")
         with (
             patch("tempfile.TemporaryFile", autospec=True, side_effect=full),
             pytest.raises(OSError, match="disk full") as failure,
         ):
-            place.import_into(place.settings("sqlite"), EmbeddingSource("numpy"))
+            place.import_into(settings, source)
         assert failure.value is full
         assert place.files("*embeddings.sqlite3") == before
 
@@ -454,6 +456,8 @@ class TestARefusal:
     ) -> None:
         place.build(place.settings("numpy"))
         lost = StoreUnavailableError("connection lost.", backend="numpy", location="x")
+        settings = place.settings("sqlite")
+        source = EmbeddingSource("numpy")
         with (
             patch.object(Donor, "vectors_for", autospec=True, side_effect=lost),
             patch.object(
@@ -461,7 +465,7 @@ class TestARefusal:
             ) as close,
             pytest.raises(EmbeddingImportRefused) as refusal,
         ):
-            place.import_into(place.settings("sqlite"), EmbeddingSource("numpy"))
+            place.import_into(settings, source)
         assert refusal.value.reason == "source_unavailable"
         assert str(refusal.value) == (
             f"numpy:{place.base} cannot be read: connection lost. "
@@ -515,6 +519,8 @@ class TestAPostgresSide:
 
     def test_a_source_without_its_driver_is_refused(self, place: _Place) -> None:
         missing = ConfigurationError("The postgres store needs the postgres extra.")
+        settings = place.settings("sqlite")
+        origin = EmbeddingSource("postgres", schema="v", dsn=_dsn())
         with (
             patch(
                 "markdown_vault_core.vault._postgres_backend",
@@ -523,24 +529,20 @@ class TestAPostgresSide:
             ),
             pytest.raises(EmbeddingImportRefused) as refusal,
         ):
-            place.import_into(
-                place.settings("sqlite"),
-                EmbeddingSource("postgres", schema="v", dsn=_dsn()),
-            )
+            place.import_into(settings, origin)
         assert refusal.value.reason == "source_not_configured"
         assert str(refusal.value) == str(missing)
 
     def test_a_connection_string_is_never_shown(
         self, place: _Place, caplog: pytest.LogCaptureFixture
     ) -> None:
+        settings = place.settings("sqlite")
+        origin = EmbeddingSource("postgres", schema="v", dsn=_dsn())
         with (
             caplog.at_level(logging.DEBUG),
             pytest.raises(EmbeddingImportRefused) as refusal,
         ):
-            place.import_into(
-                place.settings("sqlite"),
-                EmbeddingSource("postgres", schema="v", dsn=_dsn()),
-            )
+            place.import_into(settings, origin)
         assert refusal.value.reason == "source_unavailable"
         assert str(refusal.value).startswith("postgres:v cannot be read: ")
         assert "secret" not in str(refusal.value) + caplog.text
@@ -658,13 +660,14 @@ def test_a_server_that_another_vault_writes_is_refused(
         settings=served,
         embedding_provider=place.provider,
     )
+    source = EmbeddingSource("sqlite", path=place.base)
     try:
         writer.index.build_index()
         writer.index.build_embeddings()
         with pytest.raises(
             EmbeddingImportRefused, match="is being written by another process"
         ) as refusal:
-            place.import_into(served, EmbeddingSource("sqlite", path=place.base))
+            place.import_into(served, source)
     finally:
         writer.close()
     assert refusal.value.reason == "busy"
