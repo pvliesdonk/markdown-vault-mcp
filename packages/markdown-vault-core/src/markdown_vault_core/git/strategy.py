@@ -290,7 +290,7 @@ class GitWriteSettings:
 
 
 class GitWriteStrategy:
-    """Stateful git strategy: commit per tool call, deferred push.
+    """Stateful git strategy: commit per group of writes, deferred push.
 
     On each callback invocation:
 
@@ -298,12 +298,12 @@ class GitWriteStrategy:
     2. Records it with an auto-generated message (``"operation: path"``).
     3. Resets the push timer — push fires after ``push_delay_s`` of idle.
 
-    Writes fired by one MCP tool call are grouped by the dispatcher (#1264)
-    and arrive at :meth:`on_write_batch`, which hands over every path the
-    same scoped way and records them once as ``"<tool>: N files"``. A call
+    The writes of one group (#1264) arrive together at
+    :meth:`on_write_batch`, which hands over every path the
+    same scoped way and records them once as ``"<label>: N files"``. A group
     touching a single file ordinarily names that file instead; folder moves
     name their roots even for one file. A write
-    with no owning tool call takes the per-write path above.
+    in no group takes the per-write path above.
 
     Push is deferred to an idle timer on a background thread that resets on
     each write.  When the timer fires (no writes for ``push_delay_s``),
@@ -608,7 +608,7 @@ class GitWriteStrategy:
     accepts_principal: bool = True
 
     #: Opt into the dispatcher's batched dispatch (#1264), so every write from
-    #: one tool call lands in a single commit instead of one commit per file.
+    #: one group lands in a single commit instead of one commit per file.
     #: Ordinary single-file calls keep their path subject; folder moves name
     #: their roots (see :func:`_record_batch`). See
     #: :data:`~markdown_vault_core.types.ACCEPTS_BATCH_ATTR`.
@@ -641,17 +641,18 @@ class GitWriteStrategy:
         primary_paths: frozenset[Path] | None = None,
         written_bytes: Sequence[bytes | None] | None = None,
     ) -> None:
-        """Commit every write from one tool call as a single commit.
+        """Commit every write of one group as a single commit.
 
         Mirrors :meth:`__call__`'s guards and push scheduling; only the commit
         boundary differs; an ordinary single-file call keeps its file subject,
         while a folder move names its roots — see :func:`_record_batch`.
-        The author identity is taken from the first item's principal: one tool
-        call has one acting principal, so the items cannot legitimately disagree.
+        The author identity is taken from the first item's principal: the
+        server groups by tool call, and one call has one acting principal, so
+        the items cannot legitimately disagree.
 
         Args:
-            items: The tool call's writes, in the order they were fired.
-            tool_name: The MCP tool that produced them.
+            items: The group's writes, in the order they were fired.
+            tool_name: The group's label.
             primary_paths: Paths written outside secondary maintenance, or
                 ``None`` to retain the ordinary batch subject.
             written_bytes: The bytes each write stored, one entry per item
@@ -2358,7 +2359,7 @@ def _with_written_bytes(
     """Pair each batch item with the bytes its write stored.
 
     Args:
-        items: The tool call's writes.
+        items: The group's writes.
         written_bytes: One entry per item, or ``None`` when none were
             supplied; the items are then returned as they are.
 
@@ -2511,7 +2512,7 @@ def _record_batch(
     identity: _CommitIdentity,
     primary_paths: frozenset[Path] | None = None,
 ) -> None:
-    """Record every write from one tool call as one revision.
+    """Record every write of one group as one revision.
 
     Each item is handed to the engine on its own, as a single write is, so a
     batch never widens what one write records.  An item the engine fails on
@@ -2525,9 +2526,9 @@ def _record_batch(
 
     Args:
         engine: The engine that records the revision.
-        items: The tool call's writes, in the order they were fired, each
+        items: The group's writes, in the order they were fired, each
             with the bytes it stored where they were supplied.
-        tool_name: MCP tool that produced them, used as the commit subject
+        tool_name: The group's label, used as the commit subject
             when the batch holds more than one write without a single primary.
         identity: Committer and author identity for the commit.
         primary_paths: Optional primary-write provenance. A sole primary path

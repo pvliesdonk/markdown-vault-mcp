@@ -287,7 +287,6 @@ def test_startup_failure_preserves_scoped_write(
 ) -> None:
     from functools import partial
 
-    from markdown_vault_core._commit_scope import bound_commit_scope
     from markdown_vault_core.write_callback import WriteCallbackDispatcher
 
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(git_repo.parent))
@@ -303,9 +302,8 @@ def test_startup_failure_preserves_scoped_write(
     try:
         note = git_repo / "new.md"
         note.write_text("saved")
-        with bound_commit_scope("write") as scope:
+        with dispatcher.group("write"):
             dispatcher.fire(note, "saved", "write")
-            dispatcher.end_scope(scope)
         dispatcher.close()
         result = subprocess.run(
             ["git", "-C", str(git_repo), "show", "--pretty=", "--name-only", "HEAD"],

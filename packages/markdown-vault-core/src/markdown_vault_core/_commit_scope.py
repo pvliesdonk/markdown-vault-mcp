@@ -1,29 +1,30 @@
-"""Per-tool-call commit scoping for the write-callback dispatcher.
+"""Groups of writes that are recorded as one change.
 
-A vault write commits per file. That is correct for a single ``write``, and
-wrong for anything that touches many: ``okf_convert_links`` over a real vault
-produced **2,595 commits for one logical migration**, and every concurrent MCP
-write queued behind 2,595 sequential ``git commit`` invocations until the call
-timed out.
+A vault records each write on its own. That is correct for a single ``write``,
+and wrong for anything that touches many: ``okf_convert_links`` over a real
+vault produced **2,595 commits for one logical migration**, and every
+concurrent write queued behind 2,595 sequential ``git commit`` invocations
+until the call timed out (#1264).
 
-The server middleware supplies the missing boundary. It binds a scope for the
-duration of each tool call; the dispatcher snapshots that
-scope when a write is fired and groups the call's writes into **one** commit.
-A call that touched many files is named after the tool that caused them; a call
-that touched exactly one keeps that file's own path as the subject. A folder
-move instead names its source and destination. Secondary
-writes (OKF maintenance, a rename's backlink rewrites) are marked separately so
-they can share that note's commit without replacing its path subject with a
-count.
+:meth:`~markdown_vault_core.vault.Vault.group_writes` supplies the missing
+boundary. It binds a scope for the duration of a block; the vault's dispatcher
+snapshots that scope when a write is fired and groups the block's writes into
+**one** change. A group that touched many files is named after its label; a
+group that touched exactly one keeps that file's own path as the subject. A
+folder move instead names its source and destination. Secondary writes (OKF
+maintenance, a rename's backlink rewrites) are marked separately so they can
+share that note's change without replacing its path subject with a count.
 
 The scope travels in a :class:`~contextvars.ContextVar`. ``fire`` captures it
-on the request's ``to_thread`` worker, whose copied context carries the
+on the thread that writes: a ``to_thread`` worker's copied context carries the
 variable. The dispatcher binds only the captured folder roots while invoking
-a batch callback; its worker does not inherit the request context (#1218).
+a batch callback; its worker does not inherit the caller's context (#1218).
+The variable is shared by every vault in the process, so a scope names the
+dispatcher that opened it, and no other dispatcher groups by it (#3200).
 
 Grouping is keyed by scope token rather than by queue position. The queue is
-FIFO, but a shared server interleaves concurrent tool calls, and position-based
-grouping would fold two unrelated calls into one commit — the failure this
+FIFO, but callers on several threads interleave in it, and position-based
+grouping would fold two unrelated groups into one change — the failure this
 boundary exists to prevent.
 """
 
@@ -36,7 +37,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
 _counter = itertools.count()
@@ -44,22 +45,25 @@ _counter = itertools.count()
 
 @dataclass(slots=True)
 class CommitScope:
-    """One tool invocation's commit boundary.
+    """One group of writes.
 
     Attributes:
-        token: Process-unique id distinguishing concurrent invocations. Two
-            calls to the same tool get different tokens, so their writes are
-            never merged into one commit.
-        tool_name: The MCP tool that opened the scope. Becomes the commit
-            subject when the call wrote more than one file; a single-file
-            call commits under that file's own path instead. Folder moves
-            name their source and destination.
-        folder_move: Validated absolute roots, set before folder callbacks fire.
+        token: Process-unique id distinguishing concurrent groups. Two
+            groups with the same label get different tokens, so their writes
+            are never merged into one change.
+        label: What the caller called the group. Becomes the subject of the
+            change when the group wrote more than one file.
+        owner: The dispatcher that opened the group.
+        outer: The scope that was bound when this one was opened, or ``None``.
+        closed: Whether the block has ended. A write that still carries the
+            scope then, from work that outlived the block, is not grouped.
     """
 
     token: int
-    tool_name: str
-    folder_move: tuple[Path, Path] | None = None
+    label: str
+    owner: object
+    outer: CommitScope | None = None
+    closed: bool = False
 
 
 _scope_var: ContextVar[CommitScope | None] = ContextVar(
@@ -68,21 +72,44 @@ _scope_var: ContextVar[CommitScope | None] = ContextVar(
 
 
 @contextmanager
-def bound_commit_scope(tool_name: str) -> Iterator[CommitScope]:
-    """Bind a fresh commit scope for the duration, resetting it afterward.
+def bound_commit_scope(
+    label: str, *, owner: object, close: Callable[[CommitScope], None]
+) -> Iterator[None]:
+    """Bind a fresh scope for the duration, then unbind and close it.
 
     Args:
-        tool_name: Name of the tool being invoked.
+        label: What the caller calls the group.
+        owner: The dispatcher opening it.
+        close: Called with the scope when the block ends, also when it raises.
 
     Yields:
-        The bound scope, so a caller can enqueue its end marker.
+        Control while the scope is bound.
     """
-    scope = CommitScope(token=next(_counter), tool_name=tool_name)
+    scope = CommitScope(
+        token=next(_counter), label=label, owner=owner, outer=_scope_var.get()
+    )
     var_token = _scope_var.set(scope)
     try:
-        yield scope
+        yield
     finally:
         _scope_var.reset(var_token)
+        close(scope)
+
+
+def current_commit_scope(owner: object) -> CommitScope | None:
+    """Return the innermost open scope that *owner* opened, or ``None``.
+
+    ``None`` means the write belongs to no group of that dispatcher — a
+    background or startup write, or one to another vault — and must be
+    recorded on its own.
+
+    Args:
+        owner: The dispatcher asking.
+    """
+    scope = _scope_var.get()
+    while scope is not None and (scope.owner is not owner or scope.closed):
+        scope = scope.outer
+    return scope
 
 
 _folder_move_var: ContextVar[tuple[Path, Path] | None] = ContextVar(
@@ -92,7 +119,10 @@ _folder_move_var: ContextVar[tuple[Path, Path] | None] = ContextVar(
 
 @contextmanager
 def bound_folder_move(roots: tuple[Path, Path] | None) -> Iterator[None]:
-    """Bind folder roots for a batch callback and restore the prior context.
+    """Bind a folder move's roots, and restore the prior context afterward.
+
+    Bound around the writes a folder move fires, and again by the dispatcher
+    around the batch callback that records them.
 
     Args:
         roots: Validated source and destination directories, or ``None``.
@@ -108,17 +138,8 @@ def bound_folder_move(roots: tuple[Path, Path] | None) -> Iterator[None]:
 
 
 def current_folder_move() -> tuple[Path, Path] | None:
-    """Return the folder roots bound for the current batch callback."""
+    """Return the roots of the folder move being fired or recorded, if any."""
     return _folder_move_var.get()
-
-
-def current_commit_scope() -> CommitScope | None:
-    """Return the scope bound to the current context, or ``None``.
-
-    ``None`` means the write has no owning tool call — a background or
-    startup write — and must commit on its own, exactly as before.
-    """
-    return _scope_var.get()
 
 
 _auxiliary_var: ContextVar[bool] = ContextVar("auxiliary_commit_write", default=False)

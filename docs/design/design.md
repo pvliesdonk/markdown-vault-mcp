@@ -8122,16 +8122,19 @@ under that file's own path (`write: notes/one.md`), so ordinary writes read in
 it moves one file. What remains is the bulk case, which is
 the defect #1264 reports rather than a preference to configure.
 
-`CommitScopeMiddleware` (`_server_commit_scope.py`) binds a `CommitScope` —
-a process-unique token plus the tool name — for the duration of each
-`on_call_tool`, and `WriteCallbackDispatcher.fire` snapshots it into the queue
-item. The worker buffers writes by token and dispatches each group once, via
-`on_write_batch`, for a store that declares `accepts_batch` on the
-`Versioner` protocol and for a plain callback that set the attribute
-(`ACCEPTS_BATCH_ATTR`), producing one commit
-subject of the form `<tool>: N files` — or the single-file `<operation>: <path>`
-subject when the call staged exactly one path. Folder moves name their source
-and destination instead.
+The library's operation for this is `Vault.group_writes(label)`, a context
+manager that records the writes made inside it as one change (#3200).
+`CommitScopeMiddleware` (`_server_commit_scope.py`) runs each `on_call_tool`
+inside one, with the tool name as the label; when there is no vault to ask, the
+call runs without a group. The operation binds a `CommitScope` — a
+process-unique token, the label and the dispatcher that opened it — and
+`WriteCallbackDispatcher.fire` snapshots it into the queue item. The worker
+buffers writes by token and dispatches each group once, via `on_write_batch`,
+for a store that declares `accepts_batch` on the `Versioner` protocol and for a
+plain callback that set the attribute (`ACCEPTS_BATCH_ATTR`), producing one
+commit subject of the form `<label>: N files` — or the single-file
+`<operation>: <path>` subject when the call staged exactly one path. Folder
+moves name their source and destination instead.
 
 The bytes a write stored travel with it through a third opt-in,
 `ACCEPTS_WRITTEN_BYTES_ATTR` (`accepts_written_bytes`, #2726), so whatever
@@ -8183,17 +8186,19 @@ source and destination; callbacks without that path retain the destination-only
 subject. The primary item carries its old path through subject selection,
 without changing the callback tuple. A path fired more than once (a renamed
 note whose self-link is rewritten) counts as one primary path, named by its
-first item. A folder move records its validated source and destination in the
-scope before dispatching writes. The dispatcher binds only those captured
-roots on the worker during the batch callback, including through forwarding
-overrides, without assigning callback writes to the finished scope.
+first item. A folder move binds its validated source and destination around the
+writes it fires, and `fire` snapshots them beside each write. When one folder
+move made every write of the group outside maintenance, the dispatcher binds
+its roots on the worker during the batch callback, including through forwarding
+overrides, without assigning callback writes to the finished scope. A group
+that also did something else keeps its label and count (#3200).
 The Git batch writer renders each root relative to the Git worktree in the
 subject, or as an absolute path when it is outside that worktree, while
 committing all moved and derived files. Unusual roots are quoted and escaped
 on one line. Other batch callbacks keep their existing contract
 (#2139).
 
-Three properties this depends on:
+Four properties this depends on:
 
 - **The scope is captured in `fire`.** `fire` runs on the request's
   `to_thread` worker, whose copied context carries the contextvar. The
@@ -8202,6 +8207,12 @@ Three properties this depends on:
 - **Grouping is keyed by token, not by queue position.** The queue is FIFO, but
   a shared server interleaves concurrent tool calls, and position-based
   grouping would fold two unrelated calls into one commit.
+- **A write joins only an open scope of its own dispatcher.** The contextvar is
+  shared by every vault in the process and copied into work that can outlive
+  the block. A dispatcher that buffered under another's scope, or under one
+  whose end marker it had already passed, would hold the write until the next
+  drain. `current_commit_scope(owner)` skips both, and the write commits on its
+  own (#3200).
 - **A drain flushes open scopes.** `drain` is what the puller waits on before
   merging (#571); returning with a group still buffered would let the merge run
   over writes that are on disk but in no commit.

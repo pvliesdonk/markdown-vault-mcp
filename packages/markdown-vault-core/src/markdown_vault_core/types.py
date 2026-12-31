@@ -1124,11 +1124,11 @@ ACCEPTS_BATCH_ATTR = "accepts_batch"
 
 
 class BatchAwareWriteCallback(Protocol):
-    """A :data:`WriteCallback` that can commit a whole tool call at once.
+    """A :data:`WriteCallback` that can commit a whole group at once.
 
     Structural type for the opt-in described at :data:`ACCEPTS_BATCH_ATTR`.
     Implementations must remain callable per-write as well: the dispatcher
-    still dispatches individually for writes with no owning tool call.
+    still dispatches individually for writes in no group.
     """
 
     accepts_batch: bool
@@ -1138,12 +1138,12 @@ class BatchAwareWriteCallback(Protocol):
         items: Sequence[WriteBatchItem],
         tool_name: str,
     ) -> None:
-        """Handle every write fired by one tool call.
+        """Handle every write of one group.
 
         Args:
             items: The buffered writes, in the order they were fired. Never
                 empty — the dispatcher discards empty groups.
-            tool_name: The MCP tool that produced them. An implementation is
+            tool_name: The group's label. An implementation is
                 free to prefer a per-file subject when *items* holds one
                 write, as the git strategy does.
         """
@@ -1169,7 +1169,7 @@ class PrimaryAwareBatchWriteCallback(Protocol):
 
         Args:
             items: All writes, including secondary maintenance writes.
-            tool_name: Tool that produced the writes.
+            tool_name: The group's label.
             primary_paths: Paths written outside secondary maintenance.
                 ``None`` means provenance was not supplied, not an empty set.
         """
@@ -1192,7 +1192,7 @@ class PrimaryAwareBatchWriteCallback(Protocol):
 #: for ``None``.
 #:
 #: The bytes are held from the write until the callback returns, which for a
-#: batch is the end of the tool call. They are an opt-in, as
+#: batch is the end of the group. They are an opt-in, as
 #: :data:`ACCEPTS_PRIMARY_PATHS_ATTR` is, so :data:`WriteBatchItem` and the
 #: calls an existing callback receives keep their shape, and nothing is held
 #: for a callback that did not ask.
@@ -1236,7 +1236,7 @@ class WrittenBytesAwareBatchWriteCallback(Protocol):
 
         Args:
             items: All writes, in the order they were fired.
-            tool_name: Tool that produced the writes.
+            tool_name: The group's label.
             written_bytes: One entry per item, in the same order: the bytes
                 that write stored, or ``None`` where it carries none. ``None``
                 for the whole argument means no bytes were supplied.

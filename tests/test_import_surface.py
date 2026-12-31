@@ -62,6 +62,7 @@ _NOT_SUPPORTED_TYPES = {
 }
 #: Types of the standard library.
 _STANDARD_TYPES = {
+    "AbstractContextManager",
     "Any",
     "Callable",
     "False",

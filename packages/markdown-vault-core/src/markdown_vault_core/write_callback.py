@@ -10,7 +10,7 @@ methods return as soon as the FTS update lands.
 
 Writes fired inside a :class:`~markdown_vault_core._commit_scope.CommitScope`
 are buffered by scope token and dispatched together when that scope closes
-(#1264), so one tool call yields one commit rather than one per file.
+(#1264), so one group yields one commit rather than one per file.
 
 Buffering happens **only** for a callback that opted into
 :data:`~markdown_vault_core.types.ACCEPTS_BATCH_ATTR`. A store, meaning a
@@ -24,9 +24,9 @@ the retained state and buy nothing: such a callback is fired per write, as it
 arrives, exactly as before. A write with no owning scope — a background or
 startup write — takes the same immediate path.
 
-One tool call normally yields one commit, with one documented exception: a
-:class:`_DrainMarker` reached mid-call flushes what is buffered so far, so a
-call straddling a pull can land as two accurate commits rather than one.
+One group normally yields one commit, with one documented exception: a
+:class:`_DrainMarker` reached mid-group flushes what is buffered so far, so a
+group straddling a pull can land as two accurate commits rather than one.
 """
 
 from __future__ import annotations
@@ -34,14 +34,18 @@ from __future__ import annotations
 import logging
 import queue
 import threading
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, NamedTuple, cast
 
 from markdown_vault_core._commit_scope import (
+    bound_commit_scope,
     bound_folder_move,
     current_commit_scope,
+    current_folder_move,
     is_auxiliary_commit_write,
 )
 from markdown_vault_core._identity import current_principal
+from markdown_vault_core.exceptions import InvalidRequestError
 from markdown_vault_core.git.interfaces import Versioner
 from markdown_vault_core.types import (
     ACCEPTS_BATCH_ATTR,
@@ -52,6 +56,7 @@ from markdown_vault_core.types import (
 )
 
 if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
     from pathlib import Path
     from typing import Any
 
@@ -70,7 +75,7 @@ logger = logging.getLogger(__name__)
 #: The most written bytes the dispatcher holds for a callback that opted into
 #: :data:`~markdown_vault_core.types.ACCEPTS_WRITTEN_BYTES_ATTR`, across every
 #: write that is queued or buffered. A write that would pass it travels with
-#: no bytes, so one tool call rewriting a whole vault, or a queue waiting on a
+#: no bytes, so one group rewriting a whole vault, or a queue waiting on a
 #: slow commit, cannot hold the vault's content in memory.
 _HELD_BYTES_LIMIT = 64 * 1024 * 1024
 
@@ -84,7 +89,8 @@ class _QueuedWrite(NamedTuple):
         operation: The kind of write.
         old_path: For a rename, the absolute path the file moved from.
         principal: Who made the write, as bound when it was fired.
-        scope: The tool call the write belongs to, or ``None``.
+        scope: The group the write belongs to, or ``None``.
+        folder_move: The roots of the folder move that fired it, or ``None``.
         auxiliary: Whether the write is secondary maintenance.
         written_bytes: The bytes the write stored, when they are held.
     """
@@ -95,8 +101,49 @@ class _QueuedWrite(NamedTuple):
     old_path: Path | None
     principal: Principal | None
     scope: CommitScope | None
+    folder_move: tuple[Path, Path] | None
     auxiliary: bool
     written_bytes: bytes | None
+
+
+@dataclass(slots=True)
+class _Group:
+    """The writes buffered for one open scope.
+
+    Attributes:
+        label: What the caller called the group.
+        items: The writes, in the order they were fired.
+        written: Each item's written bytes, in the items' order.
+        primary_paths: The paths written outside secondary maintenance.
+        folder_moves: The folder move behind each write made outside secondary
+            maintenance, with ``None`` standing for a write of its own.
+    """
+
+    label: str
+    items: list[WriteBatchItem] = field(default_factory=list)
+    written: list[bytes | None] = field(default_factory=list)
+    primary_paths: set[Path] = field(default_factory=set)
+    folder_moves: set[tuple[Path, Path] | None] = field(default_factory=set)
+
+    def add(self, write: _QueuedWrite) -> None:
+        """Buffer one write.
+
+        The text is deliberately dropped: nothing on the batch path reads it,
+        so retaining it would hold every written file's text for as long as
+        the group is open. The bytes the write stored are kept beside the
+        items, for a callback that asked.
+        """
+        self.items.append(
+            (write.abs_path, write.operation, write.old_path, write.principal)
+        )
+        self.written.append(write.written_bytes)
+        if not write.auxiliary:
+            self.primary_paths.add(write.abs_path)
+            self.folder_moves.add(write.folder_move)
+
+    def sole_folder_move(self) -> tuple[Path, Path] | None:
+        """Return the folder move that is all this group did, if it is one."""
+        return next(iter(self.folder_moves)) if len(self.folder_moves) == 1 else None
 
 
 class _DrainMarker:
@@ -107,7 +154,7 @@ class _DrainMarker:
     enqueued before the marker has been processed when the worker reaches it.
 
     Reaching this marker also flushes every still-open commit scope. A scope
-    normally closes when its tool call returns, but ``drain`` runs before a git
+    normally closes when its block ends, but ``drain`` runs before a git
     pull specifically so queued commits land before the merge touches the
     working tree — leaving a buffered group uncommitted would let the pull
     merge over writes that are on disk but not yet in a commit.
@@ -122,10 +169,9 @@ class _DrainMarker:
 class _ScopeEnd:
     """Queue sentinel closing one commit scope, flushing its buffered writes.
 
-    Enqueued by
-    :class:`~markdown_vault_mcp._server_commit_scope.CommitScopeMiddleware`
-    when a tool call returns. FIFO ordering guarantees every write that call
-    fired precedes this marker, so no wait or handshake is needed.
+    Enqueued when the block of :meth:`WriteCallbackDispatcher.group` ends. FIFO
+    ordering guarantees every write that block fired precedes this marker, so
+    no wait or handshake is needed.
     """
 
     __slots__ = ("token",)
@@ -179,11 +225,7 @@ class WriteCallbackDispatcher:
         )
         # Buffered writes per open scope token, drained by _ScopeEnd (or by a
         # _DrainMarker, which must not report success over uncommitted work).
-        # The last list holds each item's written bytes, in the items' order.
-        self._open_scopes: dict[
-            int,
-            tuple[CommitScope, list[WriteBatchItem], set[Path], list[bytes | None]],
-        ] = {}
+        self._open_scopes: dict[int, _Group] = {}
         self._worker: threading.Thread | None = None
         # Guards every read/write of ``_worker`` and ``_closed`` AND the
         # ``_queue.put`` of a real item, so ``fire`` is atomic with respect to
@@ -258,17 +300,6 @@ class WriteCallbackDispatcher:
         if self._on_write is None:
             return
         principal = current_principal()
-        # Snapshotted here for the same reason as the principal above: ``fire``
-        # runs on the request's ``to_thread`` worker, whose copied context
-        # carries the variable, while the dispatcher's own thread has no request
-        # context at all. Reading the scope on the worker would always see None
-        # and silently reinstate per-file commits.
-        #
-        # Gated on the opt-in: a callback that cannot consume a batch must not
-        # pay for one. Attaching the scope unconditionally would buffer its
-        # writes for the length of the tool call and then replay them one by
-        # one — the delay and the retained state of grouping, with none of it.
-        scope = current_commit_scope() if self._accepts_batch else None
         with self._worker_lock:
             if self._closed:
                 logger.warning(
@@ -277,6 +308,19 @@ class WriteCallbackDispatcher:
                     operation,
                 )
                 return
+            # Snapshotted here for the same reason as the principal above:
+            # ``fire`` runs on the thread that writes, whose context carries the
+            # variable, while the dispatcher's own thread has none of it.
+            # Reading the scope on the worker would always see None and silently
+            # reinstate per-file commits. Under the lock, so that a scope read
+            # as open has its end marker queued behind this write.
+            #
+            # Gated on the opt-in: a callback that cannot consume a batch must
+            # not pay for one. Attaching the scope unconditionally would buffer
+            # its writes for the length of the group and then replay them one
+            # by one — the delay and the retained state of grouping, with none
+            # of it.
+            scope = current_commit_scope(self) if self._accepts_batch else None
             self._ensure_worker_locked()
             # Enqueue under the lock so close() cannot slip the sentinel in
             # ahead of this item (which would leave it permanently undrained).
@@ -288,6 +332,7 @@ class WriteCallbackDispatcher:
                     old_path,
                     principal,
                     scope,
+                    current_folder_move(),
                     is_auxiliary_commit_write(),
                     self._hold_locked(abs_path, written_bytes),
                 )
@@ -328,7 +373,26 @@ class WriteCallbackDispatcher:
             with self._worker_lock:
                 self._held_bytes -= size
 
-    def end_scope(self, scope: CommitScope) -> None:
+    def group(self, label: str) -> AbstractContextManager[None]:
+        """Return a context manager that groups the writes fired inside it.
+
+        See :meth:`~markdown_vault_core.vault.Vault.group_writes` for the
+        contract. The label is checked here rather than on entry, so a refused
+        one never leaves a half-entered block.
+
+        Args:
+            label: What the caller calls the group.
+
+        Raises:
+            InvalidRequestError: If *label* is blank or longer than one line.
+        """
+        if label.splitlines() != [label] or not label.strip():
+            raise InvalidRequestError(
+                f"label {label!r} must be one line that is not blank."
+            )
+        return bound_commit_scope(label, owner=self, close=self._end_scope)
+
+    def _end_scope(self, scope: CommitScope) -> None:
         """Close *scope*, committing everything fired under it as one group.
 
         A no-op when no callback is configured, when the callback did not opt
@@ -339,12 +403,12 @@ class WriteCallbackDispatcher:
         order, behind every write the scope fired.
 
         Args:
-            scope: The scope to close, as returned by
-                :func:`~markdown_vault_core._commit_scope.bound_commit_scope`.
+            scope: The scope to close.
         """
         if self._on_write is None or not self._accepts_batch:
             return
         with self._worker_lock:
+            scope.closed = True
             if self._closed or self._worker is None:
                 return
             self._queue.put(_ScopeEnd(scope.token))
@@ -352,42 +416,39 @@ class WriteCallbackDispatcher:
     def _flush_scope(self, token: int) -> None:
         """Dispatch one buffered scope's writes, then forget it.
 
-        Silent when the token has no buffer: a tool that wrote nothing still
+        Silent when the token has no buffer: a group that wrote nothing still
         closes its scope, and a drain may already have flushed it.
         """
-        entry = self._open_scopes.pop(token, None)
-        if entry is None:
-            return
-        scope, items, primary_paths, written = entry
+        group = self._open_scopes.pop(token, None)
         on_write = self._on_write
-        if not items or on_write is None:
+        if group is None or on_write is None:
             return
         # Each opt-in adds its own keyword; a callback with neither gets the
         # two-argument call.
         extra: dict[str, Any] = {}
         if self._accepts_primary_paths:
-            extra["primary_paths"] = frozenset(primary_paths)
+            extra["primary_paths"] = frozenset(group.primary_paths)
         if self._accepts_written_bytes:
-            extra["written_bytes"] = tuple(written)
+            extra["written_bytes"] = tuple(group.written)
         try:
             # Only a callback that opted in is ever buffered (see ``fire``),
             # so reaching here means ``on_write_batch`` exists.
-            with bound_folder_move(scope.folder_move):
+            with bound_folder_move(group.sole_folder_move()):
                 store = self._store
                 if store is not None:
-                    store.on_write_batch(items, scope.tool_name, **extra)
+                    store.on_write_batch(group.items, group.label, **extra)
                 else:
                     batch = cast("PrimaryAwareBatchWriteCallback", on_write)
-                    batch.on_write_batch(items, scope.tool_name, **extra)
+                    batch.on_write_batch(group.items, group.label, **extra)
         except Exception:
             logger.error(
-                "write_callback_batch_failed tool=%s count=%s",
-                scope.tool_name,
-                len(items),
+                "write_callback_batch_failed label=%s count=%s",
+                group.label,
+                len(group.items),
                 exc_info=True,
             )
         finally:
-            self._release(written)
+            self._release(group.written)
 
     def _flush_all_scopes(self) -> None:
         """Flush every open scope, newest last.
@@ -470,23 +531,11 @@ class WriteCallbackDispatcher:
                     continue
                 scope = item.scope
                 if scope is None:
-                    # No owning tool call — a background or startup write.
+                    # In no group — a background or startup write.
                     # Commits on its own, exactly as before.
                     self._dispatch_one(item)
                     continue
-                _, items, primary_paths, written = self._open_scopes.setdefault(
-                    scope.token, (scope, [], set(), [])
-                )
-                if self._accepts_primary_paths and not item.auxiliary:
-                    primary_paths.add(item.abs_path)
-                # The text is deliberately dropped: nothing on the batch path
-                # reads it, so retaining it would hold every written file's
-                # text for the length of the call. The bytes the write stored
-                # are kept beside the items, for a callback that asked.
-                items.append(
-                    (item.abs_path, item.operation, item.old_path, item.principal)
-                )
-                written.append(item.written_bytes)
+                self._open_scopes.setdefault(scope.token, _Group(scope.label)).add(item)
         except BaseException:
             # A BaseException (SystemExit/KeyboardInterrupt/MemoryError) kills the
             # worker thread. Log it so drain()/close() are not the only signal —

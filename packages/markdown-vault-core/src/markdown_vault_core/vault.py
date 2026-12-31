@@ -74,7 +74,6 @@ if TYPE_CHECKING:
     from datetime import datetime
     from pathlib import Path
 
-    from markdown_vault_core._commit_scope import CommitScope
     from markdown_vault_core._required_fields import RequiredFieldsGuard
     from markdown_vault_core.git import (
         PullResult,
@@ -1153,6 +1152,41 @@ class Vault:
         with self._file_write_lock:
             yield
 
+    def group_writes(self, label: str) -> contextlib.AbstractContextManager[None]:
+        """Record the writes made inside the block as one change.
+
+        Without it, every write is recorded on its own. A group is not a
+        transaction: each write reaches the file at once, and when the block
+        raises, the writes it had made stay and are still recorded, together.
+
+        The change is recorded in the background after the block ends, so
+        leaving the block does not wait for it. A change that touched one
+        document is described by that document's path, a folder move by its two
+        folders, and any other by *label* and the number of files.
+
+        Only writes made in the block's own context belong to the group. That
+        includes :func:`asyncio.to_thread` and tasks started in the block, but
+        not a :class:`threading.Thread` you start, or work still running when
+        the block ends: those writes are recorded on their own. So are writes
+        to another vault. A group opened inside a group is recorded as a
+        change of its own. A pull or a history read during the block first
+        records what was written so far, which splits the group in two.
+
+        On a vault without a store the block changes nothing, and neither does
+        it for an ``on_write`` callback that did not set ``accepts_batch``.
+
+        Args:
+            label: What the writes are for, on one line, such as
+                ``"import-minutes"``.
+
+        Returns:
+            A context manager that groups the writes made while it is entered.
+
+        Raises:
+            InvalidRequestError: If *label* is blank or longer than one line.
+        """
+        return self._write_callback.group(label)
+
     def sync_from_remote_before_index(self) -> None:
         """One-time git fetch + ff-only update before build_index().
 
@@ -1360,19 +1394,6 @@ class Vault:
         loop thread is signalled to stop.
         """
         self._git_strategy.stop()
-
-    def end_commit_scope(self, scope: CommitScope) -> None:
-        """Close a tool call's commit scope, grouping its writes into one commit.
-
-        Called by
-        :class:`~markdown_vault_mcp._server_commit_scope.CommitScopeMiddleware`
-        when a tool call returns. Never blocks: the marker is queued behind the writes
-        that call fired, and the dispatcher flushes it in order.
-
-        Args:
-            scope: The scope to close.
-        """
-        self._write_callback.end_scope(scope)
 
     def close(self) -> None:
         """Release what the vault opened.

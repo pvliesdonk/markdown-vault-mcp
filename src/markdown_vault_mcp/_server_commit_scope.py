@@ -1,15 +1,16 @@
-"""Server middleware for per-tool-call commit scoping."""
+"""Server middleware that records each tool call's writes as one change."""
 
 from __future__ import annotations
 
 import logging
+from contextlib import nullcontext
 from typing import TYPE_CHECKING
 
 from fastmcp.server.middleware import Middleware
 
-from markdown_vault_core._commit_scope import CommitScope, bound_commit_scope
-
 if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
+
     import mcp.types as mt
     from fastmcp.server.middleware import CallNext, MiddlewareContext
     from fastmcp.tools.base import ToolResult
@@ -18,16 +19,13 @@ logger = logging.getLogger(__name__)
 
 
 class CommitScopeMiddleware(Middleware):
-    """Bind a commit scope around every tool call, and close it afterward.
+    """Run every tool call inside a group of writes named after the tool.
 
-    Opening the scope is enough for the dispatcher to group the call's writes;
-    closing it is what makes the group commit. The close is enqueued rather
-    than awaited: the dispatcher runs off the write path, so the tool returns
-    before its writes drain, and the queue's FIFO order already guarantees the
-    end marker lands behind every write this call fired.
-
-    A tool that writes nothing produces an end marker with an empty group,
-    which the dispatcher discards.
+    The vault records the group in the background once the call returns, so the
+    tool does not wait for it, and records it on the failure path too: a tool
+    that raises after writing still commits what it wrote. A tool that writes
+    nothing leaves nothing to record
+    (:meth:`~markdown_vault_core.vault.Vault.group_writes`).
     """
 
     async def on_call_tool(
@@ -35,7 +33,7 @@ class CommitScopeMiddleware(Middleware):
         context: MiddlewareContext[mt.CallToolRequestParams],
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
-        """Run *call_next* with a bound scope, then close that scope.
+        """Run *call_next* with its writes grouped.
 
         Args:
             context: The in-flight tool call.
@@ -44,42 +42,28 @@ class CommitScopeMiddleware(Middleware):
         Returns:
             Whatever the tool returned, unchanged.
         """
-        with bound_commit_scope(context.message.name) as scope:
-            try:
-                return await call_next(context)
-            finally:
-                self._close(context, scope)
+        with self._group(context):
+            return await call_next(context)
 
     @staticmethod
-    def _close(
+    def _group(
         context: MiddlewareContext[mt.CallToolRequestParams],
-        scope: CommitScope,
-    ) -> None:
-        """Enqueue *scope*'s end marker, tolerating a vault that is not up.
-
-        The scope closes on the failure path too, so a tool that raises after
-        writing still commits what it wrote rather than stranding the group.
-        """
+    ) -> AbstractContextManager[None]:
+        """Return the call's group, or an empty one when there is no vault."""
         fastmcp_context = context.fastmcp_context
         if fastmcp_context is None:
-            return
+            return nullcontext()
+        tool = context.message.name
         try:
             from markdown_vault_mcp.domain import get_vault
 
-            get_vault(fastmcp_context).end_commit_scope(scope)
+            return get_vault(fastmcp_context).group_writes(tool)
         except Exception:
-            # Deliberately broad, and deliberately swallowed. This runs in the
-            # ``finally`` of on_call_tool, so ANY exception escaping here
-            # replaces the tool's return value — or masks the tool's own
-            # exception — with a failure in commit bookkeeping. The known cases
-            # are a missing lifespan (RuntimeError) and a vault without a
-            # dispatcher (AttributeError), but catching only those let a
-            # ValueError from get_vault destroy a successful tool result.
-            # Losing the grouping degrades to per-file commits; losing the
-            # tool's result is a defect.
-            logger.warning(
-                "commit_scope_close_failed tool=%s token=%s",
-                scope.tool_name,
-                scope.token,
-                exc_info=True,
-            )
+            # Deliberately broad, and deliberately swallowed: an exception
+            # escaping here would refuse the call over commit bookkeeping. The
+            # known cases are a missing lifespan (RuntimeError) and a vault
+            # that was never built (ConfigurationError), and the tool itself
+            # reports those better. Without the group, each write commits on
+            # its own.
+            logger.warning("write_grouping_skipped tool=%s", tool, exc_info=True)
+            return nullcontext()

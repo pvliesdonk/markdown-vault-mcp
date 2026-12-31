@@ -26,7 +26,7 @@ import yaml
 
 from markdown_vault_core._commit_scope import (
     auxiliary_commit_writes,
-    current_commit_scope,
+    bound_folder_move,
 )
 from markdown_vault_core._okf_log_repair import (
     LogRepairCollision,
@@ -2204,14 +2204,10 @@ class DocumentManager:
                 move_dirty.extend(dirty_paths)  # rewritten sources
                 self._mark_paths_dirty(move_dirty)
 
-            scope = current_commit_scope()
-            if scope is not None:
-                # All queued callbacks share this scope; set it before firing any.
-                scope.folder_move = (old_abs, new_abs)
-
             # 7. Callbacks: rename for every moved file, edit for every
             #    rewritten source (minus intra-subtree dupes).
-            self._dispatch_move_callbacks(md_map, non_note_moves, pending_callbacks)
+            with bound_folder_move((old_abs, new_abs)):
+                self._dispatch_move_callbacks(md_map, non_note_moves, pending_callbacks)
 
             # 8. Remove the source tree. rmtree takes whatever is still in it
             #    — a file a concurrent write dropped there after step 4 is
