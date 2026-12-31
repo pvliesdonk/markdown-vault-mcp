@@ -676,9 +676,6 @@ def test_the_colors_follow_the_host(theme: str, fallbacks: str) -> None:
         pytest.param(
             ":root",
             {"": "#b25a35", "-ink": "#ffffff", "-soft": "#f3e4d8"},
-            marks=pytest.mark.xfail(
-                strict=True, reason="a comment swallows the light accent (#3163)"
-            ),
             id="light",
         ),
         pytest.param(
