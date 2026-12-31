@@ -520,7 +520,7 @@ Behaviour lines are [observed: `extract_links`, `_strip_fenced_code`,
   [pins: tests/test_links_rewrite_agrees_with_index.py::TestTheRewriteSeesWhatTheIndexSees::test_every_short_string_agrees, tests/test_links_commonmark_openers.py::TestAgreementWithACommonMarkReader::test_the_rewrite_agrees_with_the_index_on_these_too]
   [pins: tests/test_links_destination_spellings.py::TestRenameKeepsTheSpelling::test_pointy_relative_with_fragment_stays_pointy]
   [pins: tests/test_utils_links.py::TestApplyLinkReplacement::test_markdown_image_not_affected, tests/test_utils_links.py::TestApplyLinkReplacement::test_reference_link_with_title]
-- Ingestion: `parse_note` decodes `utf-8-sig`, then `frontmatter.loads`;
+- Ingestion: `parse_note` decodes `utf-8-sig`, then `frontmatter.parse`;
   python-frontmatter 1.3.0 replaces `\r\n` with `\n` in `frontmatter.util.u`
   before parsing, and leaves a lone `\r`. So on the `parse_note` path CRLF is
   already LF when `extract_links` runs; tests calling `extract_links`

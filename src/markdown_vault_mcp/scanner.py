@@ -16,7 +16,7 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 import frontmatter
 import yaml
@@ -829,10 +829,76 @@ def frontmatter_handler(text: str) -> BaseHandler | None:
     return None
 
 
+@dataclass(frozen=True)
+class LeadingBlock:
+    """What stands between the two delimiters a note opens with.
+
+    Attributes:
+        kind: ``"properties"`` for a mapping; ``"empty"`` for a block with no
+            value, so nothing or only comments; ``"text"`` for any other
+            value, such as a list or a plain sentence between two horizontal
+            rules, which belongs to the note's body (#3071); ``"unreadable"``
+            for a block that does not parse.
+        source: The text between the delimiters.
+        after: The text after the closing delimiter.
+    """
+
+    kind: Literal["properties", "empty", "text", "unreadable"]
+    source: str
+    after: str
+
+    @property
+    def holds_only_comments(self) -> bool:
+        """Whether the block has no value but does have text, so comments.
+
+        No property says what stands there, so a tool that writes the note
+        back from its properties has to keep the block itself (#3071).
+        """
+        return self.kind == "empty" and bool(self.source.strip())
+
+
+def leading_block(text: str) -> LeadingBlock | None:
+    """Read the delimited block *text* opens with, whatever it holds.
+
+    Only a block of kind ``"text"`` is not frontmatter:
+    :func:`parse_frontmatter` and :func:`strip_frontmatter_block` leave it in
+    the body. The OKF audit reads it here, because OKF 0.3 §4 asks every such
+    block to be a mapping.
+
+    Args:
+        text: Raw markdown text.
+
+    Returns:
+        The block, or ``None`` when *text* opens with none or never closes it.
+    """
+    candidate = text.removeprefix("\ufeff")
+    handler = frontmatter_handler(candidate)
+    if handler is None:
+        return None
+    try:
+        source, after = handler.split(candidate)
+    except ValueError:
+        # Never closed: frontmatter.parse reads that as no frontmatter too.
+        return None
+    kind: Literal["properties", "empty", "text", "unreadable"]
+    try:
+        loaded = handler.load(source)
+    except Exception:
+        # Any error, not a list of them: a malformed ``!!timestamp`` raises
+        # AttributeError. parse_frontmatter reports it to its caller.
+        kind = "unreadable"
+    else:
+        if isinstance(loaded, dict):
+            kind = "properties"
+        else:
+            kind = "empty" if loaded is None else "text"
+    return LeadingBlock(kind, source, after)
+
+
 def parse_frontmatter(text: str) -> frontmatter.Post:
     """Parse *text* as markdown-with-frontmatter, one error for one failure.
 
-    The package's single entry point to ``frontmatter.loads``, so no caller
+    The package's single entry point to ``frontmatter.parse``, so no caller
     has to know which handler will run or which error it raises (#1408).
     A YAML block is read by the YAML 1.2 core schema (OKF 0.3 §4, #2415), so
     a date or timestamp arrives as the string written, not a ``date``. A
@@ -848,7 +914,10 @@ def parse_frontmatter(text: str) -> frontmatter.Post:
 
     Returns:
         The parsed post (metadata plus body). Text with no frontmatter
-        yields empty metadata, exactly as ``frontmatter.loads`` does.
+        yields empty metadata, exactly as ``frontmatter.parse`` does. A
+        leading block that holds text, not properties, is part of the body
+        (:class:`LeadingBlock`). A property keeps the name the block gives
+        it, a number included.
 
     Raises:
         MalformedFrontmatterError: The block is present but unreadable.
@@ -856,15 +925,60 @@ def parse_frontmatter(text: str) -> frontmatter.Post:
     text = text.removeprefix("\ufeff")
     handler = frontmatter_handler(text)
     if handler is None:
-        # What frontmatter.loads returns for text with no block, without
-        # letting it strip leading blank lines and find one there (#2452).
-        return frontmatter.Post(text.replace("\r\n", "\n").strip())
+        return _without_frontmatter(text)
     try:
-        return frontmatter.loads(text, handler=handler)
+        metadata, content = frontmatter.parse(text, handler=handler)
     except ValueError as exc:
         # yaml.YAMLError is not a ValueError, so it is never caught here and
         # reaches the caller unchanged.
         raise MalformedFrontmatterError(str(exc)) from exc
+    if not metadata:
+        # frontmatter.parse drops a list or a sentence without a word (#3071).
+        block = leading_block(text)
+        if block is not None and block.kind == "text":
+            return _without_frontmatter(text)
+    return _post(content, metadata, handler)
+
+
+def _without_frontmatter(text: str) -> frontmatter.Post:
+    """What ``frontmatter.parse`` returns for text with no block.
+
+    Built here so that it cannot strip leading blank lines and find a block
+    after them (#2452).
+    """
+    return frontmatter.Post(text.replace("\r\n", "\n").strip())
+
+
+def _post(
+    content: str,
+    metadata: Mapping[str, Any],
+    handler: BaseHandler | None = None,
+) -> frontmatter.Post:
+    """Build a ``Post`` that holds *metadata* whatever its properties are called.
+
+    ``Post(content, **metadata)`` takes each property as a named argument:
+    ``content`` and a name that is not a string raise ``TypeError``, and
+    ``handler`` is taken for the post's own handler and lost.
+    ``frontmatter.loads`` does the same and raises for ``handler`` too (#2951).
+    """
+    post = frontmatter.Post(content, handler)
+    post.metadata = dict(metadata)
+    return post
+
+
+def dump_note(content: str, metadata: Mapping[str, Any]) -> str:
+    """Serialize a note whole: *metadata* as a YAML block, then *content*.
+
+    Args:
+        content: The note's body, without frontmatter.
+        metadata: The frontmatter, written in its own order.
+
+    Returns:
+        The note's text, read back by YAML 1.1 and 1.2 readers alike.
+    """
+    return frontmatter.dumps(
+        _post(content, metadata), handler=YAML12_HANDLER, sort_keys=False
+    )
 
 
 def strip_frontmatter_block(text: str) -> str:
@@ -876,12 +990,14 @@ def strip_frontmatter_block(text: str) -> str:
     ``NoteContent.content`` — and every other raw file text in this package —
     includes the block, so it has to come off first.
 
-    Detection is :func:`frontmatter_handler`'s, shared with
-    :func:`parse_frontmatter`, so the two agree about *where* the block ends:
-    the same handlers, the same first-line anchoring (a block after a blank
-    line, or later in the body, is body text), and the same reading of an
-    unterminated block as no frontmatter at all. Unlike :func:`frontmatter.parse` the body is not stripped, so a first
-    line that is an indented code block keeps its indentation.
+    Detection is :func:`leading_block`'s, so this and
+    :func:`parse_frontmatter` agree about *where* the block ends: the same
+    handlers, the same first-line anchoring (a block after a blank line, or
+    later in the body, is body text), and the same reading of an unterminated
+    block, or of one that holds text, as no frontmatter at all. A block that
+    does not parse is cut off like any other. Unlike
+    :func:`frontmatter.parse` the body is not stripped, so a first line that
+    is an indented code block keeps its indentation.
 
     The newlines separating the block from the body are dropped — they are the
     delimiter's, not the body's, and ``frontmatter.dumps`` re-inserts them on
@@ -893,17 +1009,10 @@ def strip_frontmatter_block(text: str) -> str:
     Returns:
         The body. *text* unchanged when it opens with no frontmatter block.
     """
-    candidate = text.removeprefix("\ufeff")
-    handler = frontmatter_handler(candidate)
-    if handler is None:
+    block = leading_block(text)
+    if block is None or block.kind == "text":
         return text
-    try:
-        _, body = handler.split(candidate)
-    except ValueError:
-        # Never closed — frontmatter.parse reads that as a file with no
-        # frontmatter, and so does the indexer that calls it.
-        return text
-    return body.lstrip("\n")
+    return block.after.lstrip("\n")
 
 
 def _restore_first_indent(text: str, stripped: str) -> str:

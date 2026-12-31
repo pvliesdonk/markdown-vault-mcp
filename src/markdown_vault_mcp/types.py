@@ -385,7 +385,7 @@ class ListedNote(NoteInfo):
     Attributes:
         state: Whether search can return the note: ``"searchable"`` when the
             index holds it; otherwise why not: ``"malformed"`` (its
-            frontmatter does not parse as a mapping), ``"unreadable"`` (the
+            frontmatter does not parse), ``"unreadable"`` (the
             store cannot read it as text), ``"not_indexed"`` (readable, but
             the index holds no row for it yet), ``"not_admitted"`` (its
             frontmatter lacks a field the vault requires, so the index does

@@ -293,6 +293,33 @@ async def test_the_tool_reports_each_note_state(
     }
 
 
+@pytest.mark.medium
+async def test_a_client_reads_notes_with_any_property_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#2951: in the root ``index.md`` such a property refused every client."""
+    root = tmp_path / "vault"
+    _write(
+        root,
+        {
+            "index.md": "---\ncontent: x\n---\n# Index\n",
+            "year.md": "---\n2025: 400\n---\n# Year\n",
+        },
+    )
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(root))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "true")
+    async with Client(make_server()) as client:
+        await wait_for_mcp_writer_drain(client)
+        rows = _parse_tool_data(await client.call_tool("list_documents", {}))
+        year = _parse_tool_data(await client.call_tool("read", {"path": "year.md"}))
+    listed = {row["path"]: (row["state"], row["frontmatter"]) for row in rows}
+    assert listed == {
+        "index.md": ("searchable", {"content": "x"}),
+        "year.md": ("searchable", {"2025": 400}),
+    }
+    assert year["frontmatter"] == {"2025": 400}
+
+
 def _writable(tmp_path: Path) -> Vault:
     root = tmp_path / "vault"
     _write(

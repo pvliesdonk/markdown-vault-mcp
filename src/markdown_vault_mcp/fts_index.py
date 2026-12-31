@@ -574,6 +574,16 @@ _META_SCHEMA_VERSION_KEY = "schema_version"
 #: CommonMark 0.31.2 does. A footnote marker next to one may gain or lose its
 #: row in ``citations``. Link rows do not change: ``scanner.py`` finds links
 #: with its own scan, not this parser. Version 13 shipped in v8.0.0.
+#:
+#: Version 14 also covers #2951: a note with a property named ``content`` or
+#: ``handler``, or with a name that is not a string (``2025``), failed to parse
+#: and had no rows; now it is indexed like any other note. Still one bump: no
+#: tag contains the commit that set 14.
+#:
+#: Version 14 also covers #3071: a note that opens with a list or a sentence
+#: between two ``---`` lines keeps it in its body, where it was dropped as
+#: frontmatter without keys. Still one bump: no tag contains the commit that
+#: set 14.
 INDEX_SEMANTICS_VERSION = 14
 
 

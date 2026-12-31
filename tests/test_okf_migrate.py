@@ -254,6 +254,17 @@ class TestConvertLinks:
 
 @pytest.mark.medium
 class TestGenerateIndex:
+    def test_a_block_with_only_comments_is_kept_and_reported(
+        self, vault: Vault
+    ) -> None:
+        _write(vault, "index.md", "---\n# keep me\n---\n# Old body\n")
+
+        result = vault.writer.okf_generate_index()
+
+        assert result.frontmatter_preserved is True
+        raw = (vault.source_dir / "index.md").read_text(encoding="utf-8")
+        assert raw.startswith("---\n# keep me\n---\n# Index\n")
+
     def test_lists_notes_and_preserves_frontmatter(self, vault: Vault) -> None:
         _write(
             vault,
@@ -875,6 +886,24 @@ class TestComposeRegeneratedReserved:
         )
 
     @pytest.mark.parametrize(
+        ("frontmatter", "head"),
+        [
+            (None, "---\n# keep me\n---\n"),
+            ({"title": "Index"}, "---\n# keep me\ntitle: Index\n---\n"),
+        ],
+        ids=["no-field", "added-field"],
+    )
+    def test_a_block_with_only_comments_is_kept(
+        self, frontmatter: dict[str, str] | None, head: str
+    ) -> None:
+        """#3071: tools keep the comments when they write the file back."""
+        from markdown_vault_mcp.okf import compose_regenerated_reserved
+
+        stored = "---\n# keep me\n---\n# Old\n"
+        out = compose_regenerated_reserved(stored, frontmatter, self.BODY)
+        assert out == head + self.BODY
+
+    @pytest.mark.parametrize(
         "stored",
         [
             None,
@@ -898,6 +927,15 @@ class TestComposeRegeneratedReserved:
         out = compose_regenerated_reserved(stored, {"title": "New"}, self.BODY)
         assert out.startswith("---\ntitle: New\n---\n")
         assert "# c" not in out
+
+    def test_serializing_whole_keeps_every_property(self) -> None:
+        """#2951: ``handler`` was dropped and ``content`` raised."""
+        from markdown_vault_mcp.okf import compose_regenerated_reserved
+
+        out = compose_regenerated_reserved(
+            None, {"handler": "x", "content": "y"}, self.BODY
+        )
+        assert out.startswith("---\nhandler: x\ncontent: y\n---\n")
 
 
 @pytest.mark.medium

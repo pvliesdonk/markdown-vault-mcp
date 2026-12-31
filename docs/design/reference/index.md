@@ -31,8 +31,9 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
   §4, per the spec, OKF's own tooling, Unicode, RFC 3629, YAML and
   CommonMark. Read before changing how a frontmatter block is detected.
 - [Python frontmatter serialization and mapping order](python-frontmatter-pyyaml.md) —
-  pinned serializer keyword forwarding, recursive mapping order and formatting
-  boundaries used by the document writer and OKF transforms.
+  pinned serializer keyword forwarding, recursive mapping order, formatting
+  boundaries and the property names `Post` cannot take, for the document
+  writer and OKF transforms.
 - [Bounding a regular expression with a child process](regex-replacement-worker.md) —
   why `re` has no timeout, what `subprocess.run` does at one, and what
   `python -I` keeps off `sys.path`. Read before changing the regex worker of

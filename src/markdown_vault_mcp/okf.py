@@ -37,19 +37,14 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
-# Both halves of the library are used here, deliberately: `fm` serialises the
-# write stamps (`fm.dumps` / `fm.Post`), while every *read* goes through
-# `parse_frontmatter`, the package's single parse entry point, so a block no
-# handler can read raises one error rather than the handler's own (#1408).
-import frontmatter as fm
 import yaml
 
 from markdown_vault_mcp._frontmatter_splice import REMOVE, splice_keys
 from markdown_vault_mcp._trivial_edit import is_trivial_edit
-from markdown_vault_mcp._yaml12 import YAML12_HANDLER
 from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.scanner import (
-    frontmatter_handler,
+    dump_note,
+    leading_block,
     parse_frontmatter,
     strip_frontmatter_block,
 )
@@ -63,6 +58,8 @@ from markdown_vault_mcp.utils.text import read_text_utf8
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    import frontmatter as fm
 
     from markdown_vault_mcp.inventory import InventoryScope
     from markdown_vault_mcp.types import ContentEntry, ContentListing
@@ -1173,22 +1170,6 @@ def _log_headings_conform(body: str) -> bool:
     )
 
 
-def _block_is_mapping(raw: str) -> bool:
-    """Whether a leading frontmatter block, if any, loads as a mapping.
-
-    The shared parser reads a block that loads as a sequence or a scalar as
-    no keys, which would make it indistinguishable from a file with no
-    frontmatter. OKF §11.1 rule 1 asks every block to parse "as a YAML
-    mapping"; an empty or comment-only block loads as null, which §11.2
-    reads as absent, so it passes. Called only after the parse succeeded,
-    so the same handler loads the block again without raising.
-    """
-    candidate = raw.removeprefix("\ufeff")
-    handler = frontmatter_handler(candidate)
-    loaded = handler.load(handler.split(candidate)[0]) if handler else None
-    return loaded is None or isinstance(loaded, dict)
-
-
 def _is_concept(metadata: dict[str, Any]) -> bool:
     """Whether parsed frontmatter makes a non-reserved file a concept (§3.2)."""
     note_type = metadata.get("type")
@@ -1286,15 +1267,20 @@ def _audit_file(rel: str, raw: str, acc: _AuditCounters) -> None:
     file, reserved ones included. A non-reserved file whose block parses
     but has no non-empty ``type`` is not a concept (§3.2): it is counted
     under ``missing_type`` as a warning and skipped by every concept rule.
+
+    The server reads a leading block that holds a list or a sentence as the
+    note's text (#3071). Rule 1 still applies to it, because another consumer
+    of the bundle reads it as frontmatter; an empty or comment-only block
+    reads as absent (§11.2) and passes.
     """
     evidence_available = len(raw) <= _MAX_READ_CHARS
     raw = raw[:_MAX_READ_CHARS]
-    has_block = strip_frontmatter_block(raw) != raw
+    block = leading_block(raw)
     try:
         post = parse_frontmatter(raw)
         metadata: dict[str, Any] = dict(post.metadata)
         body = post.content
-        parse_ok = not has_block or _block_is_mapping(raw)
+        parse_ok = block is None or block.kind != "text"
     except yaml.YAMLError:
         metadata, body, parse_ok = {}, raw, False
 
@@ -1304,7 +1290,7 @@ def _audit_file(rel: str, raw: str, acc: _AuditCounters) -> None:
     if not parse_ok:
         acc.unparseable.add(rel)
     if is_okf_reserved_file(rel):
-        _audit_reserved(rel, name, body, has_block, acc)
+        _audit_reserved(rel, name, body, block is not None, acc)
         return
     if parse_ok and not _is_concept(metadata):
         acc.missing_type.add(rel)
@@ -1586,21 +1572,31 @@ def compose_regenerated_reserved(
             exist or cannot be read.
         frontmatter: The mapping the regenerated file must carry, from
             :meth:`ReservedFrontmatterPolicy.build`, or ``None`` for a
-            body-only file.
+            body-only file. A stored block that holds only comments is
+            kept for such a file too (#3071).
         body: The regenerated body.
 
     Returns:
         The full text to write.
     """
-    if frontmatter is None:
-        return body
-    if stored is not None:
-        kept = _keep_stored_block(stored, frontmatter, body)
+    if stored is not None and (frontmatter is not None or has_comments_only(stored)):
+        kept = _keep_stored_block(stored, frontmatter or {}, body)
         if kept is not None:
             return kept
-    return fm.dumps(
-        fm.Post(body, **frontmatter), handler=YAML12_HANDLER, sort_keys=False
-    )
+    return body if frontmatter is None else dump_note(body, frontmatter)
+
+
+def has_comments_only(stored: str) -> bool:
+    """Whether a file opens with a block that holds comments and no key.
+
+    Args:
+        stored: The file's full text.
+
+    Returns:
+        Whether the block has text but no value (#3071).
+    """
+    block = leading_block(stored)
+    return block is not None and block.holds_only_comments
 
 
 def _keep_stored_block(
@@ -2009,6 +2005,4 @@ def _write_keys(
     spliced = splice_keys(text, updates, expected=new_meta)
     if spliced is not None:
         return spliced
-    return fm.dumps(
-        fm.Post(post.content, **new_meta), handler=YAML12_HANDLER, sort_keys=False
-    )
+    return dump_note(post.content, new_meta)

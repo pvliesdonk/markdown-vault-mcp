@@ -188,15 +188,27 @@ keep their own handlers. The external rules are in
 A block opens only on the first line of the file and, for YAML, only on a
 line that is exactly `---`; it closes on the next line that is exactly
 `---`, a CRLF ending included (OKF 0.3 §4, in every vault, #2452).
-`scanner.frontmatter_handler` decides this for `parse_frontmatter`,
+`scanner.leading_block` decides this for `parse_frontmatter`,
 `strip_frontmatter_block` and the OKF audit's mapping check, and the SPA
-note preview strips the same block. A block after a blank line or a
+note preview strips from the first such line to the second. A block after a blank line or a
 leading space, or fenced by `----` or `--- `, is body text.
 python-frontmatter itself stripped the text before detecting and accepted
 any run of three or more dashes with trailing whitespace. One leading
 U+FEFF is an encoding signature and is skipped first, as OKF's own parser,
 validator and scanner do; the spec is silent on it
 ([BOM before frontmatter](reference/bom-before-frontmatter.md)).
+
+A closed block is frontmatter unless it parses to something other than
+properties. A list or a plain sentence between two `---` lines is the note's
+text, in every vault: it is indexed, and a tool that writes the note back
+keeps it (account holder, 30 December 2026, #3071). An empty or comment-only
+block stays frontmatter without keys. A block that does not parse stays
+unreadable frontmatter, because nothing tells a typing error in properties
+from prose that is not valid YAML. The OKF audit still reports a list or a
+sentence there as `unparseable_frontmatter`: OKF 0.3 §4 asks the block to be
+a mapping, and another consumer of the bundle reads it as frontmatter. For
+the same reason a folder `index.md` that opens so still counts as frontmatter
+there (`index_frontmatter`) and as a nested bundle root.
 
 Content writes serialize supplied frontmatter in caller insertion order,
 including nested mappings and mappings inside lists. Edit, append, OKF
@@ -205,9 +217,10 @@ existing order when they serialize a header. This preserves mapping order and
 values, not comments, quoting, whitespace or arbitrary exact formatting. The
 OKF stamp and `okf_verify` are the exception: they splice only the keys they
 change and keep every other byte (#2419, `okf.md` §6). Every
-frontmatter dump (the document writer, the two OKF transforms and the
-conflict marking in `git/conflict.py`) passes `sort_keys=False` and the
-YAML 1.2 handler; the pinned dependency behavior is recorded in
+frontmatter dump (`scanner.dump_note`, which the document writer and the OKF
+writes share, and the conflict marking in `git/conflict.py`) passes
+`sort_keys=False` and the YAML 1.2 handler; the pinned dependency behavior is
+recorded in
 [Python frontmatter serialization](reference/python-frontmatter-pyyaml.md).
 
 **The body the index reads (#2036)**: `scanner.note_body` returns
@@ -5112,7 +5125,7 @@ note's bytes the same way, and the parser's tests are small tests on bytes
 Documents without frontmatter get an empty dict and proceed normally.
 
 **One parse entry point, one parse error (#1408).** Every call into
-`frontmatter.loads` in this package goes through `scanner.parse_frontmatter`.
+`frontmatter.parse` in this package goes through `scanner.parse_frontmatter`.
 The library picks a handler by the block's opening delimiter and lets that
 handler's own error escape — YAML raises `yaml.YAMLError`, the JSON handler
 `json.JSONDecodeError`, a TOML handler (registered whenever `toml` is
@@ -5125,6 +5138,13 @@ failure is the same one in any dialect, and the nine existing guards (and any
 downstream consumer's) keep working without a per-site change. A block that
 parses in any supported dialect is unaffected; syntax conformance is not a
 rule this package enforces.
+
+**A property may have any name (#2951).** `parse_frontmatter` and `dump_note`
+set a post's metadata as a dictionary. python-frontmatter passes the
+properties as named arguments instead, so `content`, `handler` or a name that
+is not a string (`2025`) made a note unreadable, and `handler` was lost on a
+write. Such a name keeps its type in Python and in the file; a client gets it
+as a string, the only kind of name JSON has.
 
 **Exclude patterns**: glob patterns (such as `[".obsidian/**", "_templates/**"]`)
 matched against relative paths from `source_dir` using `pathlib.Path.match()`.
@@ -5348,7 +5368,7 @@ live under `stores/`.
     `inventory.read_frontmatter`, the classifier's own reader (no tombstone
     is read: the listing needs no retrieval state). Its
     `state` says why search cannot return it: `malformed` (the
-    frontmatter block does not parse as a mapping), `unreadable` (the store
+    frontmatter block does not parse), `unreadable` (the store
     cannot read it as UTF-8 text within the bound), or `not_indexed`
     (readable, but the index holds no row for it, as for a note written
     since the last scan or one the index skipped for another reason). Such a
