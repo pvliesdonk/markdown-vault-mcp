@@ -146,7 +146,11 @@ if TYPE_CHECKING:
         StoreCorruptError,
         StoreIncompatibleError,
     )
-    from markdown_vault_core.managers.embedding_import import ImportReport
+    from markdown_vault_core.managers.embedding_import import (
+        ImportRefusal,
+        ImportRefused,
+        ImportReport,
+    )
     from markdown_vault_core.vault import Vault
     from markdown_vault_core.vault_settings import VaultSettings
     from markdown_vault_mcp.config_sections._assembly import VaultInstances
@@ -605,6 +609,41 @@ class _SourceKind(enum.StrEnum):
     postgres = "postgres"
 
 
+#: What to do about each refusal of an import that a person can act on. The
+#: library says only what is wrong; ``{dsn_env}`` is the ``--from-dsn-env`` name.
+_IMPORT_REMEDIES: dict[ImportRefusal, str] = {
+    "no_provider": f"Set {_ENV_PREFIX}_EMBEDDING_PROVIDER.",
+    "in_memory": f"Set {_ENV_PREFIX}_INDEX_PATH or {_ENV_PREFIX}_EMBEDDINGS_PATH.",
+    "same_store": "Name another source with --from, --from-path or --from-schema.",
+    "busy": "Stop the server first, then run the import again.",
+    "vault_empty": f"Check {_ENV_PREFIX}_SOURCE_DIR.",
+    "no_source_path": "Name it with --from-path.",
+    "no_source_schema": "Name it with --from-schema.",
+    "no_source_dsn": (
+        "--from-dsn-env names {dsn_env}, which is not set. Export the source's "
+        "connection string in it."
+    ),
+    "identity_unknown": "Run admin index to embed with the configured provider.",
+    "identity_differs": (
+        "Configure that provider to import, or run admin index to embed with this one."
+    ),
+}
+
+
+def _import_refusal(exc: ImportRefused, *, dsn_env: str | None) -> str:
+    """Say why an import was refused, and what to do about it.
+
+    Args:
+        exc: The library's refusal.
+        dsn_env: The variable ``--from-dsn-env`` names, if given.
+
+    Returns:
+        The ``ERROR:`` line for stderr.
+    """
+    remedy = _IMPORT_REMEDIES.get(exc.reason, "").format(dsn_env=dsn_env)
+    return f"ERROR: {exc} {remedy}".rstrip()
+
+
 def embeddings_import(
     source: _SourceKind = typer.Option(
         ...,
@@ -639,6 +678,7 @@ def embeddings_import(
     ),
 ) -> None:
     """Copy vectors from another store into the configured one, embedding only what it lacks."""
+    import os
     from pathlib import Path
 
     from markdown_vault_core.exceptions import (
@@ -661,14 +701,16 @@ def embeddings_import(
         source.value,
         path=Path(from_path) if from_path else None,
         schema=from_schema,
-        dsn_env=from_dsn_env,
+        # An unset variable is a blank address, which the import refuses; None
+        # would silently take the configured one.
+        dsn=None if from_dsn_env is None else os.environ.get(from_dsn_env, ""),
     )
     try:
         if built.settings is None:  # pragma: no cover - _build_vault always sets it
             raise RuntimeError("The vault was built without its settings.")
         report = import_embeddings(built.vault, built.settings, wanted, dry_run=dry_run)
     except ImportRefused as exc:
-        typer.echo(f"ERROR: {exc}", err=True)
+        typer.echo(_import_refusal(exc, dsn_env=from_dsn_env), err=True)
         raise typer.Exit(1) from exc
     except (EmbeddingsNotPublishedError, EmbeddingsRebuildFailedError) as exc:
         typer.echo(f"ERROR: {exc} Retry when the provider recovers.", err=True)

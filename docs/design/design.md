@@ -6233,10 +6233,12 @@ another one, and is the explicit switch of choice C.
   the configured embeddings base (none with a PostgreSQL store configured,
   so it must be named). At a numpy base the donor is the numpy store when
   `{base}.v2.json` exists, else the released or edge-build `{base}.json`
-  through `NumpySidecarBackend(legacy_only=True)`. A PostgreSQL source's DSN
-  comes only from the environment variable `--from-dsn-env` names (default:
-  the configured DSN), never from the command line, and never reaches
-  output or a log; its backend is built like the configured one
+  through `NumpySidecarBackend(legacy_only=True)`. The command reads a
+  PostgreSQL source's DSN from the environment variable `--from-dsn-env`
+  names (default: the configured DSN), never from the command line, and
+  passes it as `ImportSource.dsn`; the library reads no environment. An unset
+  variable is passed as a blank DSN, which is refused rather than taken for
+  the configured one. A DSN never reaches output, a `repr` or a log; its backend is built like the configured one
   (`vault._postgres_backend`). A source is named `<backend>:<location>`.
 - **Same store.** Source and destination are compared by backend and
   resolved location (a released sidecar is not the numpy store at the same
@@ -6282,11 +6284,14 @@ another one, and is the explicit switch of choice C.
   `embeddings_import_previewed` or `embeddings_import_completed` (with
   `refused_rows` and `failed_batches`), beside the build's
   `embeddings_donor_used`.
-- **Refusals.** One `ERROR:` line naming the remedy, exit status 1, logged
-  once at WARNING `embeddings_import_refused reason=%s`: `not_configured`
-  (no provider, an unset DSN variable, no source base or schema, a missing
-  extra), `in_memory`, `same_store`, `busy` ("stop the server first"),
-  `vault_empty`,
+- **Refusals.** `ImportRefused` says what is wrong and carries a `reason`;
+  the command adds the option, variable or command that fixes it
+  (`cli._IMPORT_REMEDIES`), prints one `ERROR:` line and exits with status 1.
+  The library logs each once at WARNING `embeddings_import_refused
+  reason=%s`: `no_provider`, `in_memory`, `same_store`, `busy` ("stop the
+  server first"), `vault_empty`, `no_source_path`, `no_source_schema`,
+  `no_source_dsn` (an unset variable), `source_not_configured` (a missing
+  extra, a missing DSN, or a database without the store's prerequisites),
   `source_empty`, `identity_unknown`, `identity_differs`, `source_corrupt`,
   `source_unavailable`, `source_unsupported`. `index` and `reindex` report a
   busy store the same way. Two DSNs are the same server when their host,

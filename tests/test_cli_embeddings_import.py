@@ -76,18 +76,25 @@ class TestTheRequest:
             ),
             (
                 "--from postgres --from-schema v --from-dsn-env OLD_DSN",
-                ImportSource("postgres", schema="v", dsn_env="OLD_DSN"),
+                ImportSource("postgres", schema="v", dsn="host=old dbname=x"),
+            ),
+            (
+                "--from postgres --from-dsn-env UNSET_DSN",
+                ImportSource("postgres", dsn=""),
             ),
         ],
-        ids=["the-configured-place", "a-path", "a-server"],
+        ids=["the-configured-place", "a-path", "a-server", "an-unset-variable"],
     )
     def test_the_options_name_the_source(
         self,
         built_vault: BuiltVault,
         run_import: Mock,
+        monkeypatch: pytest.MonkeyPatch,
         options: str,
         source: ImportSource,
     ) -> None:
+        monkeypatch.setenv("OLD_DSN", "host=old dbname=x")
+        monkeypatch.delenv("UNSET_DSN", raising=False)
         result = _import(options)
         assert result.exit_code == 0, result.output
         run_import.assert_called_once_with(
@@ -206,6 +213,48 @@ class TestAFault:
         assert result.stderr == f"ERROR: {said.format(fault=fault)}\n"
         assert result.stdout == ""
         built_vault.vault.close.assert_called_once_with()
+
+    @pytest.mark.parametrize(
+        ("reason", "remedy"),
+        [
+            ("no_provider", "Set MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER."),
+            (
+                "in_memory",
+                "Set MARKDOWN_VAULT_MCP_INDEX_PATH or "
+                "MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH.",
+            ),
+            (
+                "same_store",
+                "Name another source with --from, --from-path or --from-schema.",
+            ),
+            ("busy", "Stop the server first, then run the import again."),
+            ("vault_empty", "Check MARKDOWN_VAULT_MCP_SOURCE_DIR."),
+            ("no_source_path", "Name it with --from-path."),
+            ("no_source_schema", "Name it with --from-schema."),
+            (
+                "no_source_dsn",
+                "--from-dsn-env names OLD_DSN, which is not set. Export the "
+                "source's connection string in it.",
+            ),
+            (
+                "identity_unknown",
+                "Run admin index to embed with the configured provider.",
+            ),
+            (
+                "identity_differs",
+                "Configure that provider to import, or run admin index to embed "
+                "with this one.",
+            ),
+        ],
+    )
+    @pytest.mark.usefixtures("built_vault")
+    def test_a_refusal_says_what_to_do(
+        self, run_import: Mock, reason: Any, remedy: str
+    ) -> None:
+        run_import.side_effect = ImportRefused("It is refused.", reason=reason)
+        result = _import("--from postgres --from-dsn-env OLD_DSN")
+        assert result.exit_code == 1
+        assert result.stderr == f"ERROR: It is refused. {remedy}\n"
 
     def test_a_fault_that_nobody_foresaw_is_not_hidden(
         self, built_vault: BuiltVault, run_import: Mock

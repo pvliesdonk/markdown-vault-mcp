@@ -298,7 +298,9 @@ class TestARefusal:
     def test_a_store_that_a_server_writes_is_refused(self, place: _Place) -> None:
         """That comes first: the source, which is missing, is not even opened."""
         source = ImportSource("numpy", path=place.root / "missing")
-        with pytest.raises(ImportRefused, match="Stop the server first") as refusal:
+        with pytest.raises(
+            ImportRefused, match="is being written by another process"
+        ) as refusal:
             place.import_into(place.settings("sqlite"), source)
         assert refusal.value.reason == "busy"
         assert place.files("*embeddings*").keys() == {"index-db-embeddings.lock"}
@@ -311,7 +313,7 @@ class TestARefusal:
                 import_embeddings(vault, settings, ImportSource("numpy"), dry_run=False)
         finally:
             vault.close()
-        assert refusal.value.reason == "not_configured"
+        assert refusal.value.reason == "no_provider"
 
     def test_a_store_in_memory_is_refused(self, place: _Place) -> None:
         source = _release_to(place.root / "released")
@@ -323,8 +325,12 @@ class TestARefusal:
         ("source", "reason", "said"),
         [
             ("missing", "source_empty", "holds no vectors; nothing to import."),
-            ("bare-list", "identity_unknown", "so its vectors cannot be reused. Run"),
-            ("another-model", "identity_differs", "Configure that provider to import"),
+            ("bare-list", "identity_unknown", "so its vectors cannot be reused."),
+            (
+                "another-model",
+                "identity_differs",
+                "holds vectors of another embedding model (",
+            ),
             ("damaged", "source_corrupt", "cannot be read: "),
             ("newer", "source_unsupported", "cannot be read: "),
         ],
@@ -413,6 +419,12 @@ def _dsn(database: str = "x", *, port: int = 1) -> str:
     return f"postgresql://u:secret@127.0.0.1:{port}/{database}"
 
 
+@pytest.mark.small
+def test_a_source_does_not_show_its_connection_string() -> None:
+    source = ImportSource("postgres", schema="v", dsn=_dsn())
+    assert "secret" not in repr(source)
+
+
 @_MEDIUM
 class TestAPostgresSide:
     """What an import decides while no server answers."""
@@ -422,33 +434,29 @@ class TestAPostgresSide:
         pytest.importorskip("psycopg")
 
     @pytest.mark.parametrize(
-        ("source", "said"),
+        ("source", "reason"),
         [
-            (
-                ImportSource("postgres", schema="v", dsn_env="UNSET_DSN"),
-                "--from-dsn-env names UNSET_DSN, which is not set",
-            ),
-            (ImportSource("postgres", dsn_env="A_DSN"), "name it with --from-schema"),
+            (ImportSource("postgres", schema="v", dsn=" "), "no_source_dsn"),
+            (ImportSource("postgres", dsn=_dsn()), "no_source_schema"),
+            (ImportSource("postgres", schema="v"), "source_not_configured"),
         ],
-        ids=["no-connection", "no-schema"],
+        ids=["blank-connection", "no-schema", "no-connection-anywhere"],
     )
     def test_a_source_that_is_not_all_there_is_refused(
-        self,
-        place: _Place,
-        monkeypatch: pytest.MonkeyPatch,
-        source: ImportSource,
-        said: str,
+        self, place: _Place, source: ImportSource, reason: str
     ) -> None:
-        monkeypatch.delenv("UNSET_DSN", raising=False)
-        monkeypatch.setenv("A_DSN", _dsn())
-        with pytest.raises(ImportRefused, match=said) as refusal:
+        with pytest.raises(ImportRefused) as refusal:
             place.import_into(place.settings("sqlite"), source)
-        assert refusal.value.reason == "not_configured"
+        assert refusal.value.reason == reason
 
-    def test_a_source_without_its_driver_is_refused(
-        self, place: _Place, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("A_DSN", _dsn())
+    def test_a_blank_connection_is_not_the_configured_one(self, place: _Place) -> None:
+        with pytest.raises(ImportRefused) as refusal:
+            place.import_into(
+                self._beside(place, _dsn()), ImportSource("postgres", dsn="")
+            )
+        assert refusal.value.reason == "no_source_dsn"
+
+    def test_a_source_without_its_driver_is_refused(self, place: _Place) -> None:
         missing = ConfigurationError("The postgres store needs the postgres extra.")
         with (
             patch(
@@ -460,22 +468,18 @@ class TestAPostgresSide:
         ):
             place.import_into(
                 place.settings("sqlite"),
-                ImportSource("postgres", schema="v", dsn_env="A_DSN"),
+                ImportSource("postgres", schema="v", dsn=_dsn()),
             )
-        assert refusal.value.reason == "not_configured"
+        assert refusal.value.reason == "source_not_configured"
         assert str(refusal.value) == str(missing)
 
     def test_a_connection_string_is_never_shown(
-        self,
-        place: _Place,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
+        self, place: _Place, caplog: pytest.LogCaptureFixture
     ) -> None:
-        monkeypatch.setenv("A_DSN", _dsn())
         with caplog.at_level(logging.DEBUG), pytest.raises(ImportRefused) as refusal:
             place.import_into(
                 place.settings("sqlite"),
-                ImportSource("postgres", schema="v", dsn_env="A_DSN"),
+                ImportSource("postgres", schema="v", dsn=_dsn()),
             )
         assert refusal.value.reason == "source_unavailable"
         assert str(refusal.value).startswith("postgres:v cannot be read: ")
@@ -490,9 +494,9 @@ class TestAPostgresSide:
     def test_a_built_in_source_beside_a_server_needs_its_path(
         self, place: _Place
     ) -> None:
-        with pytest.raises(ImportRefused, match="with --from-path") as refusal:
+        with pytest.raises(ImportRefused, match="no base path is known") as refusal:
             place.import_into(self._beside(place, _dsn()), ImportSource("numpy"))
-        assert refusal.value.reason == "not_configured"
+        assert refusal.value.reason == "no_source_path"
 
     @pytest.mark.parametrize(
         ("source", "schema", "reason"),
@@ -514,38 +518,32 @@ class TestAPostgresSide:
     def test_a_store_is_known_by_its_server_database_and_schema(
         self,
         place: _Place,
-        monkeypatch: pytest.MonkeyPatch,
         source: str,
         schema: str | None,
         reason: str,
     ) -> None:
-        monkeypatch.setenv("A_DSN", source)
         with pytest.raises(ImportRefused) as refusal:
             place.import_into(
                 self._beside(place, _dsn()),
-                ImportSource("postgres", schema=schema, dsn_env="A_DSN"),
+                ImportSource("postgres", schema=schema, dsn=source),
             )
         assert refusal.value.reason == reason
 
-    def test_a_port_that_is_left_out_is_the_usual_one(
-        self, place: _Place, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("A_DSN", "host=db.invalid port=5432 dbname=x")
+    def test_a_port_that_is_left_out_is_the_usual_one(self, place: _Place) -> None:
         with pytest.raises(ImportRefused) as refusal:
             place.import_into(
                 self._beside(place, "postgresql://db.invalid/x"),
-                ImportSource("postgres", dsn_env="A_DSN"),
+                ImportSource("postgres", dsn="host=db.invalid port=5432 dbname=x"),
             )
         assert refusal.value.reason == "same_store"
 
     def test_a_connection_string_that_does_not_parse_is_compared_as_it_is(
-        self, place: _Place, monkeypatch: pytest.MonkeyPatch
+        self, place: _Place
     ) -> None:
-        monkeypatch.setenv("A_DSN", "not = a = dsn")
         with pytest.raises(ImportRefused) as refusal:
             place.import_into(
                 self._beside(place, "not = a = dsn"),
-                ImportSource("postgres", dsn_env="A_DSN"),
+                ImportSource("postgres", dsn="not = a = dsn"),
             )
         assert refusal.value.reason == "same_store"
 
@@ -603,7 +601,9 @@ def test_a_server_that_another_vault_writes_is_refused(
     try:
         writer.index.build_index()
         writer.index.build_embeddings()
-        with pytest.raises(ImportRefused, match="Stop the server first") as refusal:
+        with pytest.raises(
+            ImportRefused, match="is being written by another process"
+        ) as refusal:
             place.import_into(served, ImportSource("sqlite", path=place.base))
     finally:
         writer.close()

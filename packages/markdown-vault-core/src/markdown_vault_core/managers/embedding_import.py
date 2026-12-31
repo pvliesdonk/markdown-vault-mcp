@@ -5,8 +5,9 @@ upgrades automatically). The source is opened read-only as a donor and never
 modified; the destination is the configured store, filled by one full build
 that copies every chunk the destination's own rows or the source hold and
 embeds the rest, then publishes one generation. A dry run counts instead,
-writing nothing. Each refusal is one sentence naming the remedy, logged once
-as ``embeddings_import_refused``.
+writing nothing. Each refusal says what is wrong, not which option or variable
+of a caller fixes it: the caller adds that by its reason. It is logged once as
+``embeddings_import_refused``.
 
 Refusals that change nothing come first: no provider, a destination kept in
 memory, the source being the destination; then a built-in destination's
@@ -26,7 +27,7 @@ import contextlib
 import dataclasses
 import logging
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -53,11 +54,15 @@ logger = logging.getLogger(__name__)
 SourceKind = Literal["numpy", "sqlite", "postgres"]
 
 ImportRefusal = Literal[
-    "not_configured",
+    "no_provider",
     "in_memory",
     "same_store",
     "busy",
     "vault_empty",
+    "no_source_path",
+    "no_source_schema",
+    "no_source_dsn",
+    "source_not_configured",
     "source_empty",
     "identity_unknown",
     "identity_differs",
@@ -69,20 +74,21 @@ ImportRefusal = Literal[
 
 @dataclass(frozen=True)
 class ImportSource:
-    """The store to import from, as the command names it.
+    """The store to import from.
 
     Attributes:
         kind: The source's backend.
         path: A numpy or SQLite base path; ``None`` takes the configured one.
         schema: A PostgreSQL schema; ``None`` takes the configured one.
-        dsn_env: The environment variable holding a PostgreSQL source's DSN;
-            ``None`` takes the configured DSN.
+        dsn: A PostgreSQL source's connection string; ``None`` takes the
+            configured one, and a blank one is refused. It is left out of
+            the ``repr``, since it may hold a password.
     """
 
     kind: SourceKind
     path: Path | None = None
     schema: str | None = None
-    dsn_env: str | None = None
+    dsn: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -137,10 +143,10 @@ class _SourceDonor(Donor):
 
 
 class ImportRefused(MarkdownMCPError):
-    """The import will not run; ``str(exc)`` is the operator's line.
+    """The import will not run; ``str(exc)`` says why, in one sentence.
 
     Attributes:
-        reason: The coarse tag the log carries.
+        reason: The tag the log carries, by which a caller adds its remedy.
     """
 
     def __init__(self, message: str, *, reason: ImportRefusal) -> None:
@@ -165,7 +171,7 @@ _DONOR_REFUSALS: dict[DonorRefusal, ImportRefusal] = {
     "corrupt": "source_corrupt",
     "unavailable": "source_unavailable",
     "unsupported": "source_unsupported",
-    "not_configured": "not_configured",
+    "not_configured": "source_not_configured",
 }
 
 
@@ -185,7 +191,7 @@ def import_embeddings(
         What the import did, or would do.
 
     Raises:
-        ImportRefused: When the import may not run, with the remedy.
+        ImportRefused: When the import may not run.
         EmbeddingsNotPublishedError: If a provider batch failed while the
             destination held vectors: nothing was published.
         StoreOpenError: If the destination cannot be opened for another reason.
@@ -196,8 +202,7 @@ def import_embeddings(
     if side.key == destination.key:
         raise _refuse(
             "same_store",
-            f"{side.label} is the configured store. Name another source with "
-            "--from, --from-path or --from-schema.",
+            f"{side.label} is the configured store.",
         )
     logger.info(
         "embeddings_import_started source=%s destination=%s dry_run=%s",
@@ -227,8 +232,7 @@ def import_embeddings(
     except StoreBusyError:
         raise _refuse(
             "busy",
-            f"{destination.label} is being written by another process. Stop the "
-            "server first, then run the import again.",
+            f"{destination.label} is being written by another process.",
         ) from None
     logger.info(
         "embeddings_import_completed source=%s destination=%s chunks=%d reused=%d "
@@ -268,7 +272,7 @@ def _refuse_an_empty_vault(
         raise _refuse(
             "vault_empty",
             "the vault holds no notes to import vectors for, so the configured "
-            "store was left as it is. Check MARKDOWN_VAULT_MCP_SOURCE_DIR.",
+            "store was left as it is.",
         )
 
 
@@ -308,16 +312,14 @@ def _destination(manager: EmbeddingsManager, settings: VaultSettings) -> _Side:
         manager._require_vectors()
     except EmbeddingsNotConfiguredError:
         raise _refuse(
-            "not_configured",
-            "no embedding provider is configured, so there is nothing to import "
-            "into. Set MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER.",
+            "no_provider",
+            "no embedding provider is configured, so there is nothing to import into.",
         ) from None
     slot = manager._slot
     if slot is None or slot.location is None:
         raise _refuse(
             "in_memory",
-            "the configured store keeps vectors in memory only. Set "
-            "MARKDOWN_VAULT_MCP_INDEX_PATH or MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH.",
+            "the configured store keeps vectors in memory only.",
         )
     name = slot.backend_name
     if name == "postgres":
@@ -335,8 +337,8 @@ def _source(settings: VaultSettings, source: ImportSource) -> _Side:
     base = source.path or settings.effective_embeddings_path()
     if base is None:
         raise _refuse(
-            "not_configured",
-            f"no {source.kind} source to import: name its base path with --from-path.",
+            "no_source_path",
+            f"no base path is known for the {source.kind} source.",
         )
     base = Path(base)
     if source.kind == "sqlite":
@@ -371,25 +373,19 @@ def _source(settings: VaultSettings, source: ImportSource) -> _Side:
 
 
 def _postgres_source(settings: VaultSettings, source: ImportSource) -> _Side:
-    """Resolve a PostgreSQL source; its DSN comes only from the environment."""
+    """Resolve a PostgreSQL source; no message quotes its DSN."""
     from markdown_vault_core.vault import _postgres_backend
 
-    if source.dsn_env is not None:
-        dsn = os.environ.get(source.dsn_env, "")
-        if not dsn.strip():
-            raise _refuse(
-                "not_configured",
-                f"--from-dsn-env names {source.dsn_env}, which is not set. Export "
-                "the source's connection string in it.",
-            )
-    else:
-        dsn = settings.embedding_postgres_dsn or ""
+    if source.dsn is not None and not source.dsn.strip():
+        raise _refuse(
+            "no_source_dsn", "the connection string of the postgres source is blank."
+        )
+    dsn = (
+        source.dsn if source.dsn is not None else settings.embedding_postgres_dsn or ""
+    )
     schema = (source.schema or settings.embedding_postgres_schema or "").strip()
     if not schema:
-        raise _refuse(
-            "not_configured",
-            "no PostgreSQL schema to import from: name it with --from-schema.",
-        )
+        raise _refuse("no_source_schema", "no schema is known for the postgres source.")
     try:
         from markdown_vault_core.vault_settings import VaultSettings
 
@@ -405,7 +401,7 @@ def _postgres_source(settings: VaultSettings, source: ImportSource) -> _Side:
         source_settings = VaultSettings(**fields)
         backend = _postgres_backend(source_settings)
     except ConfigurationError as exc:  # its message never quotes the DSN
-        raise _refuse("not_configured", f"{exc}") from None
+        raise _refuse("source_not_configured", f"{exc}") from None
     return _Side(
         backend, schema, ("postgres", *_server(dsn), schema), f"postgres:{schema}"
     )
@@ -477,21 +473,18 @@ def _donor(manager: EmbeddingsManager, side: _Side) -> Iterator[Donor]:
 
 
 def _donor_message(side: _Side, refused: DonorRefused) -> str:
-    """The operator's line for a source that may not donate."""
+    """Say why a source may not donate."""
     reason: DonorRefusal = refused.reason
     if reason == "empty":
         return f"{side.label} holds no vectors; nothing to import."
     if reason == "identity_unknown":
         return (
             f"{side.label} records no embedding identity, so its vectors cannot be "
-            "reused. Run admin index to embed with the configured provider."
+            "reused."
         )
     detail = str(refused.detail).rstrip(".")
     if reason == "identity_differs":
-        return (
-            f"{side.label} holds vectors of another embedding model ({detail}). "
-            "Configure that provider to import, or run admin index to embed with this one."
-        )
+        return f"{side.label} holds vectors of another embedding model ({detail})."
     return f"{side.label} cannot be read: {detail}. No vectors were changed."
 
 
