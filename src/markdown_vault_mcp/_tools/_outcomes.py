@@ -17,10 +17,10 @@ tool under ``_tool_boundary.tool_boundary``:
 - a model change whose rebuild published nothing
   (``EmbeddingsRebuildFailedError``) tells it search by meaning is
   unavailable for now and to retry later, at WARNING (#1946);
-- a note whose content cannot be read as it stands, because its frontmatter
-  does not parse, it is not UTF-8, or the revision asked for holds a Git LFS
-  pointer (``DocumentUnreadableError``), tells it that calling again will not
-  help, at ERROR (#3224).
+- a note whose content cannot be read as it stands, because the call needs its
+  frontmatter and that does not parse, it is not UTF-8, or the revision asked
+  for holds a Git LFS pointer (``DocumentUnreadableError``), tells it that
+  calling again will not help, at ERROR (#3224).
 
 :func:`maps_library_outcomes` lets a test check that every tool carries it.
 

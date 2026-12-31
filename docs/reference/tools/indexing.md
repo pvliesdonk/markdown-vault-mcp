@@ -120,12 +120,13 @@ Dict with the following fields:
 - `skipped_files` (list[dict]): Files dropped from the index for a
   surfaced deterministic reason. Each entry is
   `{"path", "category", "detail"}` where `category` is one of
-  `"parse_error"`, `"encoding_error"`,
-  `"missing_frontmatter"`, or `"internal_error"` (an
-  unexpected indexer error, vs a content problem). Empty when
-  nothing was skipped.
-  Distinguishes a parse-dropped note from an unsynced one without
-  reading container logs. Exclude-pattern and transient-I/O skips
+  `"encoding_error"`, `"missing_frontmatter"`, or
+  `"internal_error"` (an unexpected indexer error, vs a content
+  problem). Empty when nothing was skipped.
+  Distinguishes a dropped note from an unsynced one without
+  reading container logs. A note whose frontmatter does not parse
+  is searched as text; it is listed only when the vault requires
+  fields, as missing them. Exclude-pattern and transient-I/O skips
   are intentionally not listed.
 - `skipped_files_stale_since` (str | None): `None` while
   `skipped_files` is current. Otherwise the UTC time, as an
@@ -179,7 +180,7 @@ the reindex counts:
 - unchanged (int): Documents with no changes (always 0 on a
   force=True rebuild).
 - skipped (int): Files deliberately not indexed (missing required
-  frontmatter, exclude patterns, unparseable).
+  frontmatter, exclude patterns, not UTF-8 text).
 - `full_rebuild` (bool): True when force=True re-parsed everything.
 
 When promoted, a dict with `"status": "working"`, a `job_id`,

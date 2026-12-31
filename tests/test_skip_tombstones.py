@@ -12,7 +12,7 @@ distinguishable from a deletion. These tests pin:
   not resolve to tombstones);
 - the pipeline wiring (build / reindex / process_dirty_paths) plus the
   tracker-registry lockstep and tombstone garbage collection;
-- the stale-row regression fix: a file that becomes unparseable stops
+- the stale-row regression fix: a file that becomes undecodable stops
   serving its last-good content;
 - the warm-restart gate on an all-tombstone vault;
 - the embeddings gap semantics that tombstones enable.
@@ -20,6 +20,7 @@ distinguishable from a deletion. These tests pin:
 
 from __future__ import annotations
 
+import hashlib
 import sqlite3
 from typing import TYPE_CHECKING
 
@@ -70,6 +71,8 @@ def _note(
 
 
 TOMB = "ghost/tomb.md"
+#: What a scan leaves out, whatever the vault requires.
+NOT_UTF8 = b"# Caf\xe9\n"
 
 
 @pytest.fixture()
@@ -175,9 +178,7 @@ class TestMigration:
         from tests.fixtures.coordinator import make_coordinator
 
         (tmp_path / "a.md").write_text("# A\n\nbody\n", encoding="utf-8")
-        (tmp_path / "bad.md").write_text(
-            "---\ntitle: [unclosed\n---\nbody", encoding="utf-8"
-        )
+        (tmp_path / "bad.md").write_bytes(NOT_UTF8)
         db = tmp_path / "index.db"
         coord = make_coordinator(tmp_path, db=db)
         try:
@@ -206,6 +207,42 @@ class TestMigration:
             assert coord2._fts.get_chunking_meta().semantics_version >= 3
         finally:
             coord2.close(timeout=5)
+
+    def test_a_note_an_older_release_could_not_parse_is_indexed(
+        self, tmp_path: Path
+    ) -> None:
+        """8.0.0 (version 13) left it out as ``parse_error`` (#3225)."""
+        from tests.fixtures.coordinator import make_coordinator
+
+        raw = b"---\ntitle: a: b\n---\nbody\n"
+        (tmp_path / "a.md").write_text("# A\n", encoding="utf-8")
+        (tmp_path / "bad.md").write_bytes(raw)
+        db = tmp_path / "index.db"
+        coord = make_coordinator(tmp_path, db=db)
+        try:
+            coord.build_index()
+            coord._fts.upsert_tombstone(
+                SkippedFile("bad.md", "parse_error", "line 2"),
+                content_hash=hashlib.sha256(raw).hexdigest(),
+                modified_at=1.0,
+            )
+            conn = coord._fts._conn()
+            with conn:
+                conn.execute(
+                    "UPDATE meta SET value = '13' WHERE key = 'index_semantics_version'"
+                )
+        finally:
+            coord.close(timeout=5)
+
+        upgraded = make_coordinator(tmp_path, db=db)
+        try:
+            upgraded.build_index()
+            assert upgraded._fts.get_tombstone("bad.md") is None
+            row = upgraded._fts.get_note("bad.md")
+            assert row is not None
+            assert row["frontmatter_error"].startswith("line 2: ")
+        finally:
+            upgraded.close(timeout=5)
 
 
 # ---------------------------------------------------------------------------
@@ -431,14 +468,12 @@ class TestPipelines:
         vault = tmp_path / "vault"
         vault.mkdir()
         (vault / "good.md").write_text("# Good\n\nbody\n", encoding="utf-8")
-        (vault / "bad.md").write_text(
-            "---\ntitle: [unclosed\n---\nbody", encoding="utf-8"
-        )
+        (vault / "bad.md").write_bytes(NOT_UTF8)
         mgr, fts, _ = make_index_manager(vault, tmp_path)
         mgr.build_index()
         tomb = fts.get_tombstone("bad.md")
         assert tomb is not None
-        assert tomb["skip_category"] == "parse_error"
+        assert tomb["skip_category"] == "encoding_error"
         assert [r["path"] for r in fts.list_notes()] == ["good.md"]
         # Lockstep: the tracker registry surfaces the same skip.
         assert [s.path for s in mgr.skipped_files()] == ["bad.md"]
@@ -446,9 +481,7 @@ class TestPipelines:
     def test_force_rebuild_recreates_tombstones(self, tmp_path: Path) -> None:
         vault = tmp_path / "vault"
         vault.mkdir()
-        (vault / "bad.md").write_text(
-            "---\ntitle: [unclosed\n---\nbody", encoding="utf-8"
-        )
+        (vault / "bad.md").write_bytes(NOT_UTF8)
         mgr, fts, _ = make_index_manager(vault, tmp_path)
         mgr.build_index()
         assert fts.get_tombstone("bad.md") is not None
@@ -456,12 +489,12 @@ class TestPipelines:
         assert fts.get_tombstone("bad.md") is not None
         assert fts.count_documents() == 0
 
-    def test_reindex_unparseable_stops_serving_stale_content(
+    def test_reindex_undecodable_stops_serving_stale_content(
         self, tmp_path: Path
     ) -> None:
         """REGRESSION (#1129 headline): reindex replaces the stale row.
 
-        Previously a file that became unparseable KEPT its last-good FTS row,
+        Previously a file that became undecodable KEPT its last-good FTS row,
         serving stale content from search/read indefinitely.
         """
         vault = tmp_path / "vault"
@@ -473,7 +506,7 @@ class TestPipelines:
         assert fts.search("stale marker")
         assert fts.get_note("note.md") is not None
 
-        note.write_text("---\ntitle: [unclosed\n---\nbody", encoding="utf-8")
+        note.write_bytes(NOT_UTF8)
         result = mgr.reindex()
         assert result.skipped >= 1
         # The stale content is gone from every read surface...
@@ -481,9 +514,10 @@ class TestPipelines:
         assert fts.get_note("note.md") is None
         # ...but the path is distinguishable from a deletion.
         tomb = fts.get_tombstone("note.md")
-        assert tomb is not None and tomb["skip_category"] == "parse_error"
+        assert tomb is not None
+        assert tomb["skip_category"] == "encoding_error"
         # Lockstep with the get_index_status registry.
-        assert [s.category for s in mgr.skipped_files()] == ["parse_error"]
+        assert [s.category for s in mgr.skipped_files()] == ["encoding_error"]
 
     def test_reindex_gc_drops_tombstone_of_deleted_file(self, tmp_path: Path) -> None:
         """A skipped file deleted from disk loses its tombstone (registry lockstep)."""
@@ -491,7 +525,7 @@ class TestPipelines:
         vault.mkdir()
         (vault / "good.md").write_text("# Good\n\nbody\n", encoding="utf-8")
         bad = vault / "bad.md"
-        bad.write_text("---\ntitle: [unclosed\n---\nbody", encoding="utf-8")
+        bad.write_bytes(NOT_UTF8)
         mgr, fts, _ = make_index_manager(vault, tmp_path)
         mgr.build_index()
         assert fts.get_tombstone("bad.md") is not None
@@ -505,7 +539,7 @@ class TestPipelines:
         vault = tmp_path / "vault"
         vault.mkdir()
         bad = vault / "bad.md"
-        bad.write_text("---\ntitle: [unclosed\n---\nbody", encoding="utf-8")
+        bad.write_bytes(NOT_UTF8)
         mgr, fts, _ = make_index_manager(vault, tmp_path)
         mgr.build_index()
         assert fts.get_tombstone("bad.md") is not None
@@ -522,7 +556,7 @@ class TestPipelines:
         vault = tmp_path / "vault"
         vault.mkdir()
         bad = vault / "bad.md"
-        bad.write_text("---\ntitle: [unclosed\n---\nbody", encoding="utf-8")
+        bad.write_bytes(NOT_UTF8)
         mgr, fts, _ = make_index_manager(vault, tmp_path)
 
         def hash_then_vanish(path: Path) -> str:
@@ -534,7 +568,7 @@ class TestPipelines:
         mgr.build_index()
         assert not bad.exists()
         # The scan did find the skip; only the tombstone is missing.
-        assert [s.category for s in mgr.skipped_files()] == ["parse_error"]
+        assert [s.category for s in mgr.skipped_files()] == ["encoding_error"]
         assert not fts.has_documents()
 
     def test_process_dirty_paths_excluded_still_deletes(self, tmp_path: Path) -> None:
@@ -561,8 +595,8 @@ def test_all_tombstone_vault_warm_restarts(
     from tests.fixtures.coordinator import make_coordinator
 
     # make_coordinator seeds a.md when absent; pre-empt it with an
-    # unparseable file so the vault holds tombstones only.
-    (tmp_path / "a.md").write_text("---\ntitle: [unclosed\n---\nbody", encoding="utf-8")
+    # undecodable file so the vault holds tombstones only.
+    (tmp_path / "a.md").write_bytes(NOT_UTF8)
     db = tmp_path / "index.db"
     coord = make_coordinator(tmp_path, db=db)
     try:

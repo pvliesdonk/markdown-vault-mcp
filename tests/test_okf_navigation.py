@@ -161,7 +161,7 @@ def test_synthesizes_a_listing_where_no_index_exists(vault: Vault) -> None:
     assert nav.entries == (
         NavigationEntry("topics/a.md", "note", "Alpha", "The first one."),
         NavigationEntry("topics/b.md", "note", "Bravo", None),
-        NavigationEntry("topics/bad.md", "note", "bad", None),
+        NavigationEntry("topics/bad.md", "note", "Bad", None),
         NavigationEntry("topics/notitle.md", "note", "No title", None),
         NavigationEntry("topics/deep", "folder", "deep", None),
         NavigationEntry("topics/drafts", "folder", "drafts", None),

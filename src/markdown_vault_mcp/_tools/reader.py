@@ -251,8 +251,8 @@ def register(mcp: FastMCP) -> None:
                 With `include_content=False`: if `section` or `revision` is
                 also given.
             DocumentUnreadableError: If the file cannot be read or decoded, it
-                is stored in Git LFS at that revision, or section= is given and
-                the note's frontmatter does not parse.
+                is stored in Git LFS at that revision, or section= is given
+                with revision= and the note's frontmatter there does not parse.
         """
         return await asyncio.to_thread(
             read_payload,
@@ -402,8 +402,9 @@ def register(mcp: FastMCP) -> None:
             content_chars (int): body length in characters, frontmatter
             excluded; 0 for a note indexed before the field existed or not
             indexed at all, and state: `"searchable"` when search can return
-            the note, otherwise why not: `"malformed"` (its frontmatter does
-            not parse), `"unreadable"` (not readable as text),
+            the note, `"malformed"` when it can but the note's frontmatter
+            does not parse, so its whole text is searched and it has no
+            properties, otherwise why not: `"unreadable"` (not readable as text),
             `"not_indexed"` (not taken into the index yet), `"not_admitted"`
             (missing a frontmatter field the vault requires for search) or
             `"unavailable"` (the vault's storage could not be read where the
@@ -411,8 +412,9 @@ def register(mcp: FastMCP) -> None:
             the index holds, and an `"unavailable"` one those it last held. A
             `"not_indexed"` or `"not_admitted"` note carries the frontmatter
             read from its file and the title search will give it, and filters
-            match it like any note. A `"malformed"` or `"unreadable"` note is titled
-            by its file name, has empty frontmatter and matches no filter.
+            match it like any note. A note whose frontmatter does not parse
+            has empty frontmatter and matches no filter, whatever its state.
+            The same holds for an `"unreadable"` note, titled by its file name.
             Attachments (when include_attachments=True): path, folder,
             mime_type, size_bytes, modified_at, kind=`"attachment"`.
             Body content is not included in either case.

@@ -257,12 +257,13 @@ class ReaderFacet:
         Returns:
             A :class:`~markdown_vault_mcp.types.NoteContent` instance, or ``None``
             if there is no file at *path* or *path* is closed to clients (#2602).
-            A whole note whose frontmatter does not parse has its text, no
-            ``frontmatter``, and the reason in ``frontmatter_error`` (#3253).
+            A note whose frontmatter does not parse is text, block included:
+            it has no ``frontmatter``, and the reason in ``frontmatter_error``
+            (#3253).
 
         Raises:
-            DocumentUnreadableError: If the file exists but cannot be read, or
-                *section* is given and the frontmatter does not parse (#1608).
+            DocumentUnreadableError: If the file exists but cannot be read
+                (#1608).
             DocumentNotFoundError: If *section* is given and there is no such
                 note, or *path* is closed to clients.
             InvalidRequestError: If *path* holds a NUL byte (#1636) or a

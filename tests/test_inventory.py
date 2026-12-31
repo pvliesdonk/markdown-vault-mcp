@@ -262,7 +262,7 @@ def test_the_inventory_reports_what_search_leaves_out(tmp_path: Path) -> None:
     assert [
         (e.path, e.role, e.frontmatter, e.retrieval) for e in inventory.entries
     ] == [
-        ("bad.md", "untyped", "malformed", "tombstoned"),
+        ("bad.md", "untyped", "malformed", "not_admitted"),
         ("drafts/d.md", "concept", "ok", "index_excluded"),
         ("index.md", "navigation", "ok", "not_admitted"),
         ("notitle.md", "concept", "ok", "not_admitted"),

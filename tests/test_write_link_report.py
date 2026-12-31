@@ -136,13 +136,21 @@ class TestNoteLinks:
         reporter = _reporter({}, tmp_path, attachment_extensions=["xyz"])
         assert reporter.note_links("n.md") == links
 
-    @pytest.mark.parametrize("raw", [None, b"[[A]] caf\xe9", b"---\n: [\n---\n[[A]]\n"])
+    @pytest.mark.parametrize("raw", [None, b"[[A]] caf\xe9"])
     def test_a_note_the_index_skips_has_no_links(
         self, tmp_path: Path, raw: bytes | None
     ) -> None:
         if raw is not None:
             (tmp_path / "n.md").write_bytes(raw)
         assert _reporter({}, tmp_path).note_links("n.md") == []
+
+    def test_unread_frontmatter_is_text_and_its_links_count(
+        self, tmp_path: Path
+    ) -> None:
+        """#3225: the index holds the same links."""
+        (tmp_path / "n.md").write_text("---\n**b** [[A]]\n---\n[[B]]\n")
+        links = _reporter({}, tmp_path).note_links("n.md")
+        assert links == [("wikilink", "A"), ("wikilink", "B")]
 
 
 #: write, edit and append, each putting ``new`` in a note that holds ``keep``.
