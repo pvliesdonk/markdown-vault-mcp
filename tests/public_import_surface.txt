@@ -563,6 +563,7 @@ Vault.force_push(*, dry_run: bool = False) -> PushResult
 Vault.graph: GraphFacet
 Vault.index: IndexFacet
 Vault.is_managed: bool
+Vault.last_synchronized: datetime | None
 Vault.mark_index_reconciled(head: str | None) -> None
 Vault.okf_capabilities(state: OkfState | None = None) -> dict[str, Any]
 Vault.okf_stats_report() -> dict[str, Any]
@@ -577,6 +578,7 @@ Vault.stop() -> None
 Vault.summarizer: SummarizeFacet
 Vault.sync_from_remote_before_index() -> None
 Vault.sync_health() -> SyncHealth | None
+Vault.synchronizes: bool
 Vault.writer: WriterFacet
 VaultSettings
 VaultSettings.attachment_extensions: Sequence[str] | None = None

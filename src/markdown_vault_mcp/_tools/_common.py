@@ -103,6 +103,28 @@ def attach_remote_health(vault: Vault, data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+def attach_sync_state(vault: Vault, data: dict[str, Any]) -> dict[str, Any]:
+    """Add to a stats result what is known of the vault's exchange with other copies.
+
+    ``last_synchronized`` is there on a vault that synchronizes, and ``None``
+    until it has (#3246).  It is a date and not a warning, so it stays off
+    write results, whose ``remote`` says that the write may not leave this
+    copy.
+
+    Args:
+        vault: The vault whose synchronization is observed.
+        data: The result dict, mutated in place.
+
+    Returns:
+        *data*, with the ``remote`` warning of :func:`attach_remote_health`
+        when there is one.
+    """
+    if vault.synchronizes:
+        last = vault.last_synchronized
+        data["last_synchronized"] = last and last.isoformat(timespec="seconds")
+    return attach_remote_health(vault, data)
+
+
 async def okf_active(vault: Vault) -> bool:
     """Probe whether OKF read semantics are active for *vault*.
 

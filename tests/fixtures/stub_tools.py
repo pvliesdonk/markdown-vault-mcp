@@ -140,6 +140,7 @@ def stub_tools(_tool_server: tuple[FastMCP, SimpleNamespace]) -> StubTools:
     vault.okf.state.return_value.active = False
     vault.is_managed = False
     vault.sync_health.return_value = None
+    vault.synchronizes = False
     service.vault = vault
     service.config = ProjectConfig(source_dir=ABSENT_DIR, max_attachment_size_mb=0)
     return StubTools(server, vault, service)

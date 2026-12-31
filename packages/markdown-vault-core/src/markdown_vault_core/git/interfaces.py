@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 if TYPE_CHECKING:
     import contextlib
     from collections.abc import Callable, Sequence
+    from datetime import datetime
     from pathlib import Path
 
     from markdown_vault_core._identity import Principal
@@ -44,6 +45,7 @@ __all__ = [
     "HistorySource",
     "RevisionReader",
     "SyncHealthReporter",
+    "SyncTimeReporter",
     "Syncer",
     "UnrecordedPathAnswers",
     "VersionedStore",
@@ -230,6 +232,30 @@ class SyncHealthReporter(Protocol):
             can still report uncommitted work.
             Callers surface the difference between "something is wrong" and
             "nothing to report", never a healthy state object.
+        """
+        ...
+
+
+@runtime_checkable
+class SyncTimeReporter(Protocol):
+    """Whether a store synchronizes, and when it last did (#3246).
+
+    Kept out of :class:`SyncHealthReporter`, which is exported and
+    ``runtime_checkable``: widening it would turn a store that implements it
+    today into one that reports no health.
+    """
+
+    @property
+    def synchronizes(self) -> bool:
+        """Whether the store exchanges revisions with other copies at all."""
+        ...
+
+    @property
+    def last_synchronized(self) -> datetime | None:
+        """When this copy last held all the other copies had published, in UTC.
+
+        ``None`` until an exchange has shown that. An attempt that did not
+        contact the other copy leaves it standing.
         """
         ...
 
