@@ -75,9 +75,9 @@ sources:
 ### GitHub
 
 - A 4xx or 5xx answer is recorded as a failed delivery. [source: gh-trouble]
-  [pins: tests/test_webhooks.py::TestAPushReachesTheVault::test_a_pull_that_failed_is_answered_503]
 - GitHub.com waits 10 seconds for the answer, then ends the connection and
   records a failure. [source: gh-best]
+  [pins: tests/test_webhooks.py::TestAPushIsAnsweredBeforeItIsActedOn::test_the_answer_waits_for_no_pull]
 - "GitHub does not automatically redeliver failed deliveries."
   [source: gh-failed]
 - Someone with admin access to the repository can redeliver a delivery of the
@@ -112,10 +112,11 @@ sources:
 
 ## Where this project departs from the subject
 
-- Both hosts advise answering first and working afterwards
-  [source: gh-best] [source: gl-webhooks]. The handler answers after the pull
-  and the reindex. What that and a lasting 503 cost on GitLab.com is
-  [#3238](https://github.com/pvliesdonk/markdown-vault-mcp/issues/3238).
+- Nowhere. Both hosts advise answering first and working afterwards
+  [source: gh-best] [source: gl-webhooks], and since
+  [#3238](https://github.com/pvliesdonk/markdown-vault-mcp/issues/3238) the
+  handler does: `docs/design/design.md`, "A push is answered before it is acted
+  on".
 
 ## Not covered
 

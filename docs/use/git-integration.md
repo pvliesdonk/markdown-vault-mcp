@@ -324,7 +324,11 @@ so a test delivery pulls exactly as a push does.
 ### What both endpoints do
 
 - An invalid or missing credential returns 401 and no git operation runs.
-- A push event pulls first, then reindexes when HEAD differs from the
+- A push event is answered with 202 straight away, before any work. The hosts
+  stop waiting after 10 seconds, and a large reindex can take longer. The 202
+  says that the push arrived, not that the vault has it. How the pull went is
+  in the log.
+- The server then pulls, and reindexes when HEAD differs from the
   revision the index last reflected. A push to a branch the vault does not
   track leaves HEAD where it was, so it costs a fetch and nothing more. A
   reindex that an earlier delivery or pull failed to complete is retried
@@ -332,25 +336,22 @@ so a test delivery pulls exactly as a push does.
 - After the pull, a push that a write left pending is retried, as it is
   after every periodic pull. A push the remote rejected because it was
   behind goes out once the delivery's pull has merged the remote's commits.
-  The delivery's answer reports the pull alone: a push the remote refuses
-  again does not turn a 200 into a 503, and shows in the log and in
-  [remote health](#when-the-clone-stops-reaching-its-remote) instead.
+  A push the remote refuses again shows in the log and in
+  [remote health](#when-the-clone-stops-reaching-its-remote).
 - `ping`, GitHub's handshake delivery, answers `pong`; every other event
   returns 200 and does nothing.
-- A delivery whose pull did not apply returns 503, so the host lists it as
-  failed. Neither host sends it again on its own: see
-  [After a failed delivery](#after-a-failed-delivery). Divergent history is
-  not a failure: it is merged as described under
+- A pull that fails shows in the server log, not in the host's list of
+  deliveries: see [When a pull fails](#when-a-pull-fails). Divergent history
+  is not a failure: it is merged as described under
   [`sync_now`](#manual-sync-sync_now-tool) below.
 - A delivery to a server that has no vault returns 503 and pulls nothing. That
   is a server still starting, one whose vault folder does not exist, or one
   waiting for another process to release the index. For the last two, the
   server logs the reason once, as an error at startup
   (`vault_directory_missing` or `vault_unavailable`).
-- A delivery to a server with no managed remote returns 200, not 503. No
-  remote exists to pull from and sending the delivery again cannot change that,
-  so it does not count as failed. Each one logs a warning naming the
-  problem, and the server logs the same warning once at startup.
+- A delivery to a server with no managed remote is accepted like any other,
+  and there is nothing to pull. Each one logs a warning naming the
+  problem, and the server logs a warning once at startup.
 - A delivery arriving while the initial index build is still running is
   handled, not dropped. The pull is a pure git operation and runs
   regardless of index state; only the reindex waits. The boot
@@ -360,7 +361,7 @@ so a test delivery pulls exactly as a push does.
 
 !!! warning "Managed mode only"
     Set these only where the server owns the remote. Outside managed
-    mode the endpoint is inert: it verifies signatures and answers 200, but
+    mode the endpoint is inert: it verifies signatures and answers 202, but
     there is no remote to pull from, so every delivery is a no-op. The
     server says so at startup and on each delivery, because a webhook that
     is quietly doing nothing looks the same as one that is working.
@@ -371,12 +372,33 @@ so a test delivery pulls exactly as a push does.
     failed that fetch and answered 503 on every push, and against a vault
     that was not a git repository at all the pull raised out of the handler.
 
+### When a pull fails
+
+The host has its answer before the pull starts, so its list of deliveries, and
+a test delivery, show a success also when the pull then fails. Look for the
+outcome in two places:
+
+- The server log. A pull that worked logs `webhook_push_processed`. One that
+  failed logs the warning `webhook_force_pull_not_applied` with a `reason`, or
+  the error `webhook_force_pull_raised`.
+- The `stats` tool and write results, which report a pull that could not bring
+  in the remote's commits. A pull that could not reach the remote, or whose
+  token the remote refused, shows only in the log. See
+  [When the clone stops reaching its remote](#when-the-clone-stops-reaching-its-remote).
+
+The next pull tries again, whatever starts it. Some causes last until you act:
+a remote that cannot be reached, a token the remote refuses, uncommitted edits
+where the pull would write, or histories the server cannot combine
+([When the pull changes nothing](#when-the-pull-changes-nothing)). Two versions
+of the same file are not among them: the pull
+[keeps both](#when-both-sides-changed-the-same-file) and succeeds.
+
 ### After a failed delivery
 
-A delivery fails when the server answers 401 or 503, cannot be reached, or
-takes longer than the host waits: 10 seconds on GitHub.com and GitLab.com. The
-hosts do not send it again on their own. The vault catches up at the first of
-these:
+A delivery fails when the server cannot be reached, or when it answers 401 (a
+wrong or missing credential) or 503 (no vault). The hosts do not send it again
+on their own. Nor do they after a pull that failed, or one that a restart of the
+server cut short. The vault catches up at the first of these:
 
 - the next periodic pull, within `GIT_PULL_INTERVAL_S`, or the pull at the next
   server start. With `GIT_PULL_INTERVAL_S=0` neither happens;
@@ -386,13 +408,11 @@ these:
   GitLab, edit the webhook, select **View details** under **Recent events**,
   then **Resend Request**.
 
-A pull that keeps failing, such as an unresolved conflict, fails each of these
-too until you fix the cause.
-
-GitLab.com also stops sending to a webhook that keeps failing. After four
-failures in a row it pauses the webhook, first for a minute and then for up to a
-day; pushes made during a pause are not delivered. After 40 failures it switches
-the webhook off until you click **Test** and the server answers 200. GitLab
+GitLab.com also stops sending to a webhook whose deliveries keep failing. A pull
+that fails does not count towards that. After four failed deliveries in a row it
+pauses the webhook, first for a minute and then for up to a day; pushes made
+during a pause are not delivered. After 40 failures it switches the webhook off
+until you click **Test** and the server accepts the delivery. GitLab
 Self-Managed does this only where an administrator turned it on.
 
 ### What to keep on beside a webhook

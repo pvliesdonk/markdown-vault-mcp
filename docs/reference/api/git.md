@@ -113,7 +113,7 @@ The abbreviated identifier has no replacement. A revision is opaque: pass it on 
 
 `detail` carried what the engine said when a pull could not combine the two sides. Those words are in the server log, on the `git_integration_failed` line, and no longer on the result.
 
-A write result's `remote` block, and the `stats` tool's, take the outcome as their `reason` ([Health and the last library names](#health-and-the-last-library-names)). The webhook endpoints keep their response keys; the value under `reason` in a 503 answer is now the outcome.
+A write result's `remote` block, and the `stats` tool's, take the outcome as their `reason` ([Health and the last library names](#health-and-the-last-library-names)). The webhook endpoints answer a push before they pull, so their answer carries no outcome; the log line `webhook_force_pull_not_applied` has it as `reason`.
 
 As above, the old names are not accepted as aliases.
 

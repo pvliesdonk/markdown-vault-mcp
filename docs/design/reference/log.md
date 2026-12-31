@@ -2,6 +2,9 @@
 
 ## 2026-12-31
 
+- Updated: [What GitHub and GitLab do after a failed webhook delivery](webhook-delivery-failures.md)
+  for #3238: the handler now answers before it pulls, as both hosts advise. No
+  claim about the hosts changed.
 - Added: [What GitHub and GitLab do after a failed webhook delivery](webhook-delivery-failures.md)
   for #3209, from GitHub's documentation and GitLab's documentation and source
   at 85d5eb1a. Next review: 2027-06-30.
