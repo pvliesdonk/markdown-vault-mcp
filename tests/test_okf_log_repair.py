@@ -312,8 +312,9 @@ def test_target_is_rechecked_after_retention(
         (tmp_path / "log.md").write_bytes(b"external edit")
 
     manager._notifier._callback = external_edit
+    etag = _reviewed(manager)
     with pytest.raises(OkfLogRepairInterruptedError, match="recovery"):
-        manager.okf_apply_log_repair("log.md", etag=_reviewed(manager))
+        manager.okf_apply_log_repair("log.md", etag=etag)
     assert (tmp_path / "log.md").read_bytes() == b"external edit"
     assert (tmp_path / BACKUP).read_bytes() == STACKED
 
@@ -385,7 +386,8 @@ def test_failed_retention_verification_keeps_target(
         return b"incomplete" if path.name == BACKUP else original_read(path)
 
     monkeypatch.setattr(Path, "read_bytes", incorrect_copy)
+    etag = _reviewed(manager)
     with pytest.raises(OkfLogRepairInterruptedError):
-        manager.okf_apply_log_repair("log.md", etag=_reviewed(manager))
+        manager.okf_apply_log_repair("log.md", etag=etag)
     assert original_read(tmp_path / "log.md") == STACKED
     assert original_read(tmp_path / BACKUP) == STACKED
