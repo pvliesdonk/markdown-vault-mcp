@@ -206,9 +206,10 @@ existing order when they serialize a header. This preserves mapping order and
 values, not comments, quoting, whitespace or arbitrary exact formatting. The
 OKF stamp and `okf_verify` are the exception: they splice only the keys they
 change and keep every other byte (#2419, `okf.md` §6). Every
-frontmatter dump (the document writer, the two OKF transforms and the
-conflict marking in `git/conflict.py`) passes `sort_keys=False` and the
-YAML 1.2 handler; the pinned dependency behavior is recorded in
+frontmatter dump (`scanner.dump_note`, which the document writer and the OKF
+writes share, and the conflict marking in `git/conflict.py`) passes
+`sort_keys=False` and the YAML 1.2 handler; the pinned dependency behavior is
+recorded in
 [Python frontmatter serialization](reference/python-frontmatter-pyyaml.md).
 
 **The body the index reads (#2036)**: `scanner.note_body` returns
@@ -5095,7 +5096,7 @@ note's bytes the same way, and the parser's tests are small tests on bytes
 Documents without frontmatter get an empty dict and proceed normally.
 
 **One parse entry point, one parse error (#1408).** Every call into
-`frontmatter.loads` in this package goes through `scanner.parse_frontmatter`.
+`frontmatter.parse` in this package goes through `scanner.parse_frontmatter`.
 The library picks a handler by the block's opening delimiter and lets that
 handler's own error escape — YAML raises `yaml.YAMLError`, the JSON handler
 `json.JSONDecodeError`, a TOML handler (registered whenever `toml` is
@@ -5108,6 +5109,13 @@ failure is the same one in any dialect, and the nine existing guards (and any
 downstream consumer's) keep working without a per-site change. A block that
 parses in any supported dialect is unaffected; syntax conformance is not a
 rule this package enforces.
+
+**A property may have any name (#2951).** `parse_frontmatter` and `dump_note`
+set a post's metadata as a dictionary. python-frontmatter passes the
+properties as named arguments instead, so `content`, `handler` or a name that
+is not a string (`2025`) made a note unreadable, and `handler` was lost on a
+write. Such a name keeps its type in Python and in the file; a client gets it
+as a string, the only kind of name JSON has.
 
 **Exclude patterns**: glob patterns (such as `[".obsidian/**", "_templates/**"]`)
 matched against relative paths from `source_dir` using `pathlib.Path.match()`.

@@ -163,7 +163,7 @@ def _note_standing(
         marked = _marked(text, points_at, date)
     except Exception as exc:
         # Any error, not a list of them: another copy's note must never fail
-        # the pull, and a key named ``content`` raises TypeError (#2951).
+        # the pull, and a malformed ``!!timestamp`` raises AttributeError.
         failure = exc
     if marked is None:
         logger.warning(

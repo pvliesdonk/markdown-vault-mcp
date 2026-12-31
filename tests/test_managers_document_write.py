@@ -248,6 +248,12 @@ class TestWrite:
         assert json.dumps(note.frontmatter) == given
         assert json.dumps(fields) == given
 
+    def test_any_property_name_is_written(self, tmp_path: Path) -> None:
+        """#2951: ``handler`` was dropped and ``content`` raised."""
+        mgr = _writable(tmp_path, {})
+        mgr.write("a.md", "Body", frontmatter={"handler": "x", "content": "y"})
+        assert _files(tmp_path) == {"a.md": "---\nhandler: x\ncontent: y\n---\n\nBody"}
+
     def test_a_note_can_be_frontmatter_alone(self, tmp_path: Path) -> None:
         manager = _writable(tmp_path, {})
         manager.write("a.md", "", {"title": "Empty"})

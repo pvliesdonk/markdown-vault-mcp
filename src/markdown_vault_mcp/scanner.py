@@ -832,7 +832,7 @@ def frontmatter_handler(text: str) -> BaseHandler | None:
 def parse_frontmatter(text: str) -> frontmatter.Post:
     """Parse *text* as markdown-with-frontmatter, one error for one failure.
 
-    The package's single entry point to ``frontmatter.loads``, so no caller
+    The package's single entry point to ``frontmatter.parse``, so no caller
     has to know which handler will run or which error it raises (#1408).
     A YAML block is read by the YAML 1.2 core schema (OKF 0.3 §4, #2415), so
     a date or timestamp arrives as the string written, not a ``date``. A
@@ -848,7 +848,8 @@ def parse_frontmatter(text: str) -> frontmatter.Post:
 
     Returns:
         The parsed post (metadata plus body). Text with no frontmatter
-        yields empty metadata, exactly as ``frontmatter.loads`` does.
+        yields empty metadata, exactly as ``frontmatter.parse`` does. A
+        property keeps the name the block gives it, a number included.
 
     Raises:
         MalformedFrontmatterError: The block is present but unreadable.
@@ -856,15 +857,48 @@ def parse_frontmatter(text: str) -> frontmatter.Post:
     text = text.removeprefix("\ufeff")
     handler = frontmatter_handler(text)
     if handler is None:
-        # What frontmatter.loads returns for text with no block, without
+        # What frontmatter.parse returns for text with no block, without
         # letting it strip leading blank lines and find one there (#2452).
         return frontmatter.Post(text.replace("\r\n", "\n").strip())
     try:
-        return frontmatter.loads(text, handler=handler)
+        metadata, content = frontmatter.parse(text, handler=handler)
     except ValueError as exc:
         # yaml.YAMLError is not a ValueError, so it is never caught here and
         # reaches the caller unchanged.
         raise MalformedFrontmatterError(str(exc)) from exc
+    return _post(content, metadata, handler)
+
+
+def _post(
+    content: str,
+    metadata: Mapping[str, Any],
+    handler: BaseHandler | None = None,
+) -> frontmatter.Post:
+    """Build a ``Post`` that holds *metadata* whatever its properties are called.
+
+    ``Post(content, **metadata)`` takes each property as a named argument:
+    ``content`` and a name that is not a string raise ``TypeError``, and
+    ``handler`` is taken for the post's own handler and lost.
+    ``frontmatter.loads`` does the same and raises for ``handler`` too (#2951).
+    """
+    post = frontmatter.Post(content, handler)
+    post.metadata = dict(metadata)
+    return post
+
+
+def dump_note(content: str, metadata: Mapping[str, Any]) -> str:
+    """Serialize a note whole: *metadata* as a YAML block, then *content*.
+
+    Args:
+        content: The note's body, without frontmatter.
+        metadata: The frontmatter, written in its own order.
+
+    Returns:
+        The note's text, read back by YAML 1.1 and 1.2 readers alike.
+    """
+    return frontmatter.dumps(
+        _post(content, metadata), handler=YAML12_HANDLER, sort_keys=False
+    )
 
 
 def strip_frontmatter_block(text: str) -> str:
