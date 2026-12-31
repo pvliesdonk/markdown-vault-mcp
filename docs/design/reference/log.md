@@ -2,6 +2,9 @@
 
 ## 2026-12-31
 
+- Added: [What GitHub and GitLab do after a failed webhook delivery](webhook-delivery-failures.md)
+  for #3209, from GitHub's documentation and GitLab's documentation and source
+  at 85d5eb1a. Next review: 2027-06-30.
 - Updated: [Python frontmatter serialization and mapping order](python-frontmatter-pyyaml.md)
   for #3071, from the installed python-frontmatter 1.3.0: a block that is not a
   mapping is dropped without an error.

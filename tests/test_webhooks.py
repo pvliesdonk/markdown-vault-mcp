@@ -369,7 +369,7 @@ class TestADeliveryToAServerWithoutAVault:
         )
         assert answer == (200, {"ok": True, "message": "event ignored"})
 
-    async def test_a_push_before_the_vault_is_there_asks_for_a_retry(self) -> None:
+    async def test_a_push_before_the_vault_is_there_is_answered_503(self) -> None:
         answer = await _answer(github_provider(GITHUB_SECRET), github_headers())
         assert answer == (503, {"error": "vault not initialised"})
 
@@ -468,7 +468,7 @@ class TestAPushReachesTheVault:
             "no_remote",
         ],
     )
-    async def test_a_pull_that_failed_asks_for_a_retry(
+    async def test_a_pull_that_failed_is_answered_503(
         self,
         serve: Callable[[Vault], None],
         caplog: pytest.LogCaptureFixture,
@@ -506,7 +506,7 @@ class TestAPushReachesTheVault:
         message: str,
         event: str,
     ) -> None:
-        """A retry changes nothing here, so the host is not asked for one (#1128)."""
+        """Another pull changes nothing here, so it is not a failure (#1128)."""
         vault = _vault(_pulled(outcome, applied=False))
         serve(vault)
 
@@ -519,7 +519,7 @@ class TestAPushReachesTheVault:
             ("WARNING", f"{event} kind=github_webhook delivery_id=delivery-1")
         ]
 
-    async def test_a_pull_that_raises_asks_for_a_retry(
+    async def test_a_pull_that_raises_is_answered_503(
         self, serve: Callable[[Vault], None], caplog: pytest.LogCaptureFixture
     ) -> None:
         vault = _vault(_pulled("up_to_date", applied=True))

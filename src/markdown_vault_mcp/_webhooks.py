@@ -31,6 +31,10 @@ Integration points
 - :func:`get_vault_singleton` — reaches the live Vault from the module
   singleton set by the lifespan factory, since these handlers run outside
   FastMCP's ``Depends(get_vault)`` injection.
+
+Neither host sends a failed delivery again on its own. What each does after a
+non-2xx answer, with sources:
+``docs/design/reference/webhook-delivery-failures.md``.
 """
 
 from __future__ import annotations
@@ -413,9 +417,9 @@ def _reconcile_after_pull(vault: Any, provider_name: str) -> None:
     asking whether this pull moved it, so a reindex an earlier delivery or
     pull-loop tick lost is retried here.
 
-    Failure is logged at ERROR and not re-raised so callers can return
-    a 200 to the host regardless (a non-200 response causes a retry,
-    which would trigger another pull on a potentially half-updated index).
+    Failure is logged at ERROR and not re-raised so callers can answer for
+    the pull alone: the commits did arrive, and the next reconcile makes up
+    for the lost reindex without another delivery.
 
     Args:
         vault: Live :class:`~markdown_vault_mcp.vault.Vault`.
@@ -441,8 +445,8 @@ def _retry_pending_push(vault: Any, provider_name: str) -> None:
     The store logs the attempt and reports it to sync health.
 
     Nothing here changes the delivery's answer.  A push the remote refuses
-    is not the delivery's failure, and a non-200 would make the host send
-    the delivery again; an unexpected error is logged at ERROR and dropped.
+    is not the delivery's failure, and a non-200 would make the host record
+    it as one; an unexpected error is logged at ERROR and dropped.
 
     Args:
         vault: Live :class:`~markdown_vault_mcp.vault.Vault`.
@@ -466,11 +470,10 @@ async def _process_push(vault: Any, name: str, delivery_id: str) -> JSONResponse
     stays inside the project's complexity budget.
 
     ``force_pull`` runs regardless of ``is_queryable()``: it is a pure git
-    operation with no FTS or vector-index dependency, so blocking on a cold
-    index would exhaust the host's retry budget (GitHub: ~5 s + ~25 s + ~90 s
-    ≈ 2 min) before a large vault finishes its initial build, permanently
-    losing the delivery.  The reconcile that follows defers on an unbuilt
-    index; the boot reindex or a later reconcile covers the pulled tree.
+    operation with no FTS or vector-index dependency, and a delivery turned
+    away while a large vault builds its first index would not come back.  The
+    reconcile that follows defers on an unbuilt index; the boot reindex or a
+    later reconcile covers the pulled tree.
 
     Every settled pull reconciles, including one reported as not applied: the
     index follows HEAD, not this pull's outcome (#1532), and an earlier
@@ -487,14 +490,14 @@ async def _process_push(vault: Any, name: str, delivery_id: str) -> JSONResponse
 
     Returns:
         200 when the delivery is settled — pulled, or nothing to pull; 503
-        when a retry might succeed.
+        when the vault may still be behind, so the host lists it as failed.
     """
     try:
         pull_result = await asyncio.to_thread(vault.force_pull)
     except Exception:
         # The handler's contract is 401 / 200 / 503; an exception escaping
         # here would surface as an unhandled 500 with a traceback (#1128).
-        # A retry may still succeed, so 503 rather than 200.
+        # The vault may still be behind, so 503 rather than 200.
         logger.error(
             "webhook_force_pull_raised kind=%s delivery_id=%s",
             name,
@@ -507,7 +510,7 @@ async def _process_push(vault: Any, name: str, delivery_id: str) -> JSONResponse
         # A webhook credential set on a deployment with no managed remote
         # (#1128), or a vault a library caller built without a store
         # (#2504). Nothing was fetched and nothing can be: answer 200 so the
-        # host records the delivery instead of retrying every push. Set
+        # host does not record a failure on every push. Set
         # MARKDOWN_VAULT_MCP_GIT_REPO_URL (or unset the webhook credentials)
         # to fix.
         logger.warning(
@@ -517,8 +520,8 @@ async def _process_push(vault: Any, name: str, delivery_id: str) -> JSONResponse
 
     if pull_result.outcome == PULL_OUTCOME_NO_HISTORY:
         # A webhook credential and a token on a vault that keeps no history
-        # (#2748). There is nothing to receive and a retry changes nothing:
-        # answer 200 so the host records the delivery.
+        # (#2748). There is nothing to receive, now or later: answer 200 so
+        # the host does not record a failure.
         logger.warning("webhook_no_history kind=%s delivery_id=%s", name, delivery_id)
         return JSONResponse({"ok": True, "message": "no history"})
 
@@ -526,9 +529,8 @@ async def _process_push(vault: Any, name: str, delivery_id: str) -> JSONResponse
     await asyncio.to_thread(_retry_pending_push, vault, name)
 
     if not pull_result.applied:
-        # Transient failures (network, expired token) benefit from retry.
-        # Permanent failures (no_remote, conflict) exhaust the retry budget
-        # and fall back to the next periodic pull tick.
+        # The host lists the delivery as failed and does not send it again.
+        # The next periodic pull or push tries again, or a person redelivers.
         logger.warning(
             "webhook_force_pull_not_applied kind=%s reason=%s delivery_id=%s",
             name,
