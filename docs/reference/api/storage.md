@@ -5,12 +5,12 @@ kind: reference
 
 # Storage
 
-Every store the vault uses is opened by a named backend and closed by whoever opened it. The protocols are importable from `markdown_vault_mcp.interfaces`, the value types from `markdown_vault_mcp.types`, the backends from their modules under `markdown_vault_mcp.stores`.
+Every store the vault uses is opened by a named backend and closed by whoever opened it. The protocols are importable from `markdown_vault_core.interfaces`, the value types from `markdown_vault_core.types`, the backends from their modules under `markdown_vault_core.stores`.
 
 ```python { .fragment }
-from markdown_vault_mcp.interfaces import StoreBackend, StoreLifecycle, SourceProbe
-from markdown_vault_mcp.stores.registry import get_backend
-from markdown_vault_mcp.stores.sqlite_keyword import SqliteKeywordBackend
+from markdown_vault_core.interfaces import StoreBackend, StoreLifecycle, SourceProbe
+from markdown_vault_core.stores.registry import get_backend
+from markdown_vault_core.stores.sqlite_keyword import SqliteKeywordBackend
 ```
 
 ## Opening a store
@@ -18,15 +18,15 @@ from markdown_vault_mcp.stores.sqlite_keyword import SqliteKeywordBackend
 A backend carries its own configuration; `open()` takes only the location and whether this process owns the files. An open that fails raises one of five `StoreOpenError` subclasses (see [Exceptions](exceptions.md#store-open-outcomes)); none of them means the store is empty.
 
 <!-- vale off -->
-::: markdown_vault_mcp.interfaces.StoreBackend
+::: markdown_vault_core.interfaces.StoreBackend
 
-::: markdown_vault_mcp.stores.registry.get_backend
+::: markdown_vault_core.stores.registry.get_backend
 
-::: markdown_vault_mcp.stores.registry.register_backend
+::: markdown_vault_core.stores.registry.register_backend
 
-::: markdown_vault_mcp.stores.registry.backend_names
+::: markdown_vault_core.stores.registry.backend_names
 
-::: markdown_vault_mcp.stores.sqlite_keyword.SqliteKeywordBackend
+::: markdown_vault_core.stores.sqlite_keyword.SqliteKeywordBackend
 <!-- vale on -->
 
 ## Vector stores
@@ -34,37 +34,37 @@ A backend carries its own configuration; `open()` takes only the location and wh
 A vector store takes query vectors, not text: the caller embeds. Publication is conditional on the token the caller saw; `ANY_TOKEN` skips the comparison.
 
 <!-- vale off -->
-::: markdown_vault_mcp.interfaces.VectorReader
+::: markdown_vault_core.interfaces.VectorReader
 
-::: markdown_vault_mcp.interfaces.VectorPublisher
+::: markdown_vault_core.interfaces.VectorPublisher
 
-::: markdown_vault_mcp.interfaces.EmbeddingStore
+::: markdown_vault_core.interfaces.EmbeddingStore
 
-::: markdown_vault_mcp.interfaces.VectorBackend
+::: markdown_vault_core.interfaces.VectorBackend
 
-::: markdown_vault_mcp.types.EmbeddingIdentity
+::: markdown_vault_core.types.EmbeddingIdentity
 
-::: markdown_vault_mcp.types.VectorRow
+::: markdown_vault_core.types.VectorRow
 
-::: markdown_vault_mcp.types.DocumentRows
+::: markdown_vault_core.types.DocumentRows
 
-::: markdown_vault_mcp.stores.numpy_sidecar.NumpySidecarBackend
+::: markdown_vault_core.stores.numpy_sidecar.NumpySidecarBackend
 
-::: markdown_vault_mcp.stores.numpy_sidecar.NumpySidecarStore
+::: markdown_vault_core.stores.numpy_sidecar.NumpySidecarStore
 <!-- vale on -->
 
 ## Lifecycle
 
 <!-- vale off -->
-::: markdown_vault_mcp.interfaces.StoreLifecycle
+::: markdown_vault_core.interfaces.StoreLifecycle
 <!-- vale on -->
 
 ## Sources and revisions
 
 <!-- vale off -->
-::: markdown_vault_mcp.interfaces.SourceProbe
+::: markdown_vault_core.interfaces.SourceProbe
 
-::: markdown_vault_mcp.types.SourceState
+::: markdown_vault_core.types.SourceState
 <!-- vale on -->
 
 ## Served content
@@ -73,11 +73,11 @@ A content store also says which content it serves: every note and
 attachment, and whether its walk read every folder.
 
 <!-- vale off -->
-::: markdown_vault_mcp.interfaces.ContentEnumerator
+::: markdown_vault_core.interfaces.ContentEnumerator
 
-::: markdown_vault_mcp.types.ContentListing
+::: markdown_vault_core.types.ContentListing
 
-::: markdown_vault_mcp.types.ContentEntry
+::: markdown_vault_core.types.ContentEntry
 <!-- vale on -->
 
 ## Exact keyword queries
@@ -87,7 +87,7 @@ semantic retrieval or a top-k approximation. Its page size bounds output;
 counts and aggregates always describe the full filtered population.
 
 ```python { .fragment }
-from markdown_vault_mcp.query_types import NoteGrouping, NoteQuery
+from markdown_vault_core.query_types import NoteGrouping, NoteQuery
 
 request = NoteQuery(query="release", scope="body", folder="projects", limit=20)
 page = index.query_documents(request)
@@ -109,11 +109,11 @@ The MCP tools and reader methods share these predicates; internal `order` and
 `pattern_mode` switches are available only to typed library callers.
 
 <!-- vale off -->
-::: markdown_vault_mcp.fts_index.FTSIndex.query_documents
+::: markdown_vault_core.fts_index.FTSIndex.query_documents
 
-::: markdown_vault_mcp.fts_index.FTSIndex.count_documents_matching
+::: markdown_vault_core.fts_index.FTSIndex.count_documents_matching
 
-::: markdown_vault_mcp.fts_index.FTSIndex.aggregate_documents
+::: markdown_vault_core.fts_index.FTSIndex.aggregate_documents
 <!-- vale on -->
 
 ## Build-state listing
@@ -126,7 +126,7 @@ reads the same fields through `list_notes()`, at the cost of loading every
 note's frontmatter.
 
 <!-- vale off -->
-::: markdown_vault_mcp.interfaces.ListsNoteStates
+::: markdown_vault_core.interfaces.ListsNoteStates
 <!-- vale on -->
 
 ## Chunk traversal
@@ -138,5 +138,5 @@ A custom index's non-scalar metadata stays resident through publication so its
 objects retain their types and values; this applies to both reader paths.
 
 <!-- vale off -->
-::: markdown_vault_mcp.interfaces.IteratesChunks
+::: markdown_vault_core.interfaces.IteratesChunks
 <!-- vale on -->

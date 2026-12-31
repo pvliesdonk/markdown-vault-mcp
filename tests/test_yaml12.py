@@ -15,9 +15,9 @@ import frontmatter
 import pytest
 import yaml
 
-from markdown_vault_mcp._yaml12 import YAML12_HANDLER, Core12Loader, load_yaml
-from markdown_vault_mcp.okf import derive_annotation
-from markdown_vault_mcp.scanner import parse_frontmatter
+from markdown_vault_core._yaml12 import YAML12_HANDLER, Core12Loader, load_yaml
+from markdown_vault_core.okf import derive_annotation
+from markdown_vault_core.scanner import parse_frontmatter
 
 
 def _meta(block: str) -> dict[str, Any]:

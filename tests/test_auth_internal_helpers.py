@@ -14,12 +14,12 @@ from pathlib import Path
 
 import pytest
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp._auth import (
     _coerce_token_subject,
     _resolve_explicit_override,
     _warn_oidc_caveats,
 )
-from markdown_vault_mcp.exceptions import ConfigurationError
 
 # --------------------------------------------------------------------------
 # _resolve_explicit_override

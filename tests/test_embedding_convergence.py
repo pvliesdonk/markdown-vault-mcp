@@ -21,8 +21,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp.types import ANY_TOKEN
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.types import ANY_TOKEN
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.conftest import _parse_tool_data, wait_for_mcp_writer_drain
 from tests.fixtures.embedding_provider import CountingProvider, MockEmbeddingProvider
 from tests.fixtures.vectors import metadata_by_path
@@ -30,7 +30,7 @@ from tests.fixtures.vectors import metadata_by_path
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from markdown_vault_mcp.interfaces import EmbeddingStore
+    from markdown_vault_core.interfaces import EmbeddingStore
 
 
 def _make_vault_dir(tmp_path: Path, n_docs: int = 3) -> Path:
@@ -86,9 +86,9 @@ def _stored(
 
     Opened with the default text format, which is what ``_boot``'s vault uses.
     """
-    from markdown_vault_mcp.embed_text import EmbedTextBuilder
-    from markdown_vault_mcp.stores.registry import get_backend
-    from markdown_vault_mcp.types import EmbeddingIdentity
+    from markdown_vault_core.embed_text import EmbedTextBuilder
+    from markdown_vault_core.stores.registry import get_backend
+    from markdown_vault_core.types import EmbeddingIdentity
 
     identity = EmbeddingIdentity.of(provider, EmbedTextBuilder().format_token())
     opened: EmbeddingStore = get_backend("vector", store)().open(
@@ -301,7 +301,7 @@ class TestBootEmbeddingConvergence:
         # not raise; existing vectors stay intact.
         provider.down = True
         with caplog.at_level(
-            logging.WARNING, logger="markdown_vault_mcp.managers.index"
+            logging.WARNING, logger="markdown_vault_core.managers.index"
         ):
             v2 = _boot(vault_dir, tmp_path, provider, store)
         assert v2.index.embeddings_status()["chunk_count"] == count1
@@ -438,8 +438,8 @@ class TestAccessors:
     """Unit coverage for the two convergence accessors."""
 
     def test_vector_chunks_by_path_groups_copies(self) -> None:
-        from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
-        from markdown_vault_mcp.types import DocumentRows, EmbeddingIdentity, VectorRow
+        from markdown_vault_core.stores.numpy_sidecar import NumpySidecarBackend
+        from markdown_vault_core.types import DocumentRows, EmbeddingIdentity, VectorRow
 
         provider = CountingProvider()
         index = NumpySidecarBackend().open(None, EmbeddingIdentity.of(provider, "v1"))
@@ -590,7 +590,7 @@ class TestPreambleConvergence:
         v2.index.build_index()
         try:
             with caplog.at_level(
-                logging.WARNING, logger="markdown_vault_mcp.managers._vector_slot"
+                logging.WARNING, logger="markdown_vault_core.managers._vector_slot"
             ):
                 results = v2.reader.search("crisp summary", mode="semantic", limit=50)
             assert any(r.path == "doc.md" for r in results)

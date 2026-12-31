@@ -18,7 +18,7 @@ from unittest import mock
 
 import pytest
 
-from markdown_vault_mcp._commit_scope import (
+from markdown_vault_core._commit_scope import (
     CommitScope,
     auxiliary_commit_writes,
     bound_commit_scope,
@@ -26,15 +26,15 @@ from markdown_vault_mcp._commit_scope import (
     current_folder_move,
     is_auxiliary_commit_write,
 )
+from markdown_vault_core.write_callback import WriteCallbackDispatcher
 from markdown_vault_mcp._server_commit_scope import CommitScopeMiddleware
-from markdown_vault_mcp.write_callback import WriteCallbackDispatcher
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
     from typing import Any
 
-    from markdown_vault_mcp.git.strategy import GitWriteStrategy
-    from markdown_vault_mcp.types import WriteBatchItem
+    from markdown_vault_core.git.strategy import GitWriteStrategy
+    from markdown_vault_core.types import WriteBatchItem
 
 
 class _BatchRecorder:
@@ -514,7 +514,7 @@ class TestBatchCommitsForReal:
     def _strategy(
         repo: Path, strategy_cls: type[GitWriteStrategy] | None = None
     ) -> GitWriteStrategy:
-        from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
+        from markdown_vault_core.git.strategy import GitWriteSettings, GitWriteStrategy
 
         return (strategy_cls or GitWriteStrategy)(
             GitWriteSettings(
@@ -552,7 +552,7 @@ class TestBatchCommitsForReal:
         self, tmp_path: Path, tool: str
     ) -> None:
         """Maintenance stays in the commit without replacing the note's subject."""
-        from markdown_vault_mcp.vault import Vault, VaultSettings
+        from markdown_vault_core.vault import Vault, VaultSettings
 
         repo = _repo(tmp_path)
         strategy = self._strategy(repo)
@@ -594,8 +594,8 @@ class TestBatchCommitsForReal:
         self, tmp_path: Path, okf: bool, backlinks: bool
     ) -> None:
         """A rename names its source and destination, not its consequences."""
-        from markdown_vault_mcp.git._run import run_git
-        from markdown_vault_mcp.vault import Vault, VaultSettings
+        from markdown_vault_core.git._run import run_git
+        from markdown_vault_core.vault import Vault, VaultSettings
 
         repo = _repo(tmp_path)
         if backlinks:
@@ -638,7 +638,7 @@ class TestBatchCommitsForReal:
 
     def _run_in_scope(self, repo: Path, tool: str, op: Callable[[Any], object]) -> None:
         """Run *op* against a fresh vault on *repo* inside one tool's scope."""
-        from markdown_vault_mcp.vault import Vault, VaultSettings
+        from markdown_vault_core.vault import Vault, VaultSettings
 
         strategy = self._strategy(repo)
         vault = Vault(
@@ -657,7 +657,7 @@ class TestBatchCommitsForReal:
 
     def test_rename_of_self_linking_note_keeps_both_paths(self, tmp_path: Path) -> None:
         """The renamed note's own link rewrite does not count as a second note."""
-        from markdown_vault_mcp.git._run import run_git
+        from markdown_vault_core.git._run import run_git
 
         repo = _repo(tmp_path)
         (repo / "note.md").write_text("[Me](note.md)\n", encoding="utf-8")
@@ -676,7 +676,7 @@ class TestBatchCommitsForReal:
         self, tmp_path: Path
     ) -> None:
         """A delete's index-listing refresh does not replace its subject."""
-        from markdown_vault_mcp.vault import Vault, VaultSettings
+        from markdown_vault_core.vault import Vault, VaultSettings
 
         repo = _repo(tmp_path)
         strategy = self._strategy(repo)
@@ -717,8 +717,8 @@ class TestBatchCommitsForReal:
         self, tmp_path: Path, okf: bool, override: bool
     ) -> None:
         """Moved notes, backlinks and OKF maintenance share the folder subject."""
-        from markdown_vault_mcp.git._run import run_git
-        from markdown_vault_mcp.git.strategy import GitWriteStrategy
+        from markdown_vault_core.git._run import run_git
+        from markdown_vault_core.git.strategy import GitWriteStrategy
 
         class CustomStrategy(GitWriteStrategy):
             called = False
@@ -740,7 +740,7 @@ class TestBatchCommitsForReal:
         run_git(str(repo), "add", "a")
         run_git(str(repo), "commit", "-m", "folder")
 
-        from markdown_vault_mcp.vault import Vault, VaultSettings
+        from markdown_vault_core.vault import Vault, VaultSettings
 
         (repo / "source.md").write_text("[X](a/x.md)\n", encoding="utf-8")
         run_git(str(repo), "add", "source.md")
@@ -781,8 +781,8 @@ class TestBatchCommitsForReal:
         self, tmp_path: Path
     ) -> None:
         """Two scopes flushed together keep their own Git subjects."""
-        from markdown_vault_mcp.git._run import run_git
-        from markdown_vault_mcp.vault import Vault, VaultSettings
+        from markdown_vault_core.git._run import run_git
+        from markdown_vault_core.vault import Vault, VaultSettings
 
         repo = _repo(tmp_path)
         (repo / "a").mkdir()
@@ -809,9 +809,9 @@ class TestBatchCommitsForReal:
         self, tmp_path: Path
     ) -> None:
         """A batch callback's follow-up write commits while the vault stays open."""
-        from markdown_vault_mcp.git._run import run_git
-        from markdown_vault_mcp.git.strategy import GitWriteStrategy
-        from markdown_vault_mcp.vault import Vault, VaultSettings
+        from markdown_vault_core.git._run import run_git
+        from markdown_vault_core.git.strategy import GitWriteStrategy
+        from markdown_vault_core.vault import Vault, VaultSettings
 
         finished = threading.Event()
 

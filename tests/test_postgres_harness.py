@@ -28,12 +28,13 @@ from tests.fixtures.postgres import (
     start_container,
 )
 
-_PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
+_ROOT = Path(__file__).resolve().parents[1]
+_CORE = _ROOT / "packages" / "markdown-vault-core"
 _POSTGRES_PACKAGES = ("psycopg[binary]", "psycopg-pool", "pgvector", "numpy")
 
 
-def _extras() -> dict[str, list[str]]:
-    with _PYPROJECT.open("rb") as fh:
+def _extras(project: Path = _CORE) -> dict[str, list[str]]:
+    with (project / "pyproject.toml").open("rb") as fh:
         extras: dict[str, list[str]] = tomllib.load(fh)["project"][
             "optional-dependencies"
         ]
@@ -51,7 +52,15 @@ def test_postgres_extra_declares_the_client_libraries() -> None:
 
 @pytest.mark.medium
 def test_all_extra_includes_the_postgres_client_libraries() -> None:
-    assert set(_POSTGRES_PACKAGES) <= _names(_extras()["all"])
+    (own,) = _extras()["all"]
+    assert "postgres" in own.partition("[")[2].rstrip("]").split(",")
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("extra", sorted(_extras()))
+def test_the_servers_extra_passes_on_to_the_librarys(extra: str) -> None:
+    """``markdown-vault-mcp[postgres]`` still installs the drivers (#2019)."""
+    assert f"markdown-vault-core[{extra}]" in _names(_extras(_ROOT)[extra])
 
 
 def _never(*_args: object) -> bool:

@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.exceptions import IndexUnavailableError
-from markdown_vault_mcp.indexing.head_reconciler import IndexHeadReconciler
+from markdown_vault_core.exceptions import IndexUnavailableError
+from markdown_vault_core.indexing.head_reconciler import IndexHeadReconciler
 from tests.fixtures.logging import own_logs_at
 
 if TYPE_CHECKING:

@@ -1,6 +1,6 @@
 """A fake scheduler for small tests: callbacks run when the test advances time.
 
-:class:`FakeScheduler` implements :class:`markdown_vault_mcp._scheduler.Scheduler`
+:class:`FakeScheduler` implements :class:`markdown_vault_core._scheduler.Scheduler`
 on a :class:`~tests.fixtures.clock.FakeClock`. Nothing runs on its own and no
 thread starts: :meth:`FakeScheduler.advance` moves the clock on and runs every
 callback that falls due, in due order, on the caller's thread.

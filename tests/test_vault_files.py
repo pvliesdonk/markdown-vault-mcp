@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp._vault_files import DISK_FILES
+from markdown_vault_core._vault_files import DISK_FILES
 from tests.fixtures.vault_files import MemoryFiles
 from tests.fixtures.vault_files_contract import FilesUnderTest, VaultFilesContract
 

@@ -10,6 +10,7 @@ import pytest
 from fastmcp import Client, FastMCP
 from fastmcp.server.transforms import Transform
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp import _instructions_builder
 from markdown_vault_mcp._instructions_builder import (
     CLAUDE_CODE_INSTRUCTIONS_LIMIT_UTF16,
@@ -22,7 +23,6 @@ from markdown_vault_mcp._instructions_builder import (
 )
 from markdown_vault_mcp._tool_visibility import apply_tool_visibility
 from markdown_vault_mcp.config_sections.server import ServerConfig
-from markdown_vault_mcp.exceptions import ConfigurationError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

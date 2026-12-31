@@ -17,12 +17,12 @@ from unittest.mock import call
 import pytest
 from fastmcp import Client, FastMCP
 
+from markdown_vault_core.exceptions import InvalidRequestError, SummarizeTimeoutError
+from markdown_vault_core.types import SummaryResult, SummarySkip, SummarySource
 from markdown_vault_mcp._tool_boundary import FAULT_MESSAGE
 from markdown_vault_mcp._tools.summarize import apply_summarize_limits
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections import JobsConfig
-from markdown_vault_mcp.exceptions import InvalidRequestError, SummarizeTimeoutError
-from markdown_vault_mcp.types import SummaryResult, SummarySkip, SummarySource
 from tests.fixtures.summarizer import stub_summarizer
 from tests.server_factory import make_server
 
@@ -121,7 +121,7 @@ def backend(monkeypatch: pytest.MonkeyPatch) -> Mock:
     """The model behind a whole server, which takes none from outside."""
     stub = stub_summarizer("LATE")
     monkeypatch.setattr(
-        "markdown_vault_mcp.summarizer.get_summarizer", lambda _config: stub
+        "markdown_vault_core.summarizer.get_summarizer", lambda _config: stub
     )
     return stub
 

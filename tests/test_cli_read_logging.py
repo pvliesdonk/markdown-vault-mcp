@@ -17,10 +17,10 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from typer.testing import CliRunner
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp._cli_client import ClientOptions, ClientSettings
 from markdown_vault_mcp._cli_remote import run_read
 from markdown_vault_mcp.cli import app
-from markdown_vault_mcp.exceptions import ConfigurationError
 from tests.fixtures.cli_http import answer_in_memory
 from tests.fixtures.hypothesis_budget import examples
 

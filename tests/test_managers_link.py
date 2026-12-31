@@ -12,9 +12,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.exceptions import DocumentNotFoundError, InvalidRequestError
-from markdown_vault_mcp.managers.link import LinkManager
-from markdown_vault_mcp.types import (
+from markdown_vault_core.exceptions import DocumentNotFoundError, InvalidRequestError
+from markdown_vault_core.managers.link import LinkManager
+from markdown_vault_core.types import (
     BacklinkInfo,
     BrokenLinkInfo,
     MostLinkedNote,

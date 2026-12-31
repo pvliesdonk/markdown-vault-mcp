@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: Git submodules seen from a superproject
-description: "How git treats a submodule inside a working tree the way src/markdown_vault_mcp/git/ drives it: what a gitlink is and how to find one, what superproject-level add, ls-files, log and show say about a path inside a submodule, how clone, fetch, merge and pull populate or leave a submodule, and the detached HEAD that update leaves behind"
+description: "How git treats a submodule inside a working tree the way packages/markdown-vault-core/src/markdown_vault_core/git/ drives it: what a gitlink is and how to find one, what superproject-level add, ls-files, log and show say about a path inside a submodule, how clone, fetch, merge and pull populate or leave a submodule, and the detached HEAD that update leaves behind"
 subject_version: "git-scm.com manual pages ('last updated in' 2.42.0–2.55.0); Git v2.55.0 source for plain repositories; observed on git 2.55.0 and 2.43.0"
 valid_for: "git 2.x"
 generated:
@@ -134,12 +134,12 @@ cloned both with and without `--recurse-submodules`, on git 2.55.0.
   submodule; sparse or partial clones; `git mv` across the boundary;
   Windows path forms; isomorphic-git (obsidian-git mobile lists "No
   submodules support", see [obsidian-git](obsidian-git.md)).
-- Depended on by: `src/markdown_vault_mcp/git/submodules.py` (the gitlinks
+- Depended on by: `packages/markdown-vault-core/src/markdown_vault_core/git/submodules.py` (the gitlinks
   a write is refused under, #1564) and the operations of
-  `src/markdown_vault_mcp/git/_cli_engine.py` it asks through
+  `packages/markdown-vault-core/src/markdown_vault_core/git/_cli_engine.py` it asks through
   (`nested_histories`, `nesting_record`, `is_history_root`, and the
   `--ignore-submodules=all` status of `has_unrecorded_changes`).
-  `src/markdown_vault_mcp/git/bootstrap.py`
+  `packages/markdown-vault-core/src/markdown_vault_core/git/bootstrap.py`
   (clone, root discovery), `git/strategy.py` (staging, pull) and
   `git/query.py` (history, revision reads) will depend on it once the
   submodule epic ([#1561](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1561))

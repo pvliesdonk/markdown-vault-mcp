@@ -19,7 +19,7 @@ from markdown_vault_mcp.config import _ENV_PREFIX
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from markdown_vault_mcp._okf_log_repair import LogRepairPreview
+    from markdown_vault_core._okf_log_repair import LogRepairPreview
 
 
 def register_admin_commands(
@@ -97,7 +97,7 @@ def repair_log(
     since identical blocks can be written on purpose. Applying keeps the
     complete original as log.md.frontmatter-repair.bak beside the log.
     """
-    from markdown_vault_mcp.exceptions import MarkdownMCPError
+    from markdown_vault_core.exceptions import MarkdownMCPError
 
     try:
         if apply is None:
@@ -155,9 +155,9 @@ def _apply(path: str, source_dir: str | None, etag: str) -> None:
         typer.Exit: With code 1 when the log changed since the preview, or the
             repair stopped part-way.
     """
-    from markdown_vault_mcp._okf_log_repair import LogRepairInterrupted
+    from markdown_vault_core._okf_log_repair import LogRepairInterrupted
+    from markdown_vault_core.exceptions import ConcurrentModificationError
     from markdown_vault_mcp.cli import _build_owning_vault
-    from markdown_vault_mcp.exceptions import ConcurrentModificationError
 
     built = _build_owning_vault("admin repair-log", source_dir)
     try:

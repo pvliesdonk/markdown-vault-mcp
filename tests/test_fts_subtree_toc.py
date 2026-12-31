@@ -6,13 +6,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.types import TocEntry
+from markdown_vault_core.types import TocEntry
 from tests.fixtures.link_index import link_index
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from markdown_vault_mcp.fts_index import FTSIndex
+    from markdown_vault_core.fts_index import FTSIndex
 
 # Short notes on purpose: the default chunker keeps each as one heading-less
 # chunk, and the outline must not depend on that (#2033).

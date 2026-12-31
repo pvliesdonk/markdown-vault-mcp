@@ -9,12 +9,12 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-import markdown_vault_mcp.indexing.coordinator as coordinator_mod
-import markdown_vault_mcp.vault as vault_mod
-from markdown_vault_mcp.indexing import ProcessDirtyPaths
-from markdown_vault_mcp.stores.sqlite_keyword import SqliteKeywordBackend
-from markdown_vault_mcp.vault import Vault
-from markdown_vault_mcp.vault_settings import VaultSettings
+import markdown_vault_core.indexing.coordinator as coordinator_mod
+import markdown_vault_core.vault as vault_mod
+from markdown_vault_core.indexing import ProcessDirtyPaths
+from markdown_vault_core.stores.sqlite_keyword import SqliteKeywordBackend
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -72,7 +72,7 @@ def test_close_leaves_the_index_open_while_its_writer_runs(
     monkeypatch.setattr(vault_mod, "_WRITER_DRAIN_TIMEOUT_S", 0.2)
 
     try:
-        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.vault"):
+        with caplog.at_level(logging.WARNING, logger="markdown_vault_core.vault"):
             vault.close()
         assert [r.levelno for r in _skipped(caplog)] == [logging.WARNING]
         assert slot_closes == []
@@ -103,7 +103,7 @@ def test_close_closes_the_index_once_the_writer_stopped(
 ) -> None:
     vault = _vault(tmp_path)
     fts = vault._fts
-    with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.vault"):
+    with caplog.at_level(logging.WARNING, logger="markdown_vault_core.vault"):
         vault.close()
     assert _skipped(caplog) == []
     with pytest.raises(sqlite3.ProgrammingError):

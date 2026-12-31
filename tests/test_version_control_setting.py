@@ -15,6 +15,19 @@ from unittest.mock import MagicMock, create_autospec
 
 import pytest
 
+from markdown_vault_core.exceptions import ConfigurationError, SubmodulePathError
+from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git._engine import EngineRefusal
+from markdown_vault_core.git._engines import (
+    GIT_COMMAND_LINE,
+    NO_VERSION_CONTROL,
+    NoVersionControl,
+    engine_builder,
+)
+from markdown_vault_core.git._no_history import NO_HISTORY
+from markdown_vault_core.git.bootstrap import RepoBootstrap
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections._assembly import (
     settings_from_config,
@@ -22,19 +35,6 @@ from markdown_vault_mcp.config_sections._assembly import (
     to_vault_settings,
 )
 from markdown_vault_mcp.config_sections.git import VERSION_CONTROL_VALUES, GitConfig
-from markdown_vault_mcp.exceptions import ConfigurationError, SubmodulePathError
-from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.git._engine import EngineRefusal
-from markdown_vault_mcp.git._engines import (
-    GIT_COMMAND_LINE,
-    NO_VERSION_CONTROL,
-    NoVersionControl,
-    engine_builder,
-)
-from markdown_vault_mcp.git._no_history import NO_HISTORY
-from markdown_vault_mcp.git.bootstrap import RepoBootstrap
-from markdown_vault_mcp.vault import Vault
-from markdown_vault_mcp.vault_settings import VaultSettings
 from tests.fixtures.declared_store import DeclaredStore
 from tests.fixtures.git import make_superproject
 from tests.fixtures.logging import own_logs_at
@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-    from markdown_vault_mcp.git import VersionedStore
+    from markdown_vault_core.git import VersionedStore
 
 _PREFIX = "MARKDOWN_VAULT_MCP_"
 _URL = "https://example.invalid/vault.git"
@@ -343,7 +343,7 @@ class TestTheGuardInsideASuperproject:
     ) -> None:
         source = make_superproject(tmp_path)
         vault = serve(_serve(monkeypatch, source, VERSION_CONTROL="none"))
-        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.INFO, logger="markdown_vault_core.git"):
             vault.writer.write("sub/new.md", "# New\n")
             vault.writer.write("top-level.md", "# Top\n")
             vault.close()

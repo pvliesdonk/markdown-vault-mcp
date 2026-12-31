@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pytest
 
-from markdown_vault_mcp.stores.sqlite_vectors import SqliteVectorBackend
-from markdown_vault_mcp.types import DocumentRows, EmbeddingIdentity, VectorRow
+from markdown_vault_core.stores.sqlite_vectors import SqliteVectorBackend
+from markdown_vault_core.types import DocumentRows, EmbeddingIdentity, VectorRow
 from tests.fixtures.vector_store_contract import IDENT, doc
 
 if TYPE_CHECKING:

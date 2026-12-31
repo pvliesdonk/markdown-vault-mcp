@@ -17,15 +17,16 @@ from typing import TYPE_CHECKING
 
 from fastmcp.server.dependencies import get_access_token
 
-from markdown_vault_mcp._identity import principal_from_claims
+from markdown_vault_core._identity import principal_from_claims
 
 if TYPE_CHECKING:
     from typing import Any
 
+    from markdown_vault_core._identity import Principal
+
     # Imported only for typing; runtime import would create a cycle
     # (``_auth`` imports ``set_current_auth_mode`` from this module).
     from markdown_vault_mcp._auth import AuthMode
-    from markdown_vault_mcp._identity import Principal
 
 # Per-context pointer to the auth mode resolved at server startup.
 # ``build_auth`` calls ``set_current_auth_mode`` once after resolving
@@ -144,7 +145,7 @@ def resolve_mcp_principal() -> Principal:
     thread the request did not start does not have (#1218).
 
     Returns:
-        What :func:`~markdown_vault_mcp._identity.principal_from_claims` makes
+        What :func:`~markdown_vault_core._identity.principal_from_claims` makes
         of this request's subject and claims.
     """
     return principal_from_claims(get_subject(), get_claims())

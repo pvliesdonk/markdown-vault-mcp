@@ -14,15 +14,15 @@ from unittest.mock import Mock
 
 import pytest
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     DocumentExistsError,
     DocumentNotFoundError,
     FolderMoveInterruptedError,
     InvalidRequestError,
     ReadOnlyError,
 )
-from markdown_vault_mcp.managers import document
-from markdown_vault_mcp.types import MoveFolderResult
+from markdown_vault_core.managers import document
+from markdown_vault_core.types import MoveFolderResult
 from tests.fixtures.document_manager import document_manager, indexed_document_manager
 from tests.fixtures.logging import own_logs_at
 from tests.fixtures.paths import ABSENT_DIR

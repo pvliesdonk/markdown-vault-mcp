@@ -19,13 +19,13 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
+from markdown_vault_core.exceptions import InvalidRequestError, ReadOnlyError
+from markdown_vault_core.managers.text_replace import ReplaceRequest
+from markdown_vault_core.vault import Vault, VaultSettings
 from markdown_vault_mcp._tools._outcomes import outcome_error
 from markdown_vault_mcp._transfer_contract import TransferSinkError
 from markdown_vault_mcp._transfer_sink import VaultTransferSink
 from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.exceptions import InvalidRequestError, ReadOnlyError
-from markdown_vault_mcp.managers.text_replace import ReplaceRequest
-from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import wait_for_mcp_writer_drain, wait_for_writer_drain
 from tests.server_factory import make_server
 

@@ -17,7 +17,7 @@ from tests.fixtures.exchange import FakeExchange, exchanging_store, record_quies
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from markdown_vault_mcp.git import GitWriteStrategy
+    from markdown_vault_core.git import GitWriteStrategy
 
 pytestmark = pytest.mark.medium
 
@@ -97,7 +97,7 @@ def test_a_tick_repeats_a_failed_merge_quietly(
     engine.here = "x"
     engine.unrecorded_change = True
 
-    with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
+    with caplog.at_level(logging.DEBUG, logger="markdown_vault_core.git"):
         _tick(store, engine)
 
     (line,) = [r for r in caplog.records if r.msg.startswith("git_integration_failed")]
@@ -112,7 +112,7 @@ def test_a_tick_that_fails_is_logged_and_the_next_one_runs(
     def fail() -> None:
         raise RuntimeError("boom")
 
-    with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
+    with caplog.at_level(logging.ERROR, logger="markdown_vault_core.git"):
         # One second is the shortest interval the loop takes. The first tick
         # fails before it gets to on_tick, so on_tick is the second one's.
         store.start(

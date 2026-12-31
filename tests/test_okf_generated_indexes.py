@@ -17,11 +17,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp._okf_convention import folder_is_designated
+from markdown_vault_core._okf_convention import folder_is_designated
+from markdown_vault_core.exceptions import ConfigurationError
+from markdown_vault_core.vault import Vault, VaultSettings
 from markdown_vault_mcp.config_sections._assembly import settings_from_config
 from markdown_vault_mcp.config_sections.content import ContentConfig
-from markdown_vault_mcp.exceptions import ConfigurationError
-from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import wait_for_writer_drain
 
 if TYPE_CHECKING:
@@ -279,7 +279,7 @@ class TestIncompleteWalkKeepsTheListing:
             before = _text(root, "index.md")
             assert "/guides/index.md" in before
             locked.chmod(0)
-            caplog.set_level(logging.INFO, logger="markdown_vault_mcp._okf_convention")
+            caplog.set_level(logging.INFO, logger="markdown_vault_core._okf_convention")
             vault.writer.write("second.md", "# Second\n")
             wait_for_writer_drain(vault)
             assert _text(root, "index.md") == before

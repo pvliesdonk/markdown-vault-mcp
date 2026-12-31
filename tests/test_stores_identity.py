@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from markdown_vault_mcp.exceptions import StoreCorruptError, StoreIncompatibleError
-from markdown_vault_mcp.stores._identity import (
+from markdown_vault_core.exceptions import StoreCorruptError, StoreIncompatibleError
+from markdown_vault_core.stores._identity import (
     identity_from_mapping,
     identity_mapping,
     served_identity,
 )
-from markdown_vault_mcp.types import EmbeddingIdentity
+from markdown_vault_core.types import EmbeddingIdentity
 
 _ID = EmbeddingIdentity("ollama", "nomic", "", "v1", 768)
 
@@ -76,7 +76,7 @@ def test_another_identity_is_incompatible(other: EmbeddingIdentity) -> None:
 
 @pytest.mark.small
 def test_the_sqlite_store_reads_invalid_identity_json_as_corrupt() -> None:
-    from markdown_vault_mcp.stores import sqlite_vectors
+    from markdown_vault_core.stores import sqlite_vectors
 
     with pytest.raises(StoreCorruptError, match="malformed identity"):
         sqlite_vectors._stored_identity("{not json", "here")
@@ -86,7 +86,7 @@ def test_the_sqlite_store_reads_invalid_identity_json_as_corrupt() -> None:
 def test_the_sqlite_store_parses_stored_identity_json() -> None:
     import json
 
-    from markdown_vault_mcp.stores import sqlite_vectors
+    from markdown_vault_core.stores import sqlite_vectors
 
     raw = json.dumps(identity_mapping(_ID))
     assert sqlite_vectors._stored_identity(raw, "here") == _ID

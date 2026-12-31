@@ -1,6 +1,6 @@
 """A fake clock for small tests: time moves only when the test or the unit moves it.
 
-:class:`FakeClock` implements :class:`markdown_vault_mcp._clock.Clock`.
+:class:`FakeClock` implements :class:`markdown_vault_core._clock.Clock`.
 ``sleep`` returns at once, after moving virtual time on and recording how long
 it was asked to wait, so a test asserts on the waits a unit made rather than
 on elapsed wall-clock time. ``advance`` moves time on from the test.

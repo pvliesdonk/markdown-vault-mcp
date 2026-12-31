@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.exceptions import EmbeddingsNotConfiguredError
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core.exceptions import EmbeddingsNotConfiguredError
+from markdown_vault_core.vault import Vault
 from tests.fixtures.logging import own_logs_at
 
 if TYPE_CHECKING:

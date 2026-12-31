@@ -14,9 +14,9 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from markdown_vault_mcp.cli import _ENV_PREFIX, app
-from markdown_vault_mcp.vault import Vault
-from markdown_vault_mcp.vault_settings import VaultSettings
 from tests.fixtures.embedding_provider import CountingProvider
 from tests.fixtures.sidecar_v5_1.notes import NOTES
 
@@ -186,7 +186,7 @@ def test_a_restore_through_import_from_path_embeds_nothing(
     provider: CountingProvider,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import markdown_vault_mcp.providers as providers_mod
+    import markdown_vault_core.providers as providers_mod
 
     _write_notes(tmp_path)
     _run(tmp_path, store, provider)

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from markdown_vault_mcp.git._engine import NestingPort
+    from markdown_vault_core.git._engine import NestingPort
 
 
 @dataclass(frozen=True)

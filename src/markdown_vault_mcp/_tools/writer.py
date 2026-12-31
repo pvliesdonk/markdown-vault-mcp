@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from markdown_vault_mcp.types import EditResult, WriteResult
+    from markdown_vault_core.types import EditResult, WriteResult
 
 import httpx
 from fastmcp import Context, FastMCP
@@ -34,30 +34,8 @@ from mcp.types import (
 )
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
-from markdown_vault_mcp._fetch import fetch_url
-from markdown_vault_mcp._tool_boundary import tool_boundary
-from markdown_vault_mcp._tools._outcomes import library_outcomes
-from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.exceptions import (
-    ConcurrentModificationError,
-    DocumentNotFoundError,
-    EditConflictError,
-    FolderMoveInterruptedError,
-    InvalidRequestError,
-)
-from markdown_vault_mcp.managers.text_replace import ReplaceRequest, StalePlanError
-from markdown_vault_mcp.okf import (
-    _HUMAN_ACTOR_PREFIX,
-    append_okf_verification,
-    verified_entries,
-)
-from markdown_vault_mcp.utils import is_note
-from markdown_vault_mcp.utils.text import decode_utf8
-from markdown_vault_mcp.vault import Vault
-
-from .._icons import _TOOL_ICONS
-from .._identity import bound_principal
-from .._okf_write import (
+from markdown_vault_core._identity import bound_principal
+from markdown_vault_core._okf_write import (
     OkfWriteIntent,
     okf_write_intent,
     okf_write_suppressed,
@@ -65,6 +43,28 @@ from .._okf_write import (
     resolve_human_subject,
     resolve_verify_subject,
 )
+from markdown_vault_core.exceptions import (
+    ConcurrentModificationError,
+    DocumentNotFoundError,
+    EditConflictError,
+    FolderMoveInterruptedError,
+    InvalidRequestError,
+)
+from markdown_vault_core.managers.text_replace import ReplaceRequest, StalePlanError
+from markdown_vault_core.okf import (
+    _HUMAN_ACTOR_PREFIX,
+    append_okf_verification,
+    verified_entries,
+)
+from markdown_vault_core.utils import is_note
+from markdown_vault_core.utils.text import decode_utf8
+from markdown_vault_core.vault import Vault
+from markdown_vault_mcp._fetch import fetch_url
+from markdown_vault_mcp._tool_boundary import tool_boundary
+from markdown_vault_mcp._tools._outcomes import library_outcomes
+from markdown_vault_mcp.config import ProjectConfig
+
+from .._icons import _TOOL_ICONS
 from .._subject import resolve_mcp_principal
 from ..domain import get_config, get_vault
 from ._common import attach_conventions, attach_remote_health
@@ -78,7 +78,7 @@ _T = TypeVar("_T")
 def write_identity_scope(*, okf_intent: bool = True) -> Iterator[None]:
     """Resolve the caller's identity once and bind it for a write (#1160).
 
-    Resolves a :class:`~markdown_vault_mcp._identity.Principal` from the MCP
+    Resolves a :class:`~markdown_vault_core._identity.Principal` from the MCP
     request context and binds it on the identity contextvar, so the write
     path — and the write-callback dispatcher's ``fire()`` snapshot, which is
     what carries it onto the commit thread (#1218) — sees it. Enter this
@@ -86,7 +86,7 @@ def write_identity_scope(*, okf_intent: bool = True) -> Iterator[None]:
     carries the binding.
 
     Args:
-        okf_intent: Also bind an :class:`~markdown_vault_mcp._okf_write.
+        okf_intent: Also bind an :class:`~markdown_vault_core._okf_write.
             OkfWriteIntent` whose actor derives from the same principal —
             for the content writes the OKF enforced-write enricher stamps
             (``write``/``edit`` operations). ``False`` for operations the

@@ -77,9 +77,9 @@ repeated here.
 - Does not cover: `merge-tree --stdin` and `--merge-base`, submodule
   conflicts, criss-cross histories with several merge bases, Windows, git
   older than 2.56 by observation.
-- Depended on by: `src/markdown_vault_mcp/git/_cli_engine.py` (`integrate`
+- Depended on by: `packages/markdown-vault-core/src/markdown_vault_core/git/_cli_engine.py` (`integrate`
   and `record_integration` of `GitCliEngine`),
-  `src/markdown_vault_mcp/git/strategy.py` (`_integrate_diverged`),
+  `packages/markdown-vault-core/src/markdown_vault_core/git/strategy.py` (`_integrate_diverged`),
   `docs/design/design.md` § "Write + Git Integration" (the exchange port
   and the shared pull pipeline).
 

@@ -18,14 +18,11 @@ file, and keeping them true is part of the change that moves the code.
 ```
 packages/markdown-vault-core/src/markdown_vault_core/
   __init__.py        -- the vault library's root, empty until its modules move here (#2019)
-src/markdown_vault_mcp/
-  __init__.py        -- minimal template-skeleton root (docstring + __version__); import from submodules, not the root (#665, #903)
   utils/
     __init__.py        -- shared path-traversal guard (resolve_inside + validate_path variants) + attachment/exclusion helpers re-exported for managers and facets (#876)
     text.py            -- text normalization, position mapping, fuzzy matching
     text_edit.py       -- the text rules of an edit: check_edit_target refuses arguments that name no text, edit_text replaces a line range or the one match of old_text (#2865)
     links.py           -- link target computation and replacement; decode_link_target/decode_markdown_destination read a destination, build_plain_destination/encode_uri_path/encode_plain_destination/escape_link_text write one (#1494, #1513, #2417); find_bracket_span/iter_bracket_links/iter_inline_links live here, not in scanner.py, so the index and the rewrite agree on which links exist and where each destination starts (#1521, #1526); iter_bracket_links holds CommonMark's delimiter stack for both link families, each passing only its own test for what must follow a closed span (#1528) — the reference family's is a closure over the definition table, because its ladder resolves against it (#1531); inline_link_follows is that ladder's rung zero, asking whether an inline link *closed* on a span rather than whether it yielded a target, since §6.3 gives the inline form precedence and the shortcut rung resolves on text alone
-    serialization.py   -- toc_payload: TocEntry/SubtreeToc → JSON-able dicts
     content_kind.py    -- is_note/has_md_suffix/artifact_suffix/is_allowed_artifact(_suffix): single owner of the note-vs-artifact boundary + the registry of the three '.md' axes (#1235); names_attachment/canonical_attachment_extensions: whether a link *target* names an attachment, and the allowlist's provenance rendering (#1333)
     fs.py              -- filesystem traversal helpers: symlink-aware iteration, directory pruning (#508, #835)
     fts.py             -- fts_row_to_note_info: FTS row → NoteInfo conversion shared across managers
@@ -139,8 +136,13 @@ src/markdown_vault_mcp/
   vault.py             -- thin composition root: settings-only construction (#1225), lifecycle, wiring, facet accessors (index-write → indexing/coordinator.py); builds, owns and closes the no-history store of a vault given none (#2504)
   vault_settings.py    -- VaultSettings: frozen Vault construction settings + pure effective_* derivations (#1158); store_default_search and the conventions filenames; knows nothing of the server's configuration (#3198)
   _commit_scope.py     -- CommitScope and context helpers for per-tool-call commit boundaries (#1264)
-  _server_commit_scope.py -- CommitScopeMiddleware: server-side scope binding and closing (#1264)
   write_callback.py    -- WriteCallbackDispatcher: deferred git-commit callback worker (#599), scope-buffering (#1264), written bytes held for a callback that opted in (#2726)
+src/markdown_vault_mcp/
+  __init__.py        -- minimal template-skeleton root (docstring + __version__); import from submodules, not the root (#665, #903)
+  utils/
+    __init__.py        -- package marker
+    serialization.py   -- toc_payload: TocEntry/SubtreeToc → JSON-able dicts
+  _server_commit_scope.py -- CommitScopeMiddleware: server-side scope binding and closing (#1264)
   _write_tools.py      -- WRITE_TOOL_NAMES + write_tools_phrase: single source for the user-facing write-tool enumeration (#1009)
   config.py            -- template-owned skeleton: flat metadata-carrying ProjectConfig fields + section-view properties + from_env, all inside CONFIG-* sentinels (#900, #952)
   config_sections/

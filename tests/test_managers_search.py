@@ -10,20 +10,20 @@ from unittest.mock import Mock, create_autospec
 
 import pytest
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     ConfigurationError,
     DocumentNotFoundError,
     EmbeddingsNotConfiguredError,
     InvalidRequestError,
     StoreCorruptError,
 )
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.interfaces import VectorBackend
-from markdown_vault_mcp.managers._vector_slot import VectorStoreSlot
-from markdown_vault_mcp.managers.search import SearchManager
-from markdown_vault_mcp.providers import EmbeddingProvider
-from markdown_vault_mcp.scanner import HeadingChunker, parse_note_content
-from markdown_vault_mcp.types import (
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.interfaces import VectorBackend
+from markdown_vault_core.managers._vector_slot import VectorStoreSlot
+from markdown_vault_core.managers.search import SearchManager
+from markdown_vault_core.providers import EmbeddingProvider
+from markdown_vault_core.scanner import HeadingChunker, parse_note_content
+from markdown_vault_core.types import (
     AttachmentInfo,
     DocumentRows,
     GroupedResult,
@@ -32,8 +32,8 @@ from markdown_vault_mcp.types import (
     SectionHit,
     VectorRow,
 )
-from markdown_vault_mcp.utils.fts import fts_row_to_note_info
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.utils.fts import fts_row_to_note_info
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.link_index import link_index
 from tests.fixtures.okf import stub_detector
@@ -1025,8 +1025,8 @@ class TestDefaultMode:
             search_manager({}, default_mode=mode)
 
     def test_the_configuration_accepts_the_same_modes(self) -> None:
+        from markdown_vault_core.types import DEFAULT_SEARCH_MODES
         from markdown_vault_mcp.config_sections.search import _SEARCH_MODES
-        from markdown_vault_mcp.types import DEFAULT_SEARCH_MODES
 
         assert frozenset(DEFAULT_SEARCH_MODES) == _SEARCH_MODES
 

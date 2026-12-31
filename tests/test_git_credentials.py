@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.git._run import cleanup_git_env, git_env
+from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git._run import cleanup_git_env, git_env
 from tests.fixtures.git import _run_git
 
 if TYPE_CHECKING:

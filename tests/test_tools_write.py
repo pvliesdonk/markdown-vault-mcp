@@ -15,16 +15,16 @@ from unittest.mock import call
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp._identity import current_principal
-from markdown_vault_mcp._okf_write import current_okf_intent
-from markdown_vault_mcp.conventions import ConventionEntry
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core._identity import current_principal
+from markdown_vault_core._okf_write import current_okf_intent
+from markdown_vault_core.conventions import ConventionEntry
+from markdown_vault_core.exceptions import (
     ConcurrentModificationError,
     DocumentExistsError,
     DocumentNotFoundError,
     EditConflictError,
 )
-from markdown_vault_mcp.types import DeleteResult, EditResult, WriteResult
+from markdown_vault_core.types import DeleteResult, EditResult, WriteResult
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:

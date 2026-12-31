@@ -17,13 +17,13 @@ from typing import TYPE_CHECKING, Any, Literal
 from fastmcp.apps import AppConfig
 from fastmcp.dependencies import Depends
 
+from markdown_vault_core.vault import Vault
 from markdown_vault_mcp._icons import _TOOL_ICONS
 from markdown_vault_mcp._tool_boundary import tool_boundary
 from markdown_vault_mcp._tools._common import attach_okf
 from markdown_vault_mcp._tools._outcomes import library_outcomes
 from markdown_vault_mcp._vault_apps import _graph_view_payload
 from markdown_vault_mcp.domain import get_vault
-from markdown_vault_mcp.vault import Vault
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP

@@ -13,12 +13,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.git._engine import EngineError, PendingChange, Signatory
+from markdown_vault_core.git._engine import EngineError, PendingChange, Signatory
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from markdown_vault_mcp.git._engine import RecordingPort
+    from markdown_vault_core.git._engine import RecordingPort
     from tests.fixtures.recording import Revision
 
 _SERVER = Signatory("Server", "server@example.com")

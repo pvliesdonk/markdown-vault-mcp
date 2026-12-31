@@ -19,15 +19,15 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     DocumentNotFoundError,
     DocumentUnreadableError,
     InvalidRequestError,
     NoteTooLargeError,
 )
-from markdown_vault_mcp.managers.document import DocumentManager
-from markdown_vault_mcp.scanner import WholeDocumentChunker
-from markdown_vault_mcp.types import FileEtag, NoteContent, SubtreeToc, TocEntry
+from markdown_vault_core.managers.document import DocumentManager
+from markdown_vault_core.scanner import WholeDocumentChunker
+from markdown_vault_core.types import FileEtag, NoteContent, SubtreeToc, TocEntry
 from tests.fixtures.document_manager import document_manager
 from tests.fixtures.hypothesis_budget import examples
 from tests.fixtures.link_index import link_index
@@ -36,7 +36,7 @@ from tests.fixtures.paths import ABSENT_DIR
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from markdown_vault_mcp.types import Chunk
+    from markdown_vault_core.types import Chunk
 
 NOTE = """---
 title: Topic

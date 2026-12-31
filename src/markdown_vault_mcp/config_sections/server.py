@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, NamedTuple
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp._env import (
     _resolve_key,
     env,
@@ -20,7 +21,6 @@ from markdown_vault_mcp._env import (
     parse_list,
     parse_scopes,
 )
-from markdown_vault_mcp.exceptions import ConfigurationError
 
 Transport = Literal["stdio", "http", "sse"]
 

@@ -51,8 +51,8 @@ sources:
 - Does not cover: `immutable=1`, locking and busy handling between writers,
   checkpointing, or FTS5 ranking functions beyond the persisted `rank`
   option. [`sqlite-fts5.md`](sqlite-fts5.md) covers FTS5 delete cost.
-- Depended on by: `src/markdown_vault_mcp/_fts_connection.py`
-  (`resolve_connect_uri`), `src/markdown_vault_mcp/fts_index.py`
+- Depended on by: `packages/markdown-vault-core/src/markdown_vault_core/_fts_connection.py`
+  (`resolve_connect_uri`), `packages/markdown-vault-core/src/markdown_vault_core/fts_index.py`
   (`FTSIndex(read_only=True)`, `_persist_rank_config`), `src/markdown_vault_mcp/cli.py`
   (`search`), and `docs/design/design.md` (the CLI paragraph of the index
   lifecycle, and "Weighted BM25").

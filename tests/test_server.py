@@ -15,12 +15,12 @@ import pytest
 from fastmcp import Client
 from fastmcp.server.auth import StaticTokenVerifier
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp import server as server_module
 from markdown_vault_mcp._icons import _SERVER_ICON
 from markdown_vault_mcp._request_logging import RequestLoggingMiddleware
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.domain import get_vault_singleton
-from markdown_vault_mcp.exceptions import ConfigurationError
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:

@@ -17,13 +17,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.scanner import extract_links
-from markdown_vault_mcp.types import DEFAULT_ATTACHMENT_EXTENSIONS
-from markdown_vault_mcp.utils import (
+from markdown_vault_core.scanner import extract_links
+from markdown_vault_core.types import DEFAULT_ATTACHMENT_EXTENSIONS
+from markdown_vault_core.utils import (
     canonical_attachment_extensions,
     names_attachment,
 )
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.fixtures.link_index import link_index
 
 if TYPE_CHECKING:

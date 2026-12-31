@@ -11,8 +11,8 @@ from typing import Any
 import pytest
 from fastmcp import Client, FastMCP
 
+from markdown_vault_core.vault import VaultSettings
 from markdown_vault_mcp.server import make_server
-from markdown_vault_mcp.vault import VaultSettings
 from tests.fixtures.cli_discovery import discovery_source, stored_reader_index  # noqa: F401
 from tests.fixtures.cli_graph import graph_source  # noqa: F401
 
@@ -103,7 +103,7 @@ def _reset_identity_registration() -> Iterator[None]:
     from config would leak them into every later principal resolution.
     """
     yield
-    from markdown_vault_mcp import _identity
+    from markdown_vault_core import _identity
 
     _identity.configure_identity_claims(name_claim=None, email_claim=None)
     _identity.configure_service_subjects(None)
@@ -188,7 +188,7 @@ def populated_vault(tmp_path: Path):
 
     Used by the CLI tests that need built embeddings.
     """
-    from markdown_vault_mcp.vault import Vault
+    from markdown_vault_core.vault import Vault
 
     vault = tmp_path / "vault"
     vault.mkdir()

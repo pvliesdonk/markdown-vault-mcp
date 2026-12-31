@@ -10,10 +10,10 @@ from unittest import mock
 
 import pytest
 
-from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.git import _cli_engine as engine_module
-from markdown_vault_mcp.git._cli_engine import GitCliEngine
-from markdown_vault_mcp.git._engine import (
+from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git import _cli_engine as engine_module
+from markdown_vault_core.git._cli_engine import GitCliEngine
+from markdown_vault_core.git._engine import (
     EngineCommandError,
     EngineRefusal,
     PendingChange,

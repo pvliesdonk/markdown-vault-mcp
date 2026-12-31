@@ -1,10 +1,10 @@
 """The shared in-memory double for the vault's file operations (#2859).
 
 :class:`MemoryFiles` implements
-:class:`~markdown_vault_mcp._vault_files.VaultFiles` over dicts, so a small
+:class:`~markdown_vault_core._vault_files.VaultFiles` over dicts, so a small
 test hands it to a unit through the unit's seam instead of writing under
 ``tmp_path``. It passes ``tests/fixtures/vault_files_contract.py``, the suite
-:class:`~markdown_vault_mcp._vault_files.DiskFiles` passes on a real
+:class:`~markdown_vault_core._vault_files.DiskFiles` passes on a real
 folder, so a unit sees the same answers and errors from both.
 
 Paths are absolute, under a root that exists from the start. A test makes a
@@ -22,8 +22,8 @@ import os
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
-from markdown_vault_mcp._vault_files import FileFacts
-from markdown_vault_mcp.hashing import compute_etag
+from markdown_vault_core._vault_files import FileFacts
+from markdown_vault_core.hashing import compute_etag
 
 if TYPE_CHECKING:
     from collections.abc import Callable

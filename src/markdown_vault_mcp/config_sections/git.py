@@ -5,12 +5,12 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-from markdown_vault_mcp.exceptions import ConfigurationError
+from markdown_vault_core.exceptions import ConfigurationError
 
 logger = logging.getLogger(__name__)
 
 #: The values of ``MARKDOWN_VAULT_MCP_VERSION_CONTROL``, default first.
-#: ``markdown_vault_mcp.git._engines`` maps each to the builder it names.
+#: ``markdown_vault_core.git._engines`` maps each to the builder it names.
 VERSION_CONTROL_VALUES = ("git", "none")
 
 

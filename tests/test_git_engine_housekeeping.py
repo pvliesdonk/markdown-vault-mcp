@@ -14,20 +14,20 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.exceptions import SubmodulePathError
-from markdown_vault_mcp.git._cli_engine import GitCliEngine
-from markdown_vault_mcp.git._engine import EngineCommandError, EngineError
-from markdown_vault_mcp.git._engines import GIT_COMMAND_LINE
-from markdown_vault_mcp.git.submodules import SubmoduleGuard
+from markdown_vault_core.exceptions import SubmodulePathError
+from markdown_vault_core.git._cli_engine import GitCliEngine
+from markdown_vault_core.git._engine import EngineCommandError, EngineError
+from markdown_vault_core.git._engines import GIT_COMMAND_LINE
+from markdown_vault_core.git.submodules import SubmoduleGuard
 from tests.fixtures.git import _run_git, make_nested_repository, make_superproject
 from tests.fixtures.nesting import FakeNesting
 from tests.fixtures.nesting_contract import NestingContract, NestingUnderTest
 
 if TYPE_CHECKING:
-    from markdown_vault_mcp.git._engine import NestingPort
+    from markdown_vault_core.git._engine import NestingPort
     from tests.fixtures.git import GitRepoPair
 
-_RUN = "markdown_vault_mcp.git._cli_engine.subprocess.run"
+_RUN = "markdown_vault_core.git._cli_engine.subprocess.run"
 
 
 def _raising(exc: BaseException) -> Any:
@@ -343,7 +343,7 @@ def test_a_failed_listing_keeps_the_last_and_is_asked_again(
     assert guard.submodule_of(target) == ("deep/sub", True)
     engine.list_failure = EngineError("store unavailable")
     engine.set_nested(["vault/deep/sub", "outside"])
-    with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git.submodules"):
+    with caplog.at_level(logging.WARNING, logger="markdown_vault_core.git.submodules"):
         assert guard.submodule_of(target) == ("deep/sub", True)
         assert guard.submodule_of(target) == ("deep/sub", True)
     assert [r.msg.split()[0] for r in caplog.records] == ["submodule_list_failed"] * 2
@@ -360,7 +360,7 @@ def test_a_record_the_engine_cannot_name_means_listing_every_time(
     engine = FakeNesting(vault.parent, ["vault/deep/sub"])
     engine.record_failure = EngineError("no record")
     guard = _guard(engine, vault)
-    with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git.submodules"):
+    with caplog.at_level(logging.WARNING, logger="markdown_vault_core.git.submodules"):
         for _ in range(2):
             assert guard.submodule_of(vault / "deep" / "sub") == ("deep/sub", True)
     assert [r.msg.split()[0] for r in caplog.records] == ["submodule_index_unknown"]
@@ -377,7 +377,7 @@ def test_a_vault_with_no_history_refuses_nothing_and_asks_once(
         asked.append(source)
 
     guard = SubmoduleGuard(vault, history_of=none)
-    with caplog.at_level(logging.INFO, logger="markdown_vault_mcp.git.submodules"):
+    with caplog.at_level(logging.INFO, logger="markdown_vault_core.git.submodules"):
         assert guard.submodule_of(vault / "deep" / "sub") is None
         guard.refuse(vault / "deep", "path", "deep")
     assert asked == [vault.resolve()]

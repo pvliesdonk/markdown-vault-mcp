@@ -10,8 +10,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from markdown_vault_mcp._okf_log_repair import LogRepairInterrupted
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core._okf_log_repair import LogRepairInterrupted
+from markdown_vault_core.exceptions import (
     ConcurrentModificationError,
     DocumentNotFoundError,
     DocumentUnreadableError,
@@ -20,12 +20,12 @@ from markdown_vault_mcp.exceptions import (
     ReadOnlyError,
     SubmodulePathError,
 )
-from markdown_vault_mcp.facets.writer import WriterFacet
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.hashing import compute_etag
-from markdown_vault_mcp.managers import document as document_module
-from markdown_vault_mcp.managers.document import DocumentManager
-from markdown_vault_mcp.scanner import HeadingChunker
+from markdown_vault_core.facets.writer import WriterFacet
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.hashing import compute_etag
+from markdown_vault_core.managers import document as document_module
+from markdown_vault_core.managers.document import DocumentManager
+from markdown_vault_core.scanner import HeadingChunker
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

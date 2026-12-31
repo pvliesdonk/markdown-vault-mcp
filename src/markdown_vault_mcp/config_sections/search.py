@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from markdown_vault_mcp.exceptions import ConfigurationError
-from markdown_vault_mcp.types import DEFAULT_SEARCH_MODES
-from markdown_vault_mcp.types import FTS_COLUMNS as _FTS_COLUMNS
+from markdown_vault_core.exceptions import ConfigurationError
+from markdown_vault_core.types import DEFAULT_SEARCH_MODES
+from markdown_vault_core.types import FTS_COLUMNS as _FTS_COLUMNS
 
 # Type accepted for the weight-map fields: a mapping (e.g. from
 # parse_weight_map) or an already-frozen tuple of (key, weight) pairs.

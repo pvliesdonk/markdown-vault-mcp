@@ -8,14 +8,14 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.scanner import extract_links, parse_note_content
-from markdown_vault_mcp.types import (
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.scanner import extract_links, parse_note_content
+from markdown_vault_core.types import (
     Chunk,
     LinkInfo,
     ParsedNote,
 )
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.conftest import wait_for_writer_drain
 from tests.fixtures.link_index import link_index, targets
 

@@ -14,9 +14,9 @@ from unittest.mock import create_autospec
 import pytest
 from fastmcp import Client
 
+from markdown_vault_core.exceptions import IndexUnavailableError
+from markdown_vault_core.facets.index import IndexFacet
 from markdown_vault_mcp._server_queryable import needs_queryable
-from markdown_vault_mcp.exceptions import IndexUnavailableError
-from markdown_vault_mcp.facets.index import IndexFacet
 from markdown_vault_mcp.server import make_server
 from tests.fixtures.held_build import held_build
 

@@ -7,14 +7,14 @@ from unittest.mock import Mock, patch
 
 import pytest
 
+from markdown_vault_core.facets.index import IndexFacet
+from markdown_vault_core.facets.reader import ReaderFacet
+from markdown_vault_core.facets.writer import WriterFacet
+from markdown_vault_core.types import IndexStats, ReindexResult
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from markdown_vault_mcp import cli
 from markdown_vault_mcp.config_sections._assembly import VaultInstances
-from markdown_vault_mcp.facets.index import IndexFacet
-from markdown_vault_mcp.facets.reader import ReaderFacet
-from markdown_vault_mcp.facets.writer import WriterFacet
-from markdown_vault_mcp.types import IndexStats, ReindexResult
-from markdown_vault_mcp.vault import Vault
-from markdown_vault_mcp.vault_settings import VaultSettings
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

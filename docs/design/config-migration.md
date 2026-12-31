@@ -90,7 +90,7 @@ to read the var if it doesn't already, and `__post_init__` (between
 prose described. Old prose that says a variable is required becomes
 `required=True` on its `env(...)` read in `from_env`, plus an entry in
 `config_contract_env` in `tests/conftest.py`; any other invariant goes in
-`__post_init__`, raising `markdown_vault_mcp.exceptions.ConfigurationError`. Only a
+`__post_init__`, raising `markdown_vault_core.exceptions.ConfigurationError`. Only a
 `ConfigurationError` gets `serve`'s one-line configuration error; a
 `ValueError` prints a full traceback.
 

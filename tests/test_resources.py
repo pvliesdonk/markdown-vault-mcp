@@ -18,9 +18,8 @@ import pytest
 from fastmcp import Client
 from mcp.shared.exceptions import MCPError
 
-from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.exceptions import DocumentNotFoundError
-from markdown_vault_mcp.types import (
+from markdown_vault_core.exceptions import DocumentNotFoundError
+from markdown_vault_core.types import (
     GroupedResult,
     NoteInfo,
     SectionHit,
@@ -29,6 +28,7 @@ from markdown_vault_mcp.types import (
     TocEntry,
     VaultStats,
 )
+from markdown_vault_mcp.config import ProjectConfig
 from tests.conftest import _meta_stale, wait_for_mcp_writer_drain
 from tests.server_factory import make_server
 

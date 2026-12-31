@@ -16,12 +16,12 @@ from unittest.mock import Mock, create_autospec
 
 import pytest
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     ConcurrentModificationError,
     DocumentExistsError,
 )
-from markdown_vault_mcp.git.submodules import SubmoduleGuard
-from markdown_vault_mcp.hashing import compute_file_hash
+from markdown_vault_core.git.submodules import SubmoduleGuard
+from markdown_vault_core.hashing import compute_file_hash
 from tests.fixtures.document_manager import document_manager, indexed_document_manager
 from tests.fixtures.logging import own_logs_at
 
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from markdown_vault_mcp.managers.document import DocumentManager
+    from markdown_vault_core.managers.document import DocumentManager
 
 # A rename moves a file on disk.
 pytestmark = pytest.mark.medium

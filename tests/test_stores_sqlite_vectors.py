@@ -12,15 +12,15 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     ReadOnlyError,
     StoreCorruptError,
     StoreIncompatibleError,
     StoreUnavailableError,
     StoreUnsupportedSchemaError,
 )
-from markdown_vault_mcp.stores.sqlite_vectors import SqliteVectorBackend
-from markdown_vault_mcp.types import (
+from markdown_vault_core.stores.sqlite_vectors import SqliteVectorBackend
+from markdown_vault_core.types import (
     ANY_TOKEN,
     DocumentRows,
     EmbeddingIdentity,
@@ -96,8 +96,8 @@ def _sql(tmp_path: Path, statement: str) -> None:
 class TestBackend:
     @pytest.mark.small
     def test_names_itself_and_is_registered(self) -> None:
-        from markdown_vault_mcp.interfaces import StoreBackend, VectorBackend
-        from markdown_vault_mcp.stores.registry import get_backend
+        from markdown_vault_core.interfaces import StoreBackend, VectorBackend
+        from markdown_vault_core.stores.registry import get_backend
 
         backend = SqliteVectorBackend()
         assert isinstance(backend, StoreBackend)
@@ -957,7 +957,7 @@ class TestDeferredCreation:
 class TestResources:
     @pytest.mark.small
     def test_satisfies_the_protocol(self) -> None:
-        from markdown_vault_mcp.interfaces import ReportsResources
+        from markdown_vault_core.interfaces import ReportsResources
 
         store = SqliteVectorBackend().open(None, IDENT)
         assert isinstance(store, ReportsResources)

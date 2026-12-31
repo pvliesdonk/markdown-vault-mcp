@@ -19,14 +19,14 @@ from unittest.mock import create_autospec
 
 import pytest
 
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.git import GitWriteSettings
-from markdown_vault_mcp.git._engines import NO_VERSION_CONTROL
-from markdown_vault_mcp.git.interfaces import RevisionReader
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
-from markdown_vault_mcp.git.types import RevisionQuery
-from markdown_vault_mcp.managers.git_query import GitQueryManager
-from markdown_vault_mcp.types import RevisionContent
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.git import GitWriteSettings
+from markdown_vault_core.git._engines import NO_VERSION_CONTROL
+from markdown_vault_core.git.interfaces import RevisionReader
+from markdown_vault_core.git.strategy import GitWriteStrategy
+from markdown_vault_core.git.types import RevisionQuery
+from markdown_vault_core.managers.git_query import GitQueryManager
+from markdown_vault_core.types import RevisionContent
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -434,7 +434,7 @@ class TestHistoryQueryHelpers:
 
     def test_parse_history_block_rejects_malformed_blocks(self) -> None:
         """Empty, whitespace-only, and short-header blocks parse to None."""
-        from markdown_vault_mcp.git._cli_engine import _revision_info
+        from markdown_vault_core.git._cli_engine import _revision_info
 
         assert _revision_info("") is None
         assert _revision_info("   \n  ") is None
@@ -443,8 +443,8 @@ class TestHistoryQueryHelpers:
 
     def test_parse_history_block_strips_vault_prefix(self) -> None:
         """collect_paths=True normalises path tokens to vault-relative form."""
-        from markdown_vault_mcp.git._cli_engine import _revision_info
-        from markdown_vault_mcp.git.query import _history_entry
+        from markdown_vault_core.git._cli_engine import _revision_info
+        from markdown_vault_core.git.query import _history_entry
 
         # `git log -z` framing: four NUL-terminated header fields, then a
         # single newline, then the NUL-terminated paths (#1282).
@@ -467,7 +467,7 @@ class TestHistoryQueryHelpers:
         differently — an empty entry in ``paths_changed`` would read as a note
         at the vault root with no name.
         """
-        from markdown_vault_mcp.git.query import _vault_relative_paths
+        from markdown_vault_core.git.query import _vault_relative_paths
 
         assert _vault_relative_paths(["vault/a.md", "", "vault/b.md"], "vault/") == [
             "a.md",
@@ -476,14 +476,14 @@ class TestHistoryQueryHelpers:
 
     def test_vault_prefix_outside_git_root_is_empty(self, absent_dir: Path) -> None:
         """A repo_path not under git_root yields no prefix to strip."""
-        from markdown_vault_mcp.git.query import _vault_prefix
+        from markdown_vault_core.git.query import _vault_prefix
 
         outside = absent_dir / "elsewhere"
         assert _vault_prefix(absent_dir / "root", outside) == ""
 
     def test_vault_prefix_for_nested_vault(self, absent_dir: Path) -> None:
         """A vault nested under the git root yields its posix prefix."""
-        from markdown_vault_mcp.git.query import _vault_prefix
+        from markdown_vault_core.git.query import _vault_prefix
 
         vault = absent_dir / "vault"
         assert _vault_prefix(absent_dir, vault) == "vault/"
@@ -679,8 +679,8 @@ def test_nul_in_a_date_argument_is_an_invalid_request(
     """A NUL reaches git's argv and fails as a fault unless refused first (#1636)."""
     from unittest.mock import MagicMock
 
-    from markdown_vault_mcp.exceptions import InvalidRequestError
-    from markdown_vault_mcp.managers.git_query import GitQueryManager
+    from markdown_vault_core.exceptions import InvalidRequestError
+    from markdown_vault_core.managers.git_query import GitQueryManager
 
     mgr = GitQueryManager(MagicMock(), absent_dir)
     with pytest.raises(InvalidRequestError, match=arg):

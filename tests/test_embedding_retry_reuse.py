@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.indexing import FlushDirtyEmbeddings
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.indexing import FlushDirtyEmbeddings
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.fixtures.embedding_provider import CountingProvider
 from tests.fixtures.vectors import metadata_by_path
 

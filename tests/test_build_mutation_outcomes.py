@@ -8,14 +8,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.exceptions import IndexUnavailableError
-from markdown_vault_mcp.indexing import ProcessDirtyPaths
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.exceptions import IndexUnavailableError
+from markdown_vault_core.indexing import ProcessDirtyPaths
+from markdown_vault_core.vault import Vault, VaultSettings
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from markdown_vault_mcp.types import IndexStats
+    from markdown_vault_core.types import IndexStats
 
 
 @pytest.fixture
@@ -378,7 +378,7 @@ def test_runner_cancellation_is_terminal_without_becoming_scan_failure(
 
 @pytest.mark.medium
 def test_raw_writer_build_retains_low_level_semantics(vault: Vault) -> None:
-    from markdown_vault_mcp.indexing import BuildIndex
+    from markdown_vault_core.indexing import BuildIndex
 
     try:
         stats = vault._coordinator.writer.submit(BuildIndex()).result(5)

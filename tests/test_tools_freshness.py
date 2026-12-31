@@ -16,15 +16,15 @@ from unittest.mock import Mock
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp.domain import get_vault_singleton
-from markdown_vault_mcp.managers.index import IndexManager
-from markdown_vault_mcp.query_types import (
+from markdown_vault_core.managers.index import IndexManager
+from markdown_vault_core.query_types import (
     NoteAggregate,
     NoteCount,
     NoteQueryPage,
     PathSearchResult,
 )
-from markdown_vault_mcp.types import NoteContext, VaultStats
+from markdown_vault_core.types import NoteContext, VaultStats
+from markdown_vault_mcp.domain import get_vault_singleton
 from tests.conftest import _meta_stale, wait_for_mcp_writer_drain
 from tests.server_factory import make_server
 

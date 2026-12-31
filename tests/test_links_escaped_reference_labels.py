@@ -50,7 +50,7 @@ import re
 
 import pytest
 
-from markdown_vault_mcp.scanner import _iter_reference_definitions, extract_links
+from markdown_vault_core.scanner import _iter_reference_definitions, extract_links
 from tests.fixtures.sizes import sized_lengths
 
 SRC = "source.md"

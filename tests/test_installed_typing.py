@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-CONSUMER = """from markdown_vault_mcp.providers import EmbeddingProvider
+CONSUMER = """from markdown_vault_core.providers import EmbeddingProvider
 
 class ConsumerProvider(EmbeddingProvider):
     \"\"\"An application may extend the typed provider interface.\"\"\"
@@ -36,7 +36,18 @@ def test_installed_wheel_exposes_provider_types(tmp_path: Path) -> None:
     uv = shutil.which("uv")
     assert uv is not None, "The project's uv development tool is required"
     root = Path(__file__).resolve().parents[1]
-    build = _run([uv, "build", "--wheel", "--out-dir", str(tmp_path)], root)
+    build = _run(
+        [
+            uv,
+            "build",
+            "--wheel",
+            "--package",
+            "markdown-vault-core",
+            "--out-dir",
+            str(tmp_path),
+        ],
+        root,
+    )
     assert build.returncode == 0, build.stdout + build.stderr
     wheel = next(tmp_path.glob("*.whl"))
     environment = tmp_path / "consumer-env"

@@ -16,11 +16,11 @@ from unittest.mock import Mock
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp._required_fields import RequiredFieldsGuard
+from markdown_vault_core._required_fields import RequiredFieldsGuard
+from markdown_vault_core.okf import OkfState
+from markdown_vault_core.types import EditResult, WriteResult
+from markdown_vault_core.vault import Vault, VaultSettings
 from markdown_vault_mcp._tools.writer import _write_payload
-from markdown_vault_mcp.okf import OkfState
-from markdown_vault_mcp.types import EditResult, WriteResult
-from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import wait_for_mcp_writer_drain
 from tests.fixtures.document_manager import document_manager
 from tests.fixtures.logging import own_logs_at
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from markdown_vault_mcp.managers.document import DocumentManager
+    from markdown_vault_core.managers.document import DocumentManager
 
 TITLED = "---\ntitle: T\n---\nBody.\n"
 BROKEN = "---\ntitle: [unclosed\n---\nBody.\n"

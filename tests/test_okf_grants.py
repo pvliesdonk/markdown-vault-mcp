@@ -14,12 +14,12 @@ from typing import TYPE_CHECKING, Any
 import frontmatter as fm
 import pytest
 
+from markdown_vault_core.exceptions import ConfigurationError
+from markdown_vault_core.vault import Vault, VaultSettings
 from markdown_vault_mcp._server_wiring import report_okf_settings
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections._assembly import settings_from_config
 from markdown_vault_mcp.config_sections.content import ContentConfig
-from markdown_vault_mcp.exceptions import ConfigurationError
-from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import wait_for_writer_drain
 from tests.server_factory import make_server
 

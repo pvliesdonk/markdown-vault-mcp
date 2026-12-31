@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 import pytest
 
-from markdown_vault_mcp.indexing.offline_changes import OfflineChanges
-from markdown_vault_mcp.types import IndexStats, ReindexResult
+from markdown_vault_core.indexing.offline_changes import OfflineChanges
+from markdown_vault_core.types import IndexStats, ReindexResult
 from tests.fixtures.coordinator import make_coordinator
 from tests.fixtures.index_manager import make_index_manager
 
@@ -18,8 +18,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from markdown_vault_mcp.fts_index import FTSIndex
-    from markdown_vault_mcp.indexing import IndexWriteCoordinator
+    from markdown_vault_core.fts_index import FTSIndex
+    from markdown_vault_core.indexing import IndexWriteCoordinator
 
 
 def _stats(**kwargs: bool) -> IndexStats:

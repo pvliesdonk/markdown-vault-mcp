@@ -13,8 +13,8 @@ from pathlib import Path  # noqa: TC003
 
 import pytest
 
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.scanner import (
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.scanner import (
     ChunkStrategy,
     HeadingChunker,
     WholeDocumentChunker,
@@ -22,7 +22,7 @@ from markdown_vault_mcp.scanner import (
     parse_note,
     parse_note_content,
 )
-from markdown_vault_mcp.types import ParsedNote, TocEntry
+from markdown_vault_core.types import ParsedNote, TocEntry
 
 _PARA = "word " * 40 + "\n\n"
 _FILLER = "\n".join(["filler"] * 30) + "\n\n"
@@ -158,7 +158,7 @@ def test_read_only_index_without_heading_table_falls_back_to_chunks(
     conn.close()
 
     reader = FTSIndex(db, read_only=True)
-    with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.fts_index"):
+    with caplog.at_level(logging.WARNING, logger="markdown_vault_core.fts_index"):
         toc = reader.get_toc("note.md")
         reader.get_toc("note.md")
     reader.close()

@@ -15,9 +15,9 @@ from typing import TYPE_CHECKING
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp.okf import OkfFinding, OkfRetrievalPolicy, audit_bundle
-from markdown_vault_mcp.source_probe import FileContentEnumerator
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.okf import OkfFinding, OkfRetrievalPolicy, audit_bundle
+from markdown_vault_core.source_probe import FileContentEnumerator
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.conftest import _parse_tool_data, wait_for_mcp_writer_drain
 from tests.server_factory import make_server
 
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from markdown_vault_mcp.types import ContentListing
+    from markdown_vault_core.types import ContentListing
 
 _FILES = {
     "index.md": '---\nokf_version: "0.3"\ntitle: Bundle\n---\n# Bundle\n',

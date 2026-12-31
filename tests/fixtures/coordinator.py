@@ -5,8 +5,8 @@ from __future__ import annotations
 import threading
 from typing import TYPE_CHECKING, Any
 
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.indexing import IndexWriteCoordinator
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.indexing import IndexWriteCoordinator
 from tests.fixtures.index_manager import make_index_manager
 
 if TYPE_CHECKING:

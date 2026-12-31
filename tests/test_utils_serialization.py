@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from markdown_vault_mcp.types import SubtreeNote, SubtreeToc, TocEntry
+from markdown_vault_core.types import SubtreeNote, SubtreeToc, TocEntry
 from markdown_vault_mcp.utils.serialization import toc_payload
 
 pytestmark = pytest.mark.small

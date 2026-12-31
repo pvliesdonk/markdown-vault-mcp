@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.utils import resolve_inside, validate_path
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.utils import resolve_inside, validate_path
 
 if TYPE_CHECKING:
     from pathlib import Path

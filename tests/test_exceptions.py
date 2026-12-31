@@ -1,10 +1,10 @@
-"""Tests for markdown_vault_mcp.exceptions — constructor contracts."""
+"""Tests for markdown_vault_core.exceptions — constructor contracts."""
 
 from __future__ import annotations
 
 import pytest
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     DocumentNotFoundError,
     EmbeddingsNotConfiguredError,
     IndexUnavailableError,
@@ -113,8 +113,8 @@ class TestConfigurationErrorCanonical:
         """env_int's strict raise is the same class callers catch."""
         import pytest
 
+        from markdown_vault_core.exceptions import ConfigurationError
         from markdown_vault_mcp._env import env_int
-        from markdown_vault_mcp.exceptions import ConfigurationError
 
         monkeypatch.setenv("MVM_EXC_TEST_N", "nope")
         with pytest.raises(ConfigurationError):
@@ -122,7 +122,7 @@ class TestConfigurationErrorCanonical:
 
     def test_not_a_markdown_mcp_error_subclass(self) -> None:
         """Deliberately outside the MarkdownMCPError tree (env_int raises the bare CE)."""
-        from markdown_vault_mcp.exceptions import ConfigurationError
+        from markdown_vault_core.exceptions import ConfigurationError
 
         assert not issubclass(ConfigurationError, MarkdownMCPError)
         assert issubclass(ConfigurationError, Exception)

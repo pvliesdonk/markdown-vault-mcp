@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: Git push, credentials and remotes
-description: "git command-line behaviour that the push, credential, remote-URL and repository-discovery code in src/markdown_vault_mcp/git/ depends on: push refusals and wording, --porcelain, askpass and GIT_TERMINAL_PROMPT, URL forms, safe.directory, symbolic-ref and rev-parse"
+description: "git command-line behaviour that the push, credential, remote-URL and repository-discovery code in packages/markdown-vault-core/src/markdown_vault_core/git/ depends on: push refusals and wording, --porcelain, askpass and GIT_TERMINAL_PROMPT, URL forms, safe.directory, symbolic-ref and rev-parse"
 subject_version: "git-scm.com manual pages ('last updated in' 2.42.0–2.55.0; push/commit/log/diff/config say 2.55.0); git source at master and v2.43.0; observed on git 2.43.0"
 valid_for: "git 2.x"
 generated:
@@ -86,7 +86,7 @@ sources:
 # Git push, credentials and remotes
 
 What git's command line does where the push, credential, remote-URL and
-repository-discovery code in `src/markdown_vault_mcp/git/` relies on it: how a
+repository-discovery code in `packages/markdown-vault-core/src/markdown_vault_core/git/` relies on it: how a
 push is refused and in what words, how credentials are requested, which URL
 forms mean SSH, how a repository is found and which refs exist. Not a tutorial,
 not branching strategy. `[observed: how]` claims were reproduced on git 2.43.0

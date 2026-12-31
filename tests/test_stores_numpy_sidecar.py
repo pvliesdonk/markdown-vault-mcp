@@ -13,17 +13,17 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pytest
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     ReadOnlyError,
     StoreCorruptError,
     StoreIncompatibleError,
     StoreUnavailableError,
     StoreUnsupportedSchemaError,
 )
-from markdown_vault_mcp.interfaces import StoreBackend
-from markdown_vault_mcp.stores import numpy_sidecar
-from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
-from markdown_vault_mcp.types import ANY_TOKEN, EmbeddingIdentity
+from markdown_vault_core.interfaces import StoreBackend
+from markdown_vault_core.stores import numpy_sidecar
+from markdown_vault_core.stores.numpy_sidecar import NumpySidecarBackend
+from markdown_vault_core.types import ANY_TOKEN, EmbeddingIdentity
 from tests.conftest import MockEmbeddingProvider
 from tests.fixtures.source_neutral_contract import (
     SourceNeutralContract,
@@ -47,7 +47,7 @@ if TYPE_CHECKING:
 class TestBackend:
     @pytest.mark.small
     def test_names_itself_and_is_registered(self) -> None:
-        from markdown_vault_mcp.stores.registry import get_backend
+        from markdown_vault_core.stores.registry import get_backend
 
         backend = NumpySidecarBackend()
         assert isinstance(backend, StoreBackend)
@@ -496,8 +496,8 @@ _CHILD = textwrap.dedent(
     """
     import os, sys
     from pathlib import Path
-    from markdown_vault_mcp.stores import numpy_sidecar as ns
-    from markdown_vault_mcp.types import DocumentRows, EmbeddingIdentity, VectorRow
+    from markdown_vault_core.stores import numpy_sidecar as ns
+    from markdown_vault_core.types import DocumentRows, EmbeddingIdentity, VectorRow
 
     base, point = Path(sys.argv[1]), sys.argv[2]
     real = ns._commit_file
@@ -706,7 +706,7 @@ class TestReaderRacesWriter:
 class TestOpenFresh:
     @pytest.mark.small
     def test_satisfies_vector_backend(self) -> None:
-        from markdown_vault_mcp.interfaces import VectorBackend
+        from markdown_vault_core.interfaces import VectorBackend
 
         assert isinstance(NumpySidecarBackend(), VectorBackend)
 
@@ -1028,7 +1028,7 @@ class TestV2Layout:
             base.with_suffix(".m3.npy"),
         ]
         size = sum(p.stat().st_size for p in legacy)
-        logger = "markdown_vault_mcp.stores"
+        logger = "markdown_vault_core.stores"
         with caplog.at_level(logging.INFO, logger=logger):
             backend.open(base, identity).close()
             backend.open(base, identity, owns_files=False).close()
@@ -1050,7 +1050,7 @@ class TestV2Layout:
         store = NumpySidecarBackend().open(base, IDENT)
         store.replace_document(doc("a.md", [[1, 0, 0]]), expected_token=ANY_TOKEN)
         store.close()
-        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp.stores"):
+        with caplog.at_level(logging.INFO, logger="markdown_vault_core.stores"):
             NumpySidecarBackend().open(base, IDENT).close()
         assert not [
             r
@@ -1112,7 +1112,7 @@ class TestV2LayoutEdges:
         other = EmbeddingIdentity(identity.provider, "other", "", "v1", 3)
         backend = NumpySidecarBackend()
         with (
-            caplog.at_level(logging.INFO, logger="markdown_vault_mcp.stores"),
+            caplog.at_level(logging.INFO, logger="markdown_vault_core.stores"),
             pytest.raises(StoreIncompatibleError),
         ):
             backend.open(base, other)

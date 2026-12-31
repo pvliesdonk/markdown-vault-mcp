@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from markdown_vault_mcp.types import ANY_TOKEN
+from markdown_vault_core.types import ANY_TOKEN
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.search_manager import embedded_notes, search_manager
 from tests.fixtures.vector_store_contract import doc

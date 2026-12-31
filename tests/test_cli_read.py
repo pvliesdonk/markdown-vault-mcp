@@ -16,26 +16,26 @@ import typer
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from markdown_vault_mcp._cli_read import local_read, read_payload
-from markdown_vault_mcp._read_payloads import ReadPayloadError
-from markdown_vault_mcp.config_sections._assembly import VaultInstances
-from markdown_vault_mcp.conventions import ConventionsResolver
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.conventions import ConventionsResolver
+from markdown_vault_core.exceptions import (
     ConfigurationError,
     DocumentNotFoundError,
     IndexUnavailableError,
     InvalidRequestError,
 )
-from markdown_vault_mcp.facets.index import IndexFacet
-from markdown_vault_mcp.facets.reader import ReaderFacet
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.git.bootstrap import RepoBootstrap
-from markdown_vault_mcp.types import (
+from markdown_vault_core.facets.index import IndexFacet
+from markdown_vault_core.facets.reader import ReaderFacet
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.git.bootstrap import RepoBootstrap
+from markdown_vault_core.types import (
     AttachmentContent,
     NoteContent,
     RevisionContent,
 )
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core.vault import Vault
+from markdown_vault_mcp._cli_read import local_read, read_payload
+from markdown_vault_mcp._read_payloads import ReadPayloadError
+from markdown_vault_mcp.config_sections._assembly import VaultInstances
 from tests.fixtures.git import _git_commit
 from tests.fixtures.hypothesis_budget import examples
 
@@ -358,7 +358,7 @@ class TestTheIndex:
     ) -> None:
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER", "fastembed")
         with patch(
-            "markdown_vault_mcp.providers.get_embedding_provider", autospec=True
+            "markdown_vault_core.providers.get_embedding_provider", autospec=True
         ) as get_model:
             assert local_read("list_folders", {}, None) == [""]
         get_model.assert_not_called()

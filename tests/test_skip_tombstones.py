@@ -1,6 +1,6 @@
 """Skip tombstones (#1129): FTS absence means "not an index candidate".
 
-Files skipped for a surfaced :data:`~markdown_vault_mcp.types.SKIP_CATEGORIES`
+Files skipped for a surfaced :data:`~markdown_vault_core.types.SKIP_CATEGORIES`
 reason stay PRESENT in the ``documents`` table as tombstone rows — invisible
 to every reader (which all go through the ``documents_live`` view), but
 distinguishable from a deletion. These tests pin:
@@ -25,11 +25,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.hashing import compute_file_hash
-from markdown_vault_mcp.managers import index as index_module
-from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
-from markdown_vault_mcp.types import (
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.hashing import compute_file_hash
+from markdown_vault_core.managers import index as index_module
+from markdown_vault_core.stores.numpy_sidecar import NumpySidecarBackend
+from markdown_vault_core.types import (
     Chunk,
     EmbeddingIdentity,
     LinkInfo,

@@ -13,7 +13,7 @@ Construction uses `VaultSettings`: pass `source_dir` plus a `VaultSettings` carr
 
 ```python { .run data-expect="results" }
 from pathlib import Path
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.vault import Vault, VaultSettings
 
 # Basic read-only vault (all settings at their defaults)
 vault = Vault(source_dir=Path("/path/to/vault"))
@@ -102,7 +102,7 @@ Link conversion, index generation, rename with `update_links=True`, and folder m
 ## API Reference
 
 <!-- vale off -->
-::: markdown_vault_mcp.vault_settings.VaultSettings
+::: markdown_vault_core.vault_settings.VaultSettings
 
-::: markdown_vault_mcp.vault.Vault
+::: markdown_vault_core.vault.Vault
 <!-- vale on -->

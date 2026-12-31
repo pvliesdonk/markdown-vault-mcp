@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     ConcurrentModificationError,
     DocumentExistsError,
     DocumentNotFoundError,
@@ -22,8 +22,8 @@ from markdown_vault_mcp.exceptions import (
     InvalidRequestError,
     ReadOnlyError,
 )
-from markdown_vault_mcp.hashing import compute_etag
-from markdown_vault_mcp.types import (
+from markdown_vault_core.hashing import compute_etag
+from markdown_vault_core.types import (
     DeleteResult,
     EditResult,
     RenameResult,
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from pathlib import Path
 
-    from markdown_vault_mcp.managers.document import DocumentManager
+    from markdown_vault_core.managers.document import DocumentManager
 
     Change = Callable[[DocumentManager, str, str], object]
 

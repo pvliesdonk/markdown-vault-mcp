@@ -14,15 +14,15 @@ from unittest.mock import call
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp._identity import current_principal
-from markdown_vault_mcp._okf_write import current_okf_intent
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core._identity import current_principal
+from markdown_vault_core._okf_write import current_okf_intent
+from markdown_vault_core.exceptions import (
     DocumentExistsError,
     DocumentNotFoundError,
     FolderMoveInterruptedError,
     InvalidRequestError,
 )
-from markdown_vault_mcp.managers.text_replace import (
+from markdown_vault_core.managers.text_replace import (
     NoteOutcome,
     NoteRefusal,
     PlannedNote,
@@ -31,7 +31,7 @@ from markdown_vault_mcp.managers.text_replace import (
     ReplaceResult,
     StalePlanError,
 )
-from markdown_vault_mcp.types import MoveFolderResult, RenameResult
+from markdown_vault_core.types import MoveFolderResult, RenameResult
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:

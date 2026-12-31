@@ -8,14 +8,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.vault import VaultSettings
+from markdown_vault_core.vault import VaultSettings
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from tests.fixtures.git import GitRepoPair
 
-from markdown_vault_mcp.git import (
+from markdown_vault_core.git import (
     GitWriteSettings,
     GitWriteStrategy,
 )
@@ -90,7 +90,7 @@ class TestGetFileDiff:
     @pytest.mark.small
     def test_parse_log_block_rejects_malformed_blocks(self) -> None:
         """Empty and header-short log blocks are skipped, not parsed."""
-        from markdown_vault_mcp.git._cli_engine import _outline
+        from markdown_vault_core.git._cli_engine import _outline
 
         assert _outline("") is None
         assert _outline("   \n  ") is None
@@ -198,7 +198,7 @@ class TestGetFileDiff:
         ) -> subprocess.CompletedProcess[bytes]:
             return subprocess.CompletedProcess([], 0, records.encode(), b"")
 
-        monkeypatch.setattr("markdown_vault_mcp.git.subprocess.run", fake_run)
+        monkeypatch.setattr("markdown_vault_core.git.subprocess.run", fake_run)
         assert (
             GitWriteStrategy._resolve_path_at_ref(
                 absent_dir, "deadbeef", current, env=None
@@ -210,7 +210,7 @@ class TestGetFileDiff:
 @pytest.mark.medium
 def test_every_file_of_a_moved_folder_is_recorded(git_repo: Path) -> None:
     """A moved file the vault has no tool for is recorded too (#1238)."""
-    from markdown_vault_mcp.vault import Vault
+    from markdown_vault_core.vault import Vault
     from tests.fixtures.git import _run_git
 
     (git_repo / ".gitignore").write_text(".DS_Store\n")
@@ -248,7 +248,7 @@ class TestZBlockFraming:
 
     def test_an_empty_subject_is_a_field_not_padding(self) -> None:
         """Only one trailing empty token is git's; the rest are real fields."""
-        from markdown_vault_mcp.git._cli_engine import _split_z_block
+        from markdown_vault_core.git._cli_engine import _split_z_block
 
         # `git log -z` on a commit with an empty message: the subject field is
         # empty, and git's own terminator adds one more empty token.
@@ -260,7 +260,7 @@ class TestZBlockFraming:
 
     def test_a_leading_newline_in_a_filename_survives(self) -> None:
         """Exactly one newline separates the header from the file list."""
-        from markdown_vault_mcp.git._cli_engine import _split_z_block
+        from markdown_vault_core.git._cli_engine import _split_z_block
 
         split = _split_z_block("sha\0short\0ts\0author\0subj\0\n\nlead.md\0", 5)
         assert split is not None
@@ -270,7 +270,7 @@ class TestZBlockFraming:
 
     def test_a_short_block_is_rejected(self) -> None:
         """Fewer header fields than the format promised is malformed."""
-        from markdown_vault_mcp.git._cli_engine import _split_z_block
+        from markdown_vault_core.git._cli_engine import _split_z_block
 
         assert _split_z_block("", 5) is None
         assert _split_z_block("sha\0short\0", 5) is None

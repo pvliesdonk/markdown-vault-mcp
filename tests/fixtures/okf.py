@@ -9,7 +9,7 @@ from unittest.mock import create_autospec
 
 import pytest
 
-from markdown_vault_mcp.okf import OkfDetector, OkfState
+from markdown_vault_core.okf import OkfDetector, OkfState
 
 if TYPE_CHECKING:
     from pathlib import Path

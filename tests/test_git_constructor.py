@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
 from tests.fixtures.clock import FakeClock
 
 if TYPE_CHECKING:
@@ -115,12 +115,12 @@ def test_no_settings_means_the_default_settings() -> None:
 @pytest.mark.small
 def test_the_removed_helper_is_not_importable() -> None:
     """``git_write_strategy`` left the package with the flat arguments."""
-    import markdown_vault_mcp.git as git_package
+    import markdown_vault_core.git as git_package
 
     assert "git_write_strategy" not in git_package.__all__
     assert not hasattr(git_package, "git_write_strategy")
     with pytest.raises(ImportError):
-        from markdown_vault_mcp.git import git_write_strategy  # noqa: F401
+        from markdown_vault_core.git import git_write_strategy  # noqa: F401
 
 
 @pytest.mark.medium

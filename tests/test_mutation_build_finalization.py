@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.vault import Vault, VaultSettings
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -112,7 +112,7 @@ def test_mutation_waits_for_build_finalization(
 def test_failed_finalization_rejects_mutation_with_build_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from markdown_vault_mcp.exceptions import IndexUnavailableError
+    from markdown_vault_core.exceptions import IndexUnavailableError
 
     col = _vault(tmp_path)
     started, release = threading.Event(), threading.Event()

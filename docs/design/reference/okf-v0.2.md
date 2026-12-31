@@ -61,7 +61,7 @@ months, not twelve.
 - Does not cover: Attested Computations (§10) and per-source credibility
   signals (`usage_count`, `usage_window`, §5.1) — nothing here reads them;
   the v0.3 proposal.
-- Depended on by: `src/markdown_vault_mcp/okf.py` (detection, annotations,
+- Depended on by: `packages/markdown-vault-core/src/markdown_vault_core/okf.py` (detection, annotations,
   filters, ranking weights, the audit, index/log builders, write stamps),
   `_okf_write.py` and `_okf_convention.py` (write-side stamping and log
   maintenance), `okf_bundle.py` (export), `_tools/reader.py` and

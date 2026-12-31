@@ -15,22 +15,22 @@ from unittest.mock import Mock, create_autospec
 
 import pytest
 
+from markdown_vault_core.exceptions import ConfigurationError, IndexUnavailableError
+from markdown_vault_core.facets.summarize import SummarizeFacet
+from markdown_vault_core.managers.summarize import SummarizeManager
+from markdown_vault_core.summarizer import (
+    OpenAISummarizer,
+    SummarizerSettings,
+    get_summarizer,
+)
+from markdown_vault_core.types import SummarySkip, SummarySource
+from markdown_vault_core.vault import Vault, VaultSettings
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections import SummarizeConfig
 from markdown_vault_mcp.config_sections._assembly import (
     to_vault_instances,
     to_vault_settings,
 )
-from markdown_vault_mcp.exceptions import ConfigurationError, IndexUnavailableError
-from markdown_vault_mcp.facets.summarize import SummarizeFacet
-from markdown_vault_mcp.managers.summarize import SummarizeManager
-from markdown_vault_mcp.summarizer import (
-    OpenAISummarizer,
-    SummarizerSettings,
-    get_summarizer,
-)
-from markdown_vault_mcp.types import SummarySkip, SummarySource
-from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.fixtures.paths import ABSENT_DIR
 from tests.fixtures.summarizer import stub_summarizer
 
@@ -394,7 +394,7 @@ class TestOpenAISummarizer:
             summ.summarize("s", "u")
         # The model can narrow the request, so it is a change of request (#1608),
         # still a RuntimeError for callers written against the old contract.
-        from markdown_vault_mcp.exceptions import InvalidRequestError
+        from markdown_vault_core.exceptions import InvalidRequestError
 
         assert isinstance(exc.value, InvalidRequestError)
         assert "MARKDOWN_VAULT_MCP" not in str(exc.value)

@@ -65,10 +65,10 @@ Python 3.13.
   §6.6–6.8 raw HTML and line breaks; GFM tables, task lists, strikethrough,
   extended autolinks; GitHub footnotes.
 - Does not cover: emphasis, rendering, Obsidian wikilinks/embeds/callouts.
-- Depended on by: `src/markdown_vault_mcp/scanner.py` (`extract_links`,
+- Depended on by: `packages/markdown-vault-core/src/markdown_vault_core/scanner.py` (`extract_links`,
   `_extract_inline_links`, `_extract_reference_links`, `_strip_fenced_code`,
   `_scan_headings`, `extract_section`, `HeadingChunker._budget_split`),
-  `src/markdown_vault_mcp/utils/links.py` (`apply_link_replacement`);
+  `packages/markdown-vault-core/src/markdown_vault_core/utils/links.py` (`apply_link_replacement`);
   `docs/design/design.md` § Link Extraction, § Chunking Strategy.
 
 ## Claims

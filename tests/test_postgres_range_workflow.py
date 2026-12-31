@@ -14,7 +14,7 @@ import pytest
 import yaml
 from scripts.check_postgres_images import _PGVECTOR, _VCHORD
 
-from markdown_vault_mcp.stores._postgres import MIN_PGVECTOR
+from markdown_vault_core.stores._postgres import MIN_PGVECTOR
 from tests.fixtures.postgres import OLD_PGVECTOR_ENV
 
 pytestmark = pytest.mark.medium
@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github" / "workflows" / "postgres-range.yml"
 CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 GUIDE = ROOT / "docs" / "use" / "postgresql.md"
-PYPROJECT = ROOT / "pyproject.toml"
+PYPROJECT = ROOT / "packages" / "markdown-vault-core" / "pyproject.toml"
 
 
 def _workflow() -> dict[Any, Any]:
@@ -110,20 +110,16 @@ def _release(text: str) -> tuple[int, ...]:
     return tuple(parts)
 
 
-def _floors(extra_name: str) -> dict[str, tuple[int, ...]]:
+def _postgres_floors() -> dict[str, tuple[int, ...]]:
     extra = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"][
         "optional-dependencies"
-    ][extra_name]
+    ]["postgres"]
     floors: dict[str, tuple[int, ...]] = {}
     for requirement in extra:
         match = re.fullmatch(r"([a-z-]+)(\[[a-z]+\])?>=([\d.]+)", requirement)
         if match is not None:
             floors[match.group(1) + (match.group(2) or "")] = _release(match.group(3))
     return floors
-
-
-def _postgres_floors() -> dict[str, tuple[int, ...]]:
-    return _floors("postgres")
 
 
 def _pins(text: str) -> dict[str, tuple[int, ...]]:
@@ -135,11 +131,6 @@ def test_the_floors_job_installs_exactly_the_postgres_extras_floors() -> None:
     floors = _postgres_floors()
     assert set(floors) == {"psycopg[binary]", "psycopg-pool", "pgvector"}
     assert _pins(_step_command("floors", "Install the driver floors")) == floors
-
-
-def test_the_all_extra_carries_the_postgres_extras_floors() -> None:
-    every = _floors("all")
-    assert {name: every.get(name) for name in _postgres_floors()} == _postgres_floors()
 
 
 def test_the_floors_job_checks_what_it_installed_before_the_tests_run() -> None:
@@ -204,14 +195,18 @@ def test_the_refusal_job_runs_on_a_pgvector_below_the_minimum() -> None:
 def test_the_workflow_runs_when_the_store_or_its_tests_change() -> None:
     on = _workflow()[True]  # YAML 1.1 reads the bare key `on` as True
     store_and_tests = {
-        "src/markdown_vault_mcp/stores/**",
+        "packages/markdown-vault-core/src/markdown_vault_core/stores/**",
         "tests/fixtures/postgres.py",
         "tests/conftest.py",
         "tests/*postgres*.py",
         "scripts/envelope/**",
         ".github/workflows/postgres-range.yml",
     }
-    dependencies = {"pyproject.toml", "uv.lock"}
+    dependencies = {
+        "pyproject.toml",
+        "packages/markdown-vault-core/pyproject.toml",
+        "uv.lock",
+    }
     assert store_and_tests <= set(on["pull_request"]["paths"])
     assert store_and_tests | dependencies <= set(on["push"]["paths"])
     assert {"schedule", "workflow_dispatch"} <= set(on)
@@ -221,7 +216,12 @@ def test_a_dependency_change_runs_the_range_after_merge_not_on_its_pull_request(
     None
 ):
     on = _workflow()[True]
-    assert not {"pyproject.toml", "uv.lock"} & set(on["pull_request"]["paths"])
+    changed = {
+        "pyproject.toml",
+        "packages/markdown-vault-core/pyproject.toml",
+        "uv.lock",
+    }
+    assert not changed & set(on["pull_request"]["paths"])
 
 
 def test_runs_of_different_events_do_not_cancel_each_other() -> None:

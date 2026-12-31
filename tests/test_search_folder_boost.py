@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from markdown_vault_mcp.managers.search import _apply_folder_boost
+from markdown_vault_core.managers.search import _apply_folder_boost
 
 
 @dataclass

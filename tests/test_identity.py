@@ -1,8 +1,8 @@
 """Unit tests for the Principal / identity layer (#1160).
 
-Covers the frozen :class:`~markdown_vault_mcp._identity.Principal` value, its
+Covers the frozen :class:`~markdown_vault_core._identity.Principal` value, its
 OKF actor derivation, the contextvar binding helpers, and
-:func:`~markdown_vault_mcp._identity.principal_from_claims` — including the
+:func:`~markdown_vault_core._identity.principal_from_claims` — including the
 claim-extraction edge cases previously pinned on the git strategy's deleted
 ``_extract_claim`` (absent claim, empty string, non-string value, no
 configured key, no token).
@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp import _identity
-from markdown_vault_mcp._identity import (
+from markdown_vault_core import _identity
+from markdown_vault_core._identity import (
     Principal,
     bound_principal,
     configure_identity_claims,
@@ -394,7 +394,7 @@ class TestDeclaredServiceSubjects:
     def test_configuring_logs_the_count_not_the_subjects(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp._identity"):
+        with caplog.at_level(logging.INFO, logger="markdown_vault_core._identity"):
             configure_service_subjects(("4f7e-sa", "91ab-sa"))
         assert "service_subjects_configured count=2" in caplog.text
         assert "4f7e-sa" not in caplog.text

@@ -8,8 +8,8 @@ from typing import Annotated, Any, TypeVar
 
 from fastmcp.tools import ToolResult
 
-from markdown_vault_mcp.okf import derive_annotation, is_bundle_member_path
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core.okf import derive_annotation, is_bundle_member_path
+from markdown_vault_core.vault import Vault
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +141,7 @@ async def attach_okf(
         metadata: The note's frontmatter dict; ``None`` is treated as
             empty.
         include_sources: Forwarded to
-            :func:`~markdown_vault_mcp.okf.derive_annotation` — full
+            :func:`~markdown_vault_core.okf.derive_annotation` — full
             ``sources`` on read payloads, ``sources_count`` on hits.
 
     Returns:

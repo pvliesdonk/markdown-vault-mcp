@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections._helpers import parse_weight_map
 from markdown_vault_mcp.config_sections.search import SearchConfig
-from markdown_vault_mcp.exceptions import ConfigurationError
 
 
 @pytest.mark.small

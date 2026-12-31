@@ -12,11 +12,11 @@ import psycopg
 import pytest
 from psycopg import sql
 
-from markdown_vault_mcp.interfaces import ReadsMetadataInBatches, ReadsRowsInBatches
-from markdown_vault_mcp.stores import _postgres as pg
-from markdown_vault_mcp.stores import _postgres_tables as tables
-from markdown_vault_mcp.stores.postgres_vectors import PostgresVectorBackend
-from markdown_vault_mcp.types import (
+from markdown_vault_core.interfaces import ReadsMetadataInBatches, ReadsRowsInBatches
+from markdown_vault_core.stores import _postgres as pg
+from markdown_vault_core.stores import _postgres_tables as tables
+from markdown_vault_core.stores.postgres_vectors import PostgresVectorBackend
+from markdown_vault_core.types import (
     ANY_TOKEN,
     DocumentRows,
     EmbeddingIdentity,
@@ -248,7 +248,7 @@ def test_rows_that_cannot_be_stored_change_nothing(
 def test_a_write_under_another_identity_is_incompatible(
     store: Any, postgres_schema: PostgresSchema
 ) -> None:
-    from markdown_vault_mcp.exceptions import StoreIncompatibleError
+    from markdown_vault_core.exceptions import StoreIncompatibleError
 
     store.replace_document(_doc("a.md", [[1, 0, 0]]), expected_token=ANY_TOKEN)
     with psycopg.connect(postgres_schema.dsn, autocommit=True) as admin:
@@ -272,8 +272,8 @@ def test_a_write_under_another_identity_is_incompatible(
 def test_a_write_behind_a_held_meta_row_times_out(
     store: Any, postgres_schema: PostgresSchema, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import markdown_vault_mcp.stores.postgres_vectors as module
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
+    import markdown_vault_core.stores.postgres_vectors as module
+    from markdown_vault_core.exceptions import StoreUnavailableError
 
     store.replace_document(_doc("a.md", [[1, 0, 0]]), expected_token=ANY_TOKEN)
     monkeypatch.setattr(module, "_WRITE_LOCK_TIMEOUT_MS", 300)
@@ -292,7 +292,7 @@ def test_a_write_behind_a_held_meta_row_times_out(
 
 
 def test_a_reader_refuses_writes(postgres_schema: PostgresSchema) -> None:
-    from markdown_vault_mcp.exceptions import ReadOnlyError
+    from markdown_vault_core.exceptions import ReadOnlyError
 
     reader = PostgresVectorBackend(postgres_schema.dsn).open(
         postgres_schema.name, _ID, owns_files=False
@@ -359,7 +359,7 @@ class _CommitThenLose:
 
 
 def test_a_commit_whose_reply_is_lost_is_commit_unknown_and_landed(store: Any) -> None:
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
+    from markdown_vault_core.exceptions import StoreUnavailableError
 
     real = store._conn
     store._conn = real._replace(pool=_LosesTheReply(real.pool))
@@ -379,8 +379,8 @@ def test_a_commit_whose_reply_is_lost_is_commit_unknown_and_landed(store: Any) -
 def test_a_failure_before_commit_is_not_commit_unknown(
     store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import markdown_vault_mcp.stores.postgres_vectors as module
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
+    import markdown_vault_core.stores.postgres_vectors as module
+    from markdown_vault_core.exceptions import StoreUnavailableError
 
     def broken(*_a: object, **_k: object) -> None:
         raise psycopg.OperationalError("server closed the connection unexpectedly")
@@ -395,8 +395,8 @@ def test_a_failure_before_commit_is_not_commit_unknown(
 def test_a_write_after_the_lease_was_taken_is_refused(
     store: Any, postgres_schema: PostgresSchema
 ) -> None:
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
-    from markdown_vault_mcp.stores._postgres_lease import LeaseRegistry
+    from markdown_vault_core.exceptions import StoreUnavailableError
+    from markdown_vault_core.stores._postgres_lease import LeaseRegistry
 
     lease = store._conn.lease
     with psycopg.connect(postgres_schema.dsn, autocommit=True) as admin:
@@ -445,7 +445,7 @@ class TestPostgresStoreLifecycle(StoreLifecycleContract):
 def test_a_write_with_no_free_connection_is_unavailable_pool(store: Any) -> None:
     from psycopg_pool import PoolTimeout
 
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
+    from markdown_vault_core.exceptions import StoreUnavailableError
 
     class _Exhausted:
         def connection(self) -> Any:
@@ -472,7 +472,7 @@ def test_a_conflict_on_the_first_write_leaves_the_store_writable(store: Any) -> 
 def test_tables_dropped_under_a_writer_are_recreated_by_a_later_write(
     store: Any, postgres_schema: PostgresSchema
 ) -> None:
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
+    from markdown_vault_core.exceptions import StoreUnavailableError
 
     store.replace_document(_doc("a.md", [[1, 0, 0]]), expected_token=ANY_TOKEN)
     with psycopg.connect(postgres_schema.dsn, autocommit=True) as admin:
@@ -563,7 +563,7 @@ def test_a_store_of_unknown_dimension_refuses_writes(
 def test_a_dimension_only_identity_change_is_incompatible(
     store: Any, postgres_schema: PostgresSchema
 ) -> None:
-    from markdown_vault_mcp.exceptions import StoreIncompatibleError
+    from markdown_vault_core.exceptions import StoreIncompatibleError
 
     store.replace_document(_doc("a.md", [[1, 0, 0]]), expected_token=ANY_TOKEN)
     with psycopg.connect(postgres_schema.dsn, autocommit=True) as admin:
@@ -623,7 +623,7 @@ class _RollsBackAtCommit:
 def test_a_commit_postgresql_rolled_back_is_not_commit_unknown(
     store: Any, sqlstate: str, reason: str
 ) -> None:
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
+    from markdown_vault_core.exceptions import StoreUnavailableError
 
     real = store._conn
     store._conn = real._replace(
@@ -641,8 +641,8 @@ def test_a_commit_postgresql_rolled_back_is_not_commit_unknown(
 def test_a_backend_killed_before_commit_rolled_back_and_the_pool_recovers(
     store: Any, postgres_schema: PostgresSchema, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import markdown_vault_mcp.stores.postgres_vectors as module
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
+    import markdown_vault_core.stores.postgres_vectors as module
+    from markdown_vault_core.exceptions import StoreUnavailableError
 
     store.replace_document(
         _doc("a.md", [[1, 0, 0]], revision="ta"), expected_token=ANY_TOKEN
@@ -803,7 +803,7 @@ def test_a_conflict_on_the_first_fresh_write_resets_nothing(
 def test_a_reset_that_cannot_drop_changes_nothing(
     postgres_schema: PostgresSchema, damage: str, sqlstate: str
 ) -> None:
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
+    from markdown_vault_core.exceptions import StoreUnavailableError
 
     _planted_old(postgres_schema)
     s = sql.Identifier(postgres_schema.name)
@@ -838,7 +838,7 @@ def test_a_reset_that_cannot_drop_changes_nothing(
 def test_a_fresh_store_over_a_newer_format_refuses_its_first_write(
     postgres_schema: PostgresSchema, other_columns: bool
 ) -> None:
-    from markdown_vault_mcp.exceptions import StoreUnsupportedSchemaError
+    from markdown_vault_core.exceptions import StoreUnsupportedSchemaError
 
     _planted_old(postgres_schema)
     s = sql.Identifier(postgres_schema.name)
@@ -868,8 +868,8 @@ def test_a_reader_is_not_blocked_by_a_fresh_store_reset(
 ) -> None:
     import threading
 
-    from markdown_vault_mcp.stores import postgres_vectors as pv
-    from markdown_vault_mcp.stores._postgres import PoolSettings
+    from markdown_vault_core.stores import postgres_vectors as pv
+    from markdown_vault_core.stores._postgres import PoolSettings
 
     reader = PostgresVectorBackend(
         postgres_schema.dsn, pool=PoolSettings(statement_timeout_s=3)
@@ -901,7 +901,7 @@ def test_a_reader_is_not_blocked_by_a_fresh_store_reset(
 
 
 def test_a_lost_reply_on_the_first_fresh_write_does_not_reset_again(fresh: Any) -> None:
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
+    from markdown_vault_core.exceptions import StoreUnavailableError
 
     real = fresh._conn
     fresh._conn = real._replace(pool=_LosesTheReply(real.pool))
@@ -920,8 +920,8 @@ def test_a_lost_reply_on_the_first_fresh_write_does_not_reset_again(fresh: Any) 
 def test_a_reset_outlasting_the_statement_timeout_completes(
     postgres_schema: PostgresSchema, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from markdown_vault_mcp.stores import postgres_vectors as pv
-    from markdown_vault_mcp.stores._postgres import PoolSettings
+    from markdown_vault_core.stores import postgres_vectors as pv
+    from markdown_vault_core.stores._postgres import PoolSettings
 
     _planted_old(postgres_schema)
     real_reset = pv.reset_tables
@@ -949,7 +949,7 @@ def test_the_reset_is_logged_after_it_commits(
     import logging
 
     with caplog.at_level(
-        logging.INFO, logger="markdown_vault_mcp.stores.postgres_vectors"
+        logging.INFO, logger="markdown_vault_core.stores.postgres_vectors"
     ):
         fresh.replace_document(_doc("a.md", [[1, 0, 0]]), expected_token=None)
     events = [
@@ -1027,8 +1027,8 @@ def test_a_reader_during_a_generation_sees_the_previous_one(
 ) -> None:
     import threading
 
-    from markdown_vault_mcp.stores import postgres_vectors as pv
-    from markdown_vault_mcp.stores._postgres import PoolSettings
+    from markdown_vault_core.stores import postgres_vectors as pv
+    from markdown_vault_core.stores._postgres import PoolSettings
 
     store.replace_document(_doc("a.md", [[1, 0, 0]]), expected_token=ANY_TOKEN)
     reader = PostgresVectorBackend(
@@ -1061,8 +1061,8 @@ def test_a_reader_during_a_generation_sees_the_previous_one(
 def test_a_generation_outlasting_the_statement_timeout_publishes(
     postgres_schema: PostgresSchema, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from markdown_vault_mcp.stores import postgres_vectors as pv
-    from markdown_vault_mcp.stores._postgres import PoolSettings
+    from markdown_vault_core.stores import postgres_vectors as pv
+    from markdown_vault_core.stores._postgres import PoolSettings
 
     real = pv.load_generation
 
@@ -1092,7 +1092,7 @@ def test_a_fresh_store_publishes_its_first_generation(
 
 
 def test_a_lost_reply_on_a_generation_is_commit_unknown(store: Any) -> None:
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
+    from markdown_vault_core.exceptions import StoreUnavailableError
 
     real = store._conn
     store._conn = real._replace(pool=_LosesTheReply(real.pool))
@@ -1106,7 +1106,7 @@ def test_a_lost_reply_on_a_generation_is_commit_unknown(store: Any) -> None:
 
 
 def test_a_reader_refuses_a_generation(postgres_schema: PostgresSchema) -> None:
-    from markdown_vault_mcp.exceptions import ReadOnlyError
+    from markdown_vault_core.exceptions import ReadOnlyError
 
     reader = PostgresVectorBackend(postgres_schema.dsn).open(
         postgres_schema.name, _ID, owns_files=False
@@ -1122,7 +1122,7 @@ def test_a_generation_is_logged(store: Any, caplog: pytest.LogCaptureFixture) ->
     import logging
 
     with caplog.at_level(
-        logging.INFO, logger="markdown_vault_mcp.stores.postgres_vectors"
+        logging.INFO, logger="markdown_vault_core.stores.postgres_vectors"
     ):
         store.publish_generation(_ID, [_doc("a.md", [[1, 0, 0], [0, 1, 0]])])
     (event,) = [
@@ -1134,7 +1134,7 @@ def test_a_generation_is_logged(store: Any, caplog: pytest.LogCaptureFixture) ->
 
 
 def test_a_lost_reply_on_a_new_identity_is_adopted_once_it_shows(store: Any) -> None:
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
+    from markdown_vault_core.exceptions import StoreUnavailableError
 
     real = store._conn
     store._conn = real._replace(pool=_LosesTheReply(real.pool))
@@ -1152,7 +1152,7 @@ def test_a_lost_reply_on_a_new_identity_is_adopted_once_it_shows(store: Any) -> 
 
 
 def test_a_lost_reply_identity_is_adopted_by_the_next_write_too(store: Any) -> None:
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
+    from markdown_vault_core.exceptions import StoreUnavailableError
 
     real = store._conn
     store._conn = real._replace(pool=_LosesTheReply(real.pool))
@@ -1202,7 +1202,7 @@ class _RollsBackThenLoses:
 
 
 def test_an_attempted_identity_that_did_not_land_is_not_adopted(store: Any) -> None:
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
+    from markdown_vault_core.exceptions import StoreUnavailableError
 
     store.replace_document(_doc("a.md", [[1, 0, 0]]), expected_token=ANY_TOKEN)
     real = store._conn
@@ -1220,7 +1220,7 @@ def test_an_attempted_identity_that_did_not_land_is_not_adopted(store: Any) -> N
 
 @pytest.mark.medium
 def test_generation_replay_validates_before_yielding_rows() -> None:
-    from markdown_vault_mcp.stores._postgres_rows import generation_replay
+    from markdown_vault_core.stores._postgres_rows import generation_replay
 
     consumed = False
 
@@ -1255,7 +1255,7 @@ def _unstorable_document() -> DocumentRows:
 def test_generation_replay_refuses_a_late_invalid_document(
     late: DocumentRows, why: str
 ) -> None:
-    from markdown_vault_mcp.stores._postgres_rows import generation_replay
+    from markdown_vault_core.stores._postgres_rows import generation_replay
 
     documents = iter([_doc("a.md", [[1, 0, 0]]), late])
     with pytest.raises(ValueError, match=why), generation_replay(documents, 3):
@@ -1264,7 +1264,7 @@ def test_generation_replay_refuses_a_late_invalid_document(
 
 @pytest.mark.medium
 def test_generation_replay_passes_on_a_failure_of_its_source() -> None:
-    from markdown_vault_mcp.stores._postgres_rows import generation_replay
+    from markdown_vault_core.stores._postgres_rows import generation_replay
 
     def documents() -> Iterator[DocumentRows]:
         yield _doc("a.md", [[1, 0, 0]])
@@ -1279,7 +1279,7 @@ def test_generation_replay_passes_on_a_failure_of_its_source() -> None:
 
 @pytest.mark.medium
 def test_generation_replay_closes_scratch_and_preserves_json() -> None:
-    from markdown_vault_mcp.stores._postgres_rows import generation_replay
+    from markdown_vault_core.stores._postgres_rows import generation_replay
 
     document = _doc("a.md", [[1, 2, 3]])
     document.rows[0].metadata["nested"] = {1: ("value", None)}
@@ -1287,7 +1287,7 @@ def test_generation_replay_closes_scratch_and_preserves_json() -> None:
         stream = replay.stream
         row = next(replay.chunks())
         assert row[4].obj["nested"] == {"1": ["value", None]}
-        from markdown_vault_mcp.stores._postgres_rows import chunk_values
+        from markdown_vault_core.stores._postgres_rows import chunk_values
 
         expected = chunk_values(document, 3)[0]
         np.testing.assert_array_equal(row[3], expected[3])
@@ -1299,7 +1299,7 @@ def test_generation_replay_closes_scratch_and_preserves_json() -> None:
 def test_invalid_generation_never_enters_writing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from markdown_vault_mcp.stores.postgres_vectors import PostgresVectorStore
+    from markdown_vault_core.stores.postgres_vectors import PostgresVectorStore
 
     store = object.__new__(PostgresVectorStore)
     monkeypatch.setattr(PostgresVectorStore, "_ensure_lease", lambda _self: None)
@@ -1346,8 +1346,8 @@ def test_generation_load_copies_keys_before_replay() -> None:
 def test_scratch_flush_failure_precedes_transaction(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from markdown_vault_mcp.stores import _postgres_rows
-    from markdown_vault_mcp.stores.postgres_vectors import PostgresVectorStore
+    from markdown_vault_core.stores import _postgres_rows
+    from markdown_vault_core.stores.postgres_vectors import PostgresVectorStore
 
     class BadFlush:
         def __enter__(self) -> Any:
@@ -1380,8 +1380,8 @@ def test_scratch_flush_failure_precedes_transaction(
 def test_postgres_generation_releases_older_vector_payloads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from markdown_vault_mcp.stores import _postgres_rows
-    from markdown_vault_mcp.stores.postgres_vectors import PostgresVectorStore
+    from markdown_vault_core.stores import _postgres_rows
+    from markdown_vault_core.stores.postgres_vectors import PostgresVectorStore
 
     store = object.__new__(PostgresVectorStore)
     store._schema = "test"
@@ -1418,7 +1418,7 @@ def test_generation_publication_replays_once_and_adopts_identity(
 ) -> None:
     from types import SimpleNamespace
 
-    from markdown_vault_mcp.stores import postgres_vectors as pv
+    from markdown_vault_core.stores import postgres_vectors as pv
 
     store = object.__new__(pv.PostgresVectorStore)
     store._schema = "test"
@@ -1455,8 +1455,8 @@ def test_generation_publication_replays_once_and_adopts_identity(
 def test_generation_closes_scratch_after_write_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from markdown_vault_mcp.stores import _postgres_rows
-    from markdown_vault_mcp.stores import postgres_vectors as pv
+    from markdown_vault_core.stores import _postgres_rows
+    from markdown_vault_core.stores import postgres_vectors as pv
 
     opened: list[Any] = []
     temporary_file = _postgres_rows.tempfile.TemporaryFile

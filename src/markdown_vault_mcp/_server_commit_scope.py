@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from fastmcp.server.middleware import Middleware
 
-from markdown_vault_mcp._commit_scope import CommitScope, bound_commit_scope
+from markdown_vault_core._commit_scope import CommitScope, bound_commit_scope
 
 if TYPE_CHECKING:
     import mcp.types as mt

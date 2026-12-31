@@ -1,4 +1,4 @@
-"""Tests for markdown_vault_mcp.utils.fs discovery + directory pruning."""
+"""Tests for markdown_vault_core.utils.fs discovery + directory pruning."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.utils import is_path_excluded
-from markdown_vault_mcp.utils.fs import (
+from markdown_vault_core.utils import is_path_excluded
+from markdown_vault_core.utils.fs import (
     _dir_prune_rules,
     _should_prune_dir,
     file_bytes,
@@ -185,7 +185,9 @@ class TestIterMarkdownFiles:
                 unreadable = False
             except OSError:
                 unreadable = True
-            with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.utils.fs"):
+            with caplog.at_level(
+                logging.WARNING, logger="markdown_vault_core.utils.fs"
+            ):
                 discovered = _rels(tmp_path, LIVE_EXCLUDES)
         finally:
             locked.chmod(0o755)

@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 import markdown_vault_mcp
-from markdown_vault_mcp.okf import derive_annotation
+from markdown_vault_core.okf import derive_annotation
 
 _VIEWS = Path(markdown_vault_mcp.__file__).parent / "static" / "spa" / "views"
 _NOTICE = "Supplied verified field. Review applicability to current content: unknown."

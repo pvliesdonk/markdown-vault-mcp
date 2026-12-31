@@ -17,7 +17,7 @@ on:
   pull_request:
     branches: [main, "release/**", "integration/**"]
     paths:
-      - "src/markdown_vault_mcp/stores/**"
+      - "packages/markdown-vault-core/src/markdown_vault_core/stores/**"
       - "tests/fixtures/postgres.py"
       - "tests/conftest.py"
       - "tests/*postgres*.py"
@@ -26,12 +26,13 @@ on:
   push:
     branches: [main]
     paths:
-      - "src/markdown_vault_mcp/stores/**"
+      - "packages/markdown-vault-core/src/markdown_vault_core/stores/**"
       - "tests/fixtures/postgres.py"
       - "tests/conftest.py"
       - "tests/*postgres*.py"
       - "scripts/envelope/**"
       - "pyproject.toml"
+      - "packages/markdown-vault-core/pyproject.toml"
       - "uv.lock"
       - ".github/workflows/postgres-range.yml"
   schedule:
@@ -126,7 +127,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      # The postgres extra's lower bounds in pyproject.toml, over the locked sync.
+      # The postgres extra's lower bounds in the library's pyproject.toml, over the locked sync.
       - name: Install the driver floors
         run: uv pip install --no-build "psycopg[binary]==3.3.1" "psycopg-pool==3.3.0" "pgvector==0.5.0"
 

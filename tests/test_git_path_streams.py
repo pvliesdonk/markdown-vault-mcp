@@ -10,9 +10,9 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from markdown_vault_mcp.git._run import run_git_capturing
-from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.git.types import (
+from markdown_vault_core.git._run import run_git_capturing
+from markdown_vault_core.git.strategy import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git.types import (
     PULL_OUTCOME_CONFLICTS_KEPT,
     RevisionQuery,
 )

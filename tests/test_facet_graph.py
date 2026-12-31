@@ -13,16 +13,16 @@ from unittest.mock import Mock, call
 
 import pytest
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     DocumentNotFoundError,
     IndexUnavailableError,
     StoreUnavailableError,
 )
-from markdown_vault_mcp.facets.graph import GraphFacet
-from markdown_vault_mcp.managers.link import LinkManager
-from markdown_vault_mcp.managers.search import SearchManager
-from markdown_vault_mcp.types import GraphEdge, GraphNode, GraphView, GroupedResult
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core.facets.graph import GraphFacet
+from markdown_vault_core.managers.link import LinkManager
+from markdown_vault_core.managers.search import SearchManager
+from markdown_vault_core.types import GraphEdge, GraphNode, GraphView, GroupedResult
+from markdown_vault_core.vault import Vault
 from tests.fixtures.link_index import link_index
 from tests.fixtures.okf import stub_detector
 from tests.fixtures.paths import ABSENT_DIR

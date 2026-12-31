@@ -489,7 +489,7 @@ answers `outcome="failed"`, the remote's own words are on the
 `git_push_failed` line it logged:
 
 ```
-ERROR markdown_vault_mcp.git.strategy: git_push_failed strategy=force_push error=remote: GitLab: You are not allowed to push code to protected branches on this project. ...
+ERROR markdown_vault_core.git.strategy: git_push_failed strategy=force_push error=remote: GitLab: You are not allowed to push code to protected branches on this project. ...
 ```
 
 That is the fastest route from "the vault is not replicating" to the sentence
@@ -788,7 +788,7 @@ That sets three limits:
 once at `ERROR`:
 
 ```
-ERROR markdown_vault_mcp.git.health: git_remote_unsynced kind=push reason=non_fast_forward ...
+ERROR markdown_vault_core.git.health: git_remote_unsynced kind=push reason=non_fast_forward ...
 ```
 
 That line carries the cause alongside the reason code, because `push_failed`
@@ -801,7 +801,7 @@ at `WARNING` with the git stderr that says why, on the deferred and the
 startup path alike, as does a fetch that could not reach the remote:
 
 ```
-WARNING markdown_vault_mcp.git.push_scheduler: git_push_failed cmd=... returncode=1 stderr=remote: GitLab: You are not allowed to push code to protected branches on this project.
+WARNING markdown_vault_core.git.push_scheduler: git_push_failed cmd=... returncode=1 stderr=remote: GitLab: You are not allowed to push code to protected branches on this project.
 ```
 
 Credentials are redacted. These lines were at `DEBUG` until

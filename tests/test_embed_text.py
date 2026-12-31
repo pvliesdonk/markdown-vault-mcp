@@ -7,7 +7,7 @@ import logging
 
 import pytest
 
-from markdown_vault_mcp.embed_text import (
+from markdown_vault_core.embed_text import (
     EmbedTextBuilder,
     fields_text,
     is_embeddable,
@@ -53,7 +53,7 @@ class TestFieldsText:
     ) -> None:
         """A configured field holding a list/dict contributes nothing, but the
         skip is logged so an operator can diagnose it (not a silent no-op)."""
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.embed_text"):
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_core.embed_text"):
             result = fields_text(
                 {"tags": ["a", "b"], "summary": "kept"}, ("tags", "summary")
             )
@@ -89,7 +89,7 @@ class TestFieldsText:
         stored JSON; fields_text must match that on the live dict."""
         import datetime
 
-        from markdown_vault_mcp.fts_index import _json_default
+        from markdown_vault_core.fts_index import _json_default
 
         fm = {"date": datetime.date(2024, 1, 15), "name": "Alpha"}
         live = fields_text(fm, ("date", "name"))

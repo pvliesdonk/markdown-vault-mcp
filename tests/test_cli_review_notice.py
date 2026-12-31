@@ -12,9 +12,9 @@ from typing import Any, Literal
 
 import pytest
 
+from markdown_vault_core.okf import derive_annotation
 from markdown_vault_mcp._cli_output import render_reply
 from markdown_vault_mcp._cli_remote import RemoteReply
-from markdown_vault_mcp.okf import derive_annotation
 
 pytestmark = pytest.mark.small
 

@@ -9,16 +9,16 @@ from unittest.mock import patch
 
 import pytest
 
-from markdown_vault_mcp import _fts_connection, fts_index
-from markdown_vault_mcp.fts_index import (
+from markdown_vault_core import _fts_connection, fts_index
+from markdown_vault_core.fts_index import (
     FTSIndex,
     _retry_on_sqlite_locked,
 )
-from markdown_vault_mcp.scanner import parse_note_content
+from markdown_vault_core.scanner import parse_note_content
 from tests.fixtures.clock import FakeClock
 
 if TYPE_CHECKING:
-    from markdown_vault_mcp.types import ParsedNote
+    from markdown_vault_core.types import ParsedNote
 
 
 def _note(path: str) -> ParsedNote:

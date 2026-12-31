@@ -35,6 +35,7 @@ from fastmcp.exceptions import ToolError
 from fastmcp.tools import FunctionTool
 from starlette.routing import Route
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp._instructions_builder import (
     finalize_instructions,
     instructions_for,
@@ -50,7 +51,6 @@ from markdown_vault_mcp._transfer_links import (
 )
 from markdown_vault_mcp.config_sections import TransferConfig
 from markdown_vault_mcp.config_sections.server import ServerConfig
-from markdown_vault_mcp.exceptions import ConfigurationError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

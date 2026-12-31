@@ -16,16 +16,16 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
-from markdown_vault_mcp.exceptions import ConfigurationError, StoreUnavailableError
-from markdown_vault_mcp.indexing.donor import Donor
-from markdown_vault_mcp.managers.embedding_import import (
+from markdown_vault_core.exceptions import ConfigurationError, StoreUnavailableError
+from markdown_vault_core.indexing.donor import Donor
+from markdown_vault_core.managers.embedding_import import (
     ImportRefused,
     ImportReport,
     ImportSource,
     import_embeddings,
 )
-from markdown_vault_mcp.vault import Vault
-from markdown_vault_mcp.vault_settings import VaultSettings
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from tests.fixtures.embedding_provider import CountingProvider
 from tests.fixtures.sidecar_v5_1.notes import NOTES
 
@@ -452,7 +452,7 @@ class TestAPostgresSide:
         missing = ConfigurationError("The postgres store needs the postgres extra.")
         with (
             patch(
-                "markdown_vault_mcp.vault._postgres_backend",
+                "markdown_vault_core.vault._postgres_backend",
                 autospec=True,
                 side_effect=missing,
             ),

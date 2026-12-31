@@ -16,8 +16,8 @@ _HOLDER = textwrap.dedent(
     """
     import sys
     from pathlib import Path
-    from markdown_vault_mcp.stores.sqlite_keyword import SqliteKeywordBackend
-    from markdown_vault_mcp.types import Chunk, ParsedNote
+    from markdown_vault_core.stores.sqlite_keyword import SqliteKeywordBackend
+    from markdown_vault_core.types import Chunk, ParsedNote
     index = SqliteKeywordBackend().open(Path(sys.argv[1]))
     if sys.argv[2] == "note":
         index.upsert_note(

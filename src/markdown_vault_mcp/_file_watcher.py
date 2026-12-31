@@ -24,9 +24,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from markdown_vault_mcp._path_policy import closed_patterns
-from markdown_vault_mcp._scheduler import Debouncer
-from markdown_vault_mcp.utils.fs import (
+from markdown_vault_core._path_policy import closed_patterns
+from markdown_vault_core._scheduler import Debouncer
+from markdown_vault_core.utils.fs import (
     ClosedPattern,
     _dir_prune_rules,
     _should_prune_dir,
@@ -226,7 +226,7 @@ def _is_closed_root(
 ) -> bool:
     """Whether a top-level *child* is a folder the server does not serve (#2602).
 
-    Judged by the :class:`~markdown_vault_mcp.utils.fs.ClosedPattern` entries
+    Judged by the :class:`~markdown_vault_core.utils.fs.ClosedPattern` entries
     among *exclude_patterns*, or by the default closed patterns (every dot
     path, always ``.git``) when there are none, at the child's name and at
     its resolved location inside the vault, so a plain-named link into a
@@ -330,8 +330,8 @@ def _derive_watch_roots(
     path too. Prune rules still match the child's name *inside* ``source_dir``
     (the vault-visible name), not its resolved target's basename.
 
-    Reuses :func:`~markdown_vault_mcp.utils.fs._dir_prune_rules` and
-    :func:`~markdown_vault_mcp.utils.fs._should_prune_dir` as the single source
+    Reuses :func:`~markdown_vault_core.utils.fs._dir_prune_rules` and
+    :func:`~markdown_vault_core.utils.fs._should_prune_dir` as the single source
     of truth for prune rules, matching ``iter_markdown_files``.
 
     Args:
@@ -467,7 +467,7 @@ class VaultFileWatcher:
     self-feedback reindex loop.  A folder the server does not serve, by
     default every dot folder, is not watched either (#2602).
 
-    The debounce is a :class:`~markdown_vault_mcp._scheduler.Debouncer`
+    The debounce is a :class:`~markdown_vault_core._scheduler.Debouncer`
     (#2890): once ``stop()`` has begun, watchdog events delivered during it
     neither restart the wait nor invoke ``on_change``, and an exception from
     ``on_change`` is logged (``debounce_action_raised name=file_watcher``).

@@ -1,4 +1,4 @@
-"""Tests for markdown_vault_mcp.scanner module.
+"""Tests for markdown_vault_core.scanner module.
 
 Parsing is tested small, on bytes, through :func:`parse_note_content`; only
 the file wrapper :func:`parse_note`, directory discovery and the skip
@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import yaml
 
-from markdown_vault_mcp.hashing import compute_etag
-from markdown_vault_mcp.scanner import (
+from markdown_vault_core.hashing import compute_etag
+from markdown_vault_core.scanner import (
     CategorizedSkip,
     ChunkStrategy,
     HeadingChunker,
@@ -33,7 +33,7 @@ from markdown_vault_mcp.scanner import (
     scan_directory,
     strip_frontmatter_block,
 )
-from markdown_vault_mcp.types import SKIP_CATEGORIES, Chunk, ParsedNote
+from markdown_vault_core.types import SKIP_CATEGORIES, Chunk, ParsedNote
 from tests.fixtures.vault_files import MemoryFiles
 
 if TYPE_CHECKING:
@@ -774,8 +774,8 @@ class TestScanDirectoryOnSkip:
     """
 
     def _collect(self, source_dir: Path) -> tuple[list, list]:
-        from markdown_vault_mcp.scanner import scan_directory
-        from markdown_vault_mcp.types import SkippedFile
+        from markdown_vault_core.scanner import scan_directory
+        from markdown_vault_core.types import SkippedFile
 
         skips: list[SkippedFile] = []
         notes = list(
@@ -806,7 +806,7 @@ class TestScanDirectoryOnSkip:
         assert skips == []
 
     def test_omitting_on_skip_preserves_behavior(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.scanner import scan_directory
+        from markdown_vault_core.scanner import scan_directory
 
         (tmp_path / "good.md").write_text("---\ntitle: ok\n---\nbody", encoding="utf-8")
         (tmp_path / "bad.md").write_text(
@@ -992,7 +992,7 @@ class TestParseFrontmatter:
     def test_malformed_json_raises_the_normalised_error(self) -> None:
         import yaml
 
-        from markdown_vault_mcp.scanner import (
+        from markdown_vault_core.scanner import (
             MalformedFrontmatterError,
             parse_frontmatter,
         )
@@ -1007,13 +1007,13 @@ class TestParseFrontmatter:
     def test_malformed_yaml_still_raises_the_yaml_error_itself(self) -> None:
         import yaml
 
-        from markdown_vault_mcp.scanner import parse_frontmatter
+        from markdown_vault_core.scanner import parse_frontmatter
 
         with pytest.raises(yaml.YAMLError):
             parse_frontmatter("---\ntitle: [unclosed\n---\n# body\n")
 
     def test_well_formed_json_frontmatter_parses(self) -> None:
-        from markdown_vault_mcp.scanner import parse_frontmatter
+        from markdown_vault_core.scanner import parse_frontmatter
 
         post = parse_frontmatter('{\n"title": "T"\n}\n# body\n')
         assert post.metadata == {"title": "T"}
@@ -1032,7 +1032,7 @@ class TestParseFrontmatter:
         self, block: str, metadata: dict[Any, Any]
     ) -> None:
         """#2951: python-frontmatter takes the properties as named arguments."""
-        from markdown_vault_mcp.scanner import parse_frontmatter
+        from markdown_vault_core.scanner import parse_frontmatter
 
         post = parse_frontmatter(f"{block}\nBody\n")
         assert (post.metadata, post.content) == (metadata, "Body")

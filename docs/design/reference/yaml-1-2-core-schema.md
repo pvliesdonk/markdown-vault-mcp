@@ -47,7 +47,7 @@ is #2415's (option B, account holder, 2026-11-21).
   (§3.2.1.1); quoting on output.
 - Does not cover: the failsafe and JSON schemas beyond what the core schema
   extends; flow and block syntax; anchors and aliases.
-- Depended on by: `src/markdown_vault_mcp/_yaml12.py` (`Core12Loader`,
+- Depended on by: `packages/markdown-vault-core/src/markdown_vault_core/_yaml12.py` (`Core12Loader`,
   `InteropDumper`, `YAML12_HANDLER`), `scanner.parse_frontmatter` (the one
   read entry point), every `frontmatter.dumps` call, and
   `_okf_log_repair.py`.

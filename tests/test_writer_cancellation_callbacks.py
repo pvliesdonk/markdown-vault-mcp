@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 
 import pytest
 
-from markdown_vault_mcp.indexing import BuildIndex, IndexWriter
+from markdown_vault_core.indexing import BuildIndex, IndexWriter
 from tests.fixtures.signals import Signal
 
 

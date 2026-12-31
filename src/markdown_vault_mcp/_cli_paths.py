@@ -17,7 +17,7 @@ from markdown_vault_mcp._cli_options import (
 
 
 def _query(value: str) -> str:
-    from markdown_vault_mcp.query_types import PathQuery
+    from markdown_vault_core.query_types import PathQuery
 
     try:
         PathQuery(query=value)

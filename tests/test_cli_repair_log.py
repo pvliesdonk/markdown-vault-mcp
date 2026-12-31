@@ -12,19 +12,19 @@ from typing import TYPE_CHECKING
 import pytest
 from typer.testing import CliRunner
 
-from markdown_vault_mcp._okf_log_repair import (
+from markdown_vault_core._okf_log_repair import (
     LogRepairInterrupted,
     LogRepairPreview,
     LogRepairResult,
 )
-from markdown_vault_mcp.cli import app
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     ConcurrentModificationError,
     ReadOnlyError,
     StoreBusyError,
     StoreUnavailableError,
 )
-from markdown_vault_mcp.hashing import compute_etag
+from markdown_vault_core.hashing import compute_etag
+from markdown_vault_mcp.cli import app
 from tests.fixtures.git import _git_commit, _run_git
 from tests.fixtures.keyword_index_holder import Holder
 

@@ -13,10 +13,10 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
+from markdown_vault_core.vault import Vault, VaultSettings
 from markdown_vault_mcp._cli_client import ClientOptions
 from markdown_vault_mcp._cli_remote import RemoteReply
 from markdown_vault_mcp.cli import app
-from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.fixtures.cli_discovery import reader_backend
 
 if TYPE_CHECKING:
@@ -235,7 +235,7 @@ def test_a_stored_index_is_read_without_a_model_and_left_as_it_is(
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER", "fastembed")
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH", str(vectors))
     with patch(
-        "markdown_vault_mcp.providers.get_embedding_provider", autospec=True
+        "markdown_vault_core.providers.get_embedding_provider", autospec=True
     ) as get_model:
         result = CliRunner().invoke(app, ["links", "orphans", "--local", "--json"])
     assert result.exit_code == 0, result.output

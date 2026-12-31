@@ -12,10 +12,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from markdown_vault_core.okf import derive_annotation, resolve_path_field
+from markdown_vault_core.vault import Vault, VaultSettings
 from markdown_vault_mcp._cli_read import read_payload
 from markdown_vault_mcp._read_payloads import annotate_hits
-from markdown_vault_mcp.okf import derive_annotation, resolve_path_field
-from markdown_vault_mcp.vault import Vault, VaultSettings
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

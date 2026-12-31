@@ -35,8 +35,8 @@ from scripts.check_references import (
     parse_reference,
 )
 
-from markdown_vault_mcp.okf import audit_bundle, derive_trust_tier
-from markdown_vault_mcp.scanner import parse_frontmatter
+from markdown_vault_core.okf import audit_bundle, derive_trust_tier
+from markdown_vault_core.scanner import parse_frontmatter
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ROOT = REPO_ROOT / DEFAULT_ROOT

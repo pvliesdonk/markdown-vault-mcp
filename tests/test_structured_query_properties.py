@@ -9,8 +9,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.query_types import NoteGrouping, NoteQuery
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.query_types import NoteGrouping, NoteQuery
 from tests.fixtures.hypothesis_budget import examples
 from tests.fixtures.structured_queries import add_note
 

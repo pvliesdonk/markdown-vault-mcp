@@ -1,4 +1,4 @@
-"""The contract every :class:`markdown_vault_mcp._clock.Clock` passes.
+"""The contract every :class:`markdown_vault_core._clock.Clock` passes.
 
 A test module subclasses :class:`ClockContract` and provides a ``clock``
 fixture; the real clock and the fake run the same cases, so the fake cannot
@@ -11,7 +11,7 @@ from datetime import UTC, timedelta
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from markdown_vault_mcp._clock import Clock
+    from markdown_vault_core._clock import Clock
 
 # Long enough to see on the real clock, short enough to keep its run cheap.
 _WAIT_S = 0.02

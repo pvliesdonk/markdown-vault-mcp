@@ -7,10 +7,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections import indexing as indexing_section
 from markdown_vault_mcp.config_sections._assembly import to_vault_settings
-from markdown_vault_mcp.exceptions import ConfigurationError
 
 if TYPE_CHECKING:
     from pathlib import Path

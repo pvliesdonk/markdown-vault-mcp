@@ -16,9 +16,9 @@ import logging
 import tomllib
 from typing import TYPE_CHECKING, Any, Final, Literal, TypeGuard, assert_never, cast
 
+from markdown_vault_core.exceptions import ConfigurationError
+from markdown_vault_core.utils.fs import is_regular_file
 from markdown_vault_mcp._subject import set_current_auth_mode
-from markdown_vault_mcp.exceptions import ConfigurationError
-from markdown_vault_mcp.utils.fs import is_regular_file
 
 if TYPE_CHECKING:
     from collections.abc import Iterable

@@ -7,10 +7,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.git import query
-from markdown_vault_mcp.git._cli_engine import _RENAME_THRESHOLD, GitCliEngine
-from markdown_vault_mcp.git._engine import (
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.git import query
+from markdown_vault_core.git._cli_engine import _RENAME_THRESHOLD, GitCliEngine
+from markdown_vault_core.git._engine import (
     RENAME_SIMILARITY_PERCENT,
     Change,
     EngineError,

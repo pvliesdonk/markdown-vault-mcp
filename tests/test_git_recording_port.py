@@ -8,31 +8,31 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp._commit_scope import bound_folder_move
-from markdown_vault_mcp._identity import Principal, bound_principal
-from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.git._cli_engine import GitCliEngine
-from markdown_vault_mcp.git._engine import (
+from markdown_vault_core._commit_scope import bound_folder_move
+from markdown_vault_core._identity import Principal, bound_principal
+from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git._cli_engine import GitCliEngine
+from markdown_vault_core.git._engine import (
     Accepted,
     EngineCommandError,
     EngineError,
     PendingChange,
     Signatory,
 )
-from markdown_vault_mcp.git._engines import NO_VERSION_CONTROL
-from markdown_vault_mcp.git.strategy import (
+from markdown_vault_core.git._engines import NO_VERSION_CONTROL
+from markdown_vault_core.git.strategy import (
     _CommitIdentity,
     _folder_subject_path,
     _record_batch,
     _record_write,
 )
-from markdown_vault_mcp.write_callback import WriteCallbackDispatcher
+from markdown_vault_core.write_callback import WriteCallbackDispatcher
 from tests.fixtures.git import _git_commit, _git_head, _run_git
 from tests.fixtures.recording import ROOT, FakeRecorder, Revision, recording_store
 from tests.fixtures.recording_contract import RecorderUnderTest, RecordingContract
 
 if TYPE_CHECKING:
-    from markdown_vault_mcp.types import WriteBatchItem
+    from markdown_vault_core.types import WriteBatchItem
 
 _SERVER = Signatory("Server", "server@example.com")
 _IDENTITY = _CommitIdentity("Server", "server@example.com")
@@ -194,7 +194,7 @@ def _items(*writes: tuple[str, str, str | None]) -> list[WriteBatchItem]:
 @pytest.fixture
 def git_log(caplog: pytest.LogCaptureFixture) -> pytest.LogCaptureFixture:
     """Capture the git package's log at DEBUG."""
-    caplog.set_level(logging.DEBUG, logger="markdown_vault_mcp.git")
+    caplog.set_level(logging.DEBUG, logger="markdown_vault_core.git")
     return caplog
 
 

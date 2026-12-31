@@ -95,7 +95,7 @@ unchanged, and so are their dates.
   connection parameters and password sources; PgBouncer's pooling modes.
 - Does not cover: what a transaction, lock or commit guarantees
   ([PostgreSQL writes](postgresql-writes.md)); the async psycopg API.
-- Depended on by: `src/markdown_vault_mcp/stores/_postgres.py` (connecting,
+- Depended on by: `packages/markdown-vault-core/src/markdown_vault_core/stores/_postgres.py` (connecting,
   the pool, failure classification) and `postgres_vectors.py` (error
   handling); `docs/design/design.md` § "The storage contract (#1766,
   #1503)" (the PostgreSQL store paragraphs and decision 34); and the

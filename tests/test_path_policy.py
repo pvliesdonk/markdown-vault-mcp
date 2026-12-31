@@ -15,18 +15,18 @@ from fastmcp.exceptions import ToolError
 from hypothesis import given
 from hypothesis import strategies as st
 
-from markdown_vault_mcp._path_policy import (
+from markdown_vault_core._path_policy import (
     PathPolicy,
     canonical_vault_path,
     is_canonical_vault_path,
     real_vault_path,
 )
+from markdown_vault_core.exceptions import DocumentNotFoundError, InvalidRequestError
+from markdown_vault_core.facets.summarize import SummarizeFacet
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from markdown_vault_mcp._transfer_sink import VaultTransferSink
 from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.exceptions import DocumentNotFoundError, InvalidRequestError
-from markdown_vault_mcp.facets.summarize import SummarizeFacet
-from markdown_vault_mcp.vault import Vault
-from markdown_vault_mcp.vault_settings import VaultSettings
 from tests.conftest import wait_for_writer_drain
 
 if TYPE_CHECKING:
@@ -429,7 +429,7 @@ def test_reindex_drops_a_legacy_dot_dot_row(
     with monkeypatch.context() as old_release:
         # v7.1.0 indexed a client's spelling through the manager route, and
         # did not yet leave dot paths out of the index (#2602).
-        old_release.setattr("markdown_vault_mcp.vault.closed_patterns", lambda *_a: ())
+        old_release.setattr("markdown_vault_core.vault.closed_patterns", lambda *_a: ())
         before = Vault(source_dir=root, settings=settings)
         before.index.build_index()
         before._doc_mgr.write("sub/../z.md", "# Z\n\nsee [[note]]\n")
@@ -514,8 +514,8 @@ def test_closes_resolved_judges_the_spelling_and_the_given_real_location(
     ],
 )
 def test_glob_matcher_answers_as_fnmatch_does(name: str) -> None:
-    from markdown_vault_mcp._path_policy import closed_patterns
-    from markdown_vault_mcp.utils import glob_matcher
+    from markdown_vault_core._path_policy import closed_patterns
+    from markdown_vault_core.utils import glob_matcher
 
     patterns = (*closed_patterns(["private/**", "x[[]1].md"]), "*.tmp")
     expected = any(fnmatch.fnmatch(name, p) for p in patterns)

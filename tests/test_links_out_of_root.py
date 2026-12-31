@@ -16,13 +16,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.scanner import (
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.scanner import (
     _resolve_link_path,
     extract_links,
     is_out_of_root_target,
 )
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.fixtures.link_index import link_index
 from tests.test_links import make_note
 

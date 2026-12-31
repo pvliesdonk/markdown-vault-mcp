@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     # For CONFIG-VALIDATE, which raises it.  The redundant alias marks an
     # explicit re-export, so ruff accepts the import whether or not a check
     # uses it; a `noqa: F401` would become an unused directive (RUF100) the
@@ -32,6 +32,7 @@ from markdown_vault_mcp.exceptions import (
 # Used by `_default_server_name` below, and re-exported so CONFIG-FROM-ENV
 # additions don't need a new import.  No `noqa: F401` — that factory makes
 # the import genuinely used, and a redundant directive fails RUF100.
+from markdown_vault_core.vault_settings import store_default_search
 from markdown_vault_mcp._env import env
 from markdown_vault_mcp._write_tools import write_tools_phrase
 from markdown_vault_mcp.config_sections import (
@@ -75,7 +76,6 @@ from markdown_vault_mcp.config_sections.indexing import (
     read_exclude,
 )
 from markdown_vault_mcp.config_sections.server import ServerConfig
-from markdown_vault_mcp.vault_settings import store_default_search
 
 _ENV_PREFIX = "MARKDOWN_VAULT_MCP"
 

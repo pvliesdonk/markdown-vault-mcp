@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.exceptions import IndexUnavailableError
-from markdown_vault_mcp.indexing.readiness import ReadinessState, _Verdict
+from markdown_vault_core.exceptions import IndexUnavailableError
+from markdown_vault_core.indexing.readiness import ReadinessState, _Verdict
 
 if TYPE_CHECKING:
     from collections.abc import Callable

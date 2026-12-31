@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING, Any
 from markdown_vault_mcp._cli_remote import RemoteReply, run_read
 
 if TYPE_CHECKING:
+    from markdown_vault_core.vault import Vault
     from markdown_vault_mcp.cli import _BuiltVault
     from markdown_vault_mcp.config import ProjectConfig
-    from markdown_vault_mcp.vault import Vault
 
 __all__ = ["RemoteReply", "run_read"]
 
@@ -105,14 +105,14 @@ def _build_reader_vault(
     from dataclasses import replace
     from pathlib import Path
 
+    from markdown_vault_core.exceptions import ConfigurationError
+    from markdown_vault_core.vault import Vault
     from markdown_vault_mcp.cli import _BuiltVault, _vectors_kept
     from markdown_vault_mcp.config_sections._assembly import (
         source_dir_problem,
         to_vault_instances,
         to_vault_settings,
     )
-    from markdown_vault_mcp.exceptions import ConfigurationError
-    from markdown_vault_mcp.vault import Vault
 
     # A read uses the existing checkout: never bootstrap or sync a managed clone.
     config = replace(
@@ -206,9 +206,9 @@ def _plain(value: Any) -> Any:
 
 
 def _path_payload(vault: Vault, arguments: dict[str, Any]) -> dict[str, Any]:
+    from markdown_vault_core.okf import derive_annotation
+    from markdown_vault_core.query_types import PathQuery
     from markdown_vault_mcp._read_payloads import ReadPayloadError, annotate_hits
-    from markdown_vault_mcp.okf import derive_annotation
-    from markdown_vault_mcp.query_types import PathQuery
 
     try:
         request = PathQuery(**arguments)
@@ -222,7 +222,7 @@ def _path_payload(vault: Vault, arguments: dict[str, Any]) -> dict[str, Any]:
 
 
 def _context_annotations(vault: Vault, data: dict[str, Any], path: str) -> None:
-    from markdown_vault_mcp.okf import derive_annotation, is_bundle_member_path
+    from markdown_vault_core.okf import derive_annotation, is_bundle_member_path
 
     try:
         conventions = [asdict(entry) for entry in vault.conventions.for_path(path)]
@@ -255,7 +255,7 @@ def read_payload(
         revision: Optional historical note revision.
         include_content: ``False`` returns only the whole file's path, size,
             mtime and etag, with no read cap, through
-            :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.read_etag`.
+            :meth:`~markdown_vault_core.facets.reader.ReaderFacet.read_etag`.
 
     Returns:
         Native structured payload, with live whole-note OKF sources when active.
@@ -268,9 +268,9 @@ def read_payload(
     """
     from dataclasses import asdict
 
-    from markdown_vault_mcp.exceptions import DocumentNotFoundError
-    from markdown_vault_mcp.okf import derive_annotation, is_bundle_member_path
-    from markdown_vault_mcp.utils import is_note
+    from markdown_vault_core.exceptions import DocumentNotFoundError
+    from markdown_vault_core.okf import derive_annotation, is_bundle_member_path
+    from markdown_vault_core.utils import is_note
 
     if not include_content:
         return _etag_payload(vault, path, section=section, revision=revision)
@@ -295,7 +295,7 @@ def _etag_payload(
     """Return a whole file's etag without its body, refusing a partial read."""
     from dataclasses import asdict
 
-    from markdown_vault_mcp.exceptions import InvalidRequestError
+    from markdown_vault_core.exceptions import InvalidRequestError
 
     if revision is not None:
         raise InvalidRequestError(
@@ -317,7 +317,7 @@ def _etag_payload(
 def _attachment_payload(vault: Vault, path: str, cap_mb: float) -> dict[str, Any]:
     from dataclasses import asdict
 
-    from markdown_vault_mcp.exceptions import InvalidRequestError
+    from markdown_vault_core.exceptions import InvalidRequestError
 
     if cap_mb > 0:
         size = vault.reader.attachment_size(path)
@@ -334,8 +334,8 @@ def _attachment_payload(vault: Vault, path: str, cap_mb: float) -> dict[str, Any
 def _query_payload(
     vault: Vault, tool: str, arguments: dict[str, Any]
 ) -> dict[str, Any]:
+    from markdown_vault_core.okf import derive_annotation
     from markdown_vault_mcp._read_payloads import annotate_hits, query_request
-    from markdown_vault_mcp.okf import derive_annotation
 
     query, grouping = query_request(tool, arguments)
     if tool == "count_documents":

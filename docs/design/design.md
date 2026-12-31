@@ -54,10 +54,9 @@ vault becomes another.
    libraries (LangChain, LlamaIndex, and so on) may wrap `Vault` directly.
 
 The installed library advertises its inline annotations with
-`markdown_vault_mcp/py.typed` (#1911). The wheel must let a type checker accept
+`markdown_vault_core/py.typed` (#1911). The wheel must let a type checker accept
 a correctly typed `EmbeddingProvider` subclass and reject an incorrect return
-annotation in a consumer outside the source tree. This does not change the
-runtime import surface or split the distribution; the external packaging rule
+annotation in a consumer outside the source tree. The external packaging rule
 is recorded in [Python packaging boundaries](reference/python-packaging-boundaries.md).
 
 ## Shared Infrastructure
@@ -135,7 +134,7 @@ patterns to follow:
 | File | Reuse Strategy | Notes |
 |-|-|-|
 | `providers.py` | **Copy + adapt** | Rename env var prefix `IFCRAFTCORPUS_` to `MARKDOWN_VAULT_MCP_`. Fix hardcoded imports. |
-| `embeddings.py` | **Copy + adapt** | Rename to `vector_index.py`. The `load()` classmethod contains a hardcoded `from ifcraftcorpus.providers import get_embedding_provider`; change it to `from markdown_vault_mcp.providers import get_embedding_provider` or it will raise `ImportError` at runtime. |
+| `embeddings.py` | **Copy + adapt** | Rename to `vector_index.py`. The `load()` classmethod contains a hardcoded `from ifcraftcorpus.providers import get_embedding_provider`; change it to `from markdown_vault_core.providers import get_embedding_provider` or it will raise `ImportError` at runtime. |
 | `search.py` | **Adapt** | Pattern for `Vault` façade. Replace domain methods with generic API. |
 | `index.py` | **Adapt** | Pattern for `fts_index.py`. Replace corpus-specific schema. Fix hybrid score bug (see RRF section). |
 | `parser.py` | **Replace** | Replace with generic frontmatter + heading-based chunking using `python-frontmatter`. |
@@ -1599,7 +1598,7 @@ exactly the missing chunks rather than treating the index as complete.
 ### Thread Safety
 
 **Single-writer architecture (issue #559).** `Vault` owns exactly one
-worker thread, an :class:`~markdown_vault_mcp.indexing.IndexWriter`, that
+worker thread, an :class:`~markdown_vault_core.indexing.IndexWriter`, that
 serves every FTS and vector-index mutation through a FIFO job queue. The
 writer is constructed and `start()`ed in `Vault.__init__` and closed
 first inside `Vault.close()`, before any downstream resource teardown.
@@ -2853,7 +2852,7 @@ call (#1625).
 
 `Vault.close()` must be called on shutdown to release what the vault opened:
 
-1. Closes the :class:`~markdown_vault_mcp.indexing.IndexWriter` first (30 s
+1. Closes the :class:`~markdown_vault_core.indexing.IndexWriter` first (30 s
    drain timeout). The writer drains any pending jobs, including the
    final `ProcessDirtyPaths`/`FlushDirtyEmbeddings` chain, so deferred FTS
    upserts and embedding flushes complete before downstream resources tear
@@ -3135,7 +3134,7 @@ class GroupedResult:
 @dataclass
 class SearchResult:
     """Legacy single-chunk shape.  Retained for backward API compatibility
-    (importable from ``markdown_vault_mcp.types``); new code returns GroupedResult.  Not
+    (importable from ``markdown_vault_core.types``); new code returns GroupedResult.  Not
     directly returned by search()/get_similar()/get_context after v2.0.0.
     See GroupedResult."""
     path: str                         # document relative path
@@ -4476,15 +4475,34 @@ The MCP tool `get_connection_path` returns
 ## Module Design
 
 The sections below specify a handful of modules in depth. For the complete
-index — every file under `src/markdown_vault_mcp/` with a one-line
+index — every file of both packages with a one-line
 responsibility — see [`module-map.md`](module-map.md).
+
+### Two packages (#2019)
+
+| Distribution | Import package | Holds |
+|---|---|---|
+| `markdown-vault-core` | `markdown_vault_core`, in `packages/markdown-vault-core/` | The vault: storage, index, search, links, git, OKF, summaries |
+| `markdown-vault-mcp` | `markdown_vault_mcp`, in `src/` | The MCP server, the command line, and configuration from the environment |
+
+The server requires the library at exactly its own version, and the library
+never imports the server or its framework, not even inside a function
+(`tests/test_library_imports.py`). Each of the server's extras `embeddings-api`,
+`embeddings`, `summarize`, `postgres` and `all` passes on to the library's
+extra of the same name.
+
+A name that ends up in a user's files, database or logs did not follow the
+move, because stored data would stop matching it: the state folder
+`.markdown_vault_mcp`, the OKF actor and the default commit identity
+`markdown-vault-mcp`, the conflict headers `x-markdown-vault-mcp-conflict-*`,
+and PostgreSQL's `application_name`.
 
 ### `__init__.py`: Minimal Package Root (#665, #903)
 
 The package root is the bare template skeleton — a module docstring and
 ``__version__`` — with no imports and no re-exports (it conforms to the
 ``fastmcp-server-template`` skeleton, #903). Library consumers import from the
-defining submodule, e.g. ``from markdown_vault_mcp.vault import Vault`` and
+defining submodule, e.g. ``from markdown_vault_core.vault import Vault`` and
 ``from markdown_vault_mcp.config import ProjectConfig``; the root no longer
 re-exports these names. (Before #903 the root re-exported them lazily via a
 PEP 562 ``__getattr__`` map; that machinery existed only to keep the rich root
@@ -4514,7 +4532,7 @@ operations to them. No manager holds a back-reference to Vault.
 |-|-|-|
 | ``LinkManager`` | Backlinks, outlinks, broken links, orphans, hubs, connection paths | ``FTSIndex``, ``source_dir`` |
 | ``SearchManager`` | Keyword/semantic/hybrid search, list, folders, tags, recent, similar, context, stats, get_metadata | ``FTSIndex``, ``source_dir``, embedding config, ``LinkManager`` |
-| ``IndexManager`` | build_index, reindex, process_dirty_paths; thin delegations for build_embeddings, embeddings_status, flush_dirty_embeddings | ``FTSIndex``, ``ChangeTracker``, ``source_dir``, chunk strategy, composed ``EmbeddingsManager`` (no lock; driven by the single-owner :class:`~markdown_vault_mcp.indexing.IndexWriter`, #559) |
+| ``IndexManager`` | build_index, reindex, process_dirty_paths; thin delegations for build_embeddings, embeddings_status, flush_dirty_embeddings | ``FTSIndex``, ``ChangeTracker``, ``source_dir``, chunk strategy, composed ``EmbeddingsManager`` (no lock; driven by the single-owner :class:`~markdown_vault_core.indexing.IndexWriter`, #559) |
 | ``EmbeddingsManager`` | Vector lifecycle: cold build, boot convergence, inline reindex embedding, deferred flush, embeddings_status (#1157) | ``FTSIndex``, ``source_dir``, embedding config, the vault's vector slot and an `EmbeddingReconciler`, injected ``_is_path_excluded`` / ``_discover_indexable_candidates`` callables (#736 precedent); constructed by ``IndexManager``, not wired from ``Vault`` |
 | ``DocumentManager`` | read, write, edit, append, delete, rename, attachments, TOC | ``FTSIndex``, ``source_dir``, ``_file_write_lock`` (file-mutation atomicity only; see #559), ``mark_paths_dirty`` hook, callbacks |
 | ``GitQueryManager`` | Git history / diff / revision reads (read-only, #610, #1137) | ``GitWriteStrategy`` (or ``None`` when not a git repo), ``source_dir``, ``max_note_read_bytes`` |
@@ -7557,7 +7575,7 @@ detached (#2240) and the generator's introspection moving into this project
 (#2289), the generator runs in the project's own environment instead, and the
 floor and `tests/test_config_import_floor.py` are gone (owner's choice, recorded
 on #2273). Function-local imports that kept `config_sections/` inside the floor
-(the `markdown_vault_mcp.git` edge in `_assembly.py`, the OKF edge in
+(the `markdown_vault_core.git` edge in `_assembly.py`, the OKF edge in
 `vault_settings.py`) stay: they also keep `import markdown_vault_mcp.config`
 cheap.
 

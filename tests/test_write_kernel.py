@@ -11,7 +11,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from markdown_vault_mcp.managers import _write_kernel as kernel
+from markdown_vault_core.managers import _write_kernel as kernel
 from tests.fixtures.permissions import encode_acl
 
 if TYPE_CHECKING:
@@ -229,7 +229,7 @@ def test_existing_file_keeps_private_mode_without_probe(
 @pytest.mark.parametrize("operation", ["write", "append", "attachment"])
 def test_writer_creates_with_default_acl(acl_directory: Path, operation: str) -> None:
     """All public creation paths share the corrected atomic-write primitive."""
-    from markdown_vault_mcp.vault import Vault, VaultSettings
+    from markdown_vault_core.vault import Vault, VaultSettings
 
     plain = acl_directory / "plain.md"
     plain.write_text("plain")

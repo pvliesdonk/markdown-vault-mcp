@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from markdown_vault_mcp._clock import SYSTEM_CLOCK, Clock
+from markdown_vault_core._clock import SYSTEM_CLOCK, Clock
 from tests.fixtures.clock import FakeClock
 from tests.fixtures.clock_contract import ClockContract
 

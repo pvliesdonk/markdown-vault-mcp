@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp._auth import build_bearer_auth, parse_bearer_tokens
 from markdown_vault_mcp.config_sections.server import ServerConfig
-from markdown_vault_mcp.exceptions import ConfigurationError
 
 #: Named in the parser's errors, never opened.
 _TOKENS_FILE = Path("/nonexistent/tokens.toml")

@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.git._engine import Conflict, Standing, Stored
-from markdown_vault_mcp.git.conflict import (
+from markdown_vault_core.git._engine import Conflict, Standing, Stored
+from markdown_vault_core.git.conflict import (
     ConflictNotResolved,
     Resolution,
     conflict_message,
@@ -170,7 +170,7 @@ def test_a_local_version_with_unreadable_frontmatter_is_kept_as_stored(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """New keys would push the author's own into the body (#2553)."""
-    with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
+    with caplog.at_level(logging.WARNING, logger="markdown_vault_core.git"):
         decided = _decide(
             Conflict("n.md", "contents", None, _OURS, _THEIRS),
             _UNREADABLE,
@@ -190,7 +190,7 @@ def test_a_local_version_with_unreadable_frontmatter_is_kept_as_stored(
 def test_a_remote_version_with_unreadable_frontmatter_stands_as_stored(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
+    with caplog.at_level(logging.WARNING, logger="markdown_vault_core.git"):
         decided = _decide(
             Conflict("n.md", "contents", None, _OURS, _THEIRS), b"ours\n", _UNREADABLE
         )

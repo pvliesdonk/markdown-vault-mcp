@@ -8,13 +8,13 @@ from datetime import timedelta
 import pytest
 from fastmcp import FastMCP
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp._tasks import (
     DEFAULT_TASK_RETENTION,
     _resolve_url_override,
     configure_task_backend,
 )
 from markdown_vault_mcp.config_sections.server import ServerConfig
-from markdown_vault_mcp.exceptions import ConfigurationError
 
 _AVAILABLE = "fastmcp.server.dependencies.is_docket_available"
 

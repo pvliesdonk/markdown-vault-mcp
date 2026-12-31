@@ -6,13 +6,13 @@ from typing import Literal
 
 import typer
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp._debug import maybe_start_debugpy
 from markdown_vault_mcp._http_path import normalise_http_path
 from markdown_vault_mcp._kv_store import build_event_store
 from markdown_vault_mcp._logging_setup import configure_logging_from_env
 from markdown_vault_mcp._serve import run_http
 from markdown_vault_mcp.config import _ENV_PREFIX, ProjectConfig
-from markdown_vault_mcp.exceptions import ConfigurationError
 
 app = typer.Typer(
     name="markdown-vault-mcp",
@@ -141,15 +141,15 @@ from typing import TYPE_CHECKING, Any, NamedTuple  # noqa: E402
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from markdown_vault_mcp.config_sections._assembly import VaultInstances
-    from markdown_vault_mcp.exceptions import (
+    from markdown_vault_core.exceptions import (
         StoreBusyError,
         StoreCorruptError,
         StoreIncompatibleError,
     )
-    from markdown_vault_mcp.managers.embedding_import import ImportReport
-    from markdown_vault_mcp.vault import Vault
-    from markdown_vault_mcp.vault_settings import VaultSettings
+    from markdown_vault_core.managers.embedding_import import ImportReport
+    from markdown_vault_core.vault import Vault
+    from markdown_vault_core.vault_settings import VaultSettings
+    from markdown_vault_mcp.config_sections._assembly import VaultInstances
 
 
 class _BuiltVault(NamedTuple):
@@ -207,7 +207,7 @@ def _build_vault(
             configured, for a dry run that writes nothing (#1505).
 
     Returns:
-        The constructed :class:`~markdown_vault_mcp.vault.Vault` (index not
+        The constructed :class:`~markdown_vault_core.vault.Vault` (index not
         built) with the collaborators built for it; call ``close()`` on the
         pair when done.
     """
@@ -215,12 +215,12 @@ def _build_vault(
     import os
     from pathlib import Path
 
+    from markdown_vault_core.vault import Vault
     from markdown_vault_mcp.config_sections._assembly import (
         source_dir_problem,
         to_vault_instances,
         to_vault_settings,
     )
-    from markdown_vault_mcp.vault import Vault
 
     # --source-dir overrides the env var: set it before from_env() reads it.
     # Deliberate process-env mutation — safe for a single-shot, single-threaded CLI.
@@ -301,14 +301,14 @@ def index(
     force: bool = typer.Option(False, help="Drop and rebuild the index from scratch."),
 ) -> None:
     """Build the full-text search index."""
-    from markdown_vault_mcp._http_logging import quiet_http_loggers
-    from markdown_vault_mcp.exceptions import (
+    from markdown_vault_core.exceptions import (
         EmbeddingsNotConfiguredError,
         EmbeddingsNotPublishedError,
         EmbeddingsRebuildFailedError,
         StoreBusyError,
         StoreOpenError,
     )
+    from markdown_vault_mcp._http_logging import quiet_http_loggers
 
     quiet_http_loggers()
     built = _build_owning_vault("admin index", source_dir, index_path)
@@ -379,7 +379,7 @@ def _build_owning_vault(
     Raises:
         typer.Exit: With code 1 when a store cannot be opened.
     """
-    from markdown_vault_mcp.exceptions import StoreBusyError, StoreOpenError
+    from markdown_vault_core.exceptions import StoreBusyError, StoreOpenError
 
     try:
         return _build_vault(source_dir, index_path, **options)
@@ -431,7 +431,7 @@ def _unusable_vectors_message(exc: StoreCorruptError | StoreIncompatibleError) -
     Returns:
         The ``ERROR:`` line for stderr.
     """
-    from markdown_vault_mcp.exceptions import StoreIncompatibleError
+    from markdown_vault_core.exceptions import StoreIncompatibleError
 
     if isinstance(exc, StoreIncompatibleError):
         remedy = "Search with the embedding settings that built them"
@@ -460,7 +460,7 @@ def _require_index_file(index_path: Path) -> None:
     Raises:
         typer.Exit: With code 1 when no file is at the path.
     """
-    from markdown_vault_mcp.utils.fs import path_exists
+    from markdown_vault_core.utils.fs import path_exists
 
     if not path_exists(index_path):
         typer.echo(
@@ -481,7 +481,7 @@ def _local_search(
     mode = arguments.get("mode")
     limit = arguments["limit"]
     folder = arguments["folder"]
-    from markdown_vault_mcp.exceptions import StoreCorruptError, StoreIncompatibleError
+    from markdown_vault_core.exceptions import StoreCorruptError, StoreIncompatibleError
 
     # An in-memory index is empty until built, so build it, keeping its state
     # in memory too: STATE_PATH may be a running server's (#1691). An on-disk
@@ -528,8 +528,8 @@ def _local_search(
         except (StoreCorruptError, StoreIncompatibleError) as exc:
             typer.echo(_unusable_vectors_message(exc), err=True)
             raise typer.Exit(code=1) from exc
+        from markdown_vault_core.okf import derive_annotation
         from markdown_vault_mcp._read_payloads import annotate_hits
-        from markdown_vault_mcp.okf import derive_annotation
 
         return annotate_hits(
             [asdict(r) for r in results],
@@ -557,12 +557,12 @@ def reindex(
     ),
 ) -> None:
     """Incrementally reindex the vault."""
-    from markdown_vault_mcp._http_logging import quiet_http_loggers
-    from markdown_vault_mcp.exceptions import (
+    from markdown_vault_core.exceptions import (
         EmbeddingsNotConfiguredError,
         StoreBusyError,
         StoreOpenError,
     )
+    from markdown_vault_mcp._http_logging import quiet_http_loggers
 
     quiet_http_loggers()
     built = _build_owning_vault("admin reindex", source_dir, index_path)
@@ -641,17 +641,17 @@ def embeddings_import(
     """Copy vectors from another store into the configured one, embedding only what it lacks."""
     from pathlib import Path
 
-    from markdown_vault_mcp._http_logging import quiet_http_loggers
-    from markdown_vault_mcp.exceptions import (
+    from markdown_vault_core.exceptions import (
         EmbeddingsNotPublishedError,
         EmbeddingsRebuildFailedError,
         StoreOpenError,
     )
-    from markdown_vault_mcp.managers.embedding_import import (
+    from markdown_vault_core.managers.embedding_import import (
         ImportRefused,
         ImportSource,
         import_embeddings,
     )
+    from markdown_vault_mcp._http_logging import quiet_http_loggers
 
     quiet_http_loggers()
     built = _build_owning_vault(

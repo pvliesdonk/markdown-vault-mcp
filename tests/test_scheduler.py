@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp._scheduler import THREAD_SCHEDULER, Debouncer
+from markdown_vault_core._scheduler import THREAD_SCHEDULER, Debouncer
 from tests.fixtures.scheduler import FakeScheduler
 from tests.fixtures.scheduler_contract import SchedulerContract, SchedulerUnderTest
 
@@ -120,7 +120,7 @@ class TestDebouncer:
 
         scheduler = FakeScheduler()
         debouncer = Debouncer(1.0, action, scheduler=scheduler, name="test")
-        with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp._scheduler"):
+        with caplog.at_level(logging.ERROR, logger="markdown_vault_core._scheduler"):
             debouncer.poke()
             scheduler.advance(1.0)
         assert [r.getMessage() for r in caplog.records] == [

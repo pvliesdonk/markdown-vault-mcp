@@ -9,11 +9,11 @@ from unittest.mock import Mock
 
 import pytest
 
-from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.git.bootstrap import RepoBootstrap
-from markdown_vault_mcp.git.health import SyncHealthTracker
-from markdown_vault_mcp.git.push_scheduler import PushBackendError, PushScheduler
-from markdown_vault_mcp.git.types import PUSH_OUTCOME_FAILED
+from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git.bootstrap import RepoBootstrap
+from markdown_vault_core.git.health import SyncHealthTracker
+from markdown_vault_core.git.push_scheduler import PushBackendError, PushScheduler
+from markdown_vault_core.git.types import PUSH_OUTCOME_FAILED
 from tests.fixtures.scheduler import FakeScheduler
 
 if TYPE_CHECKING:
@@ -201,7 +201,7 @@ def test_injected_startup_probe_avoids_git(
 def test_default_probe(
     absent_dir: Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
-    from markdown_vault_mcp.git import _cli_engine, push_scheduler
+    from markdown_vault_core.git import _cli_engine, push_scheduler
 
     if case == "missing":
         monkeypatch.setattr(
@@ -287,13 +287,13 @@ def test_startup_failure_preserves_scoped_write(
 ) -> None:
     from functools import partial
 
-    from markdown_vault_mcp._commit_scope import bound_commit_scope
-    from markdown_vault_mcp.write_callback import WriteCallbackDispatcher
+    from markdown_vault_core._commit_scope import bound_commit_scope
+    from markdown_vault_core.write_callback import WriteCallbackDispatcher
 
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(git_repo.parent))
     push = Mock(side_effect=ConnectionError("offline"))
     monkeypatch.setattr(
-        "markdown_vault_mcp.git.strategy.PushScheduler",
+        "markdown_vault_core.git.strategy.PushScheduler",
         partial(PushScheduler, push=push, has_unpushed=lambda _: True),
     )
     strategy = GitWriteStrategy(
@@ -330,12 +330,12 @@ def test_default_cli_startup_failure_does_not_set_pending(
 ) -> None:
     scheduler, _ = make_scheduler(absent_dir, has_unpushed=lambda _: True)
     monkeypatch.setattr(
-        "markdown_vault_mcp.git.push_scheduler._push",
+        "markdown_vault_core.git.push_scheduler._push",
         Mock(side_effect=subprocess.CalledProcessError(1, "git", stderr="rejected")),
     )
     scheduler.push_if_unpushed()
     push = Mock()
-    monkeypatch.setattr("markdown_vault_mcp.git.push_scheduler._push", push)
+    monkeypatch.setattr("markdown_vault_core.git.push_scheduler._push", push)
     scheduler.flush()
     push.assert_not_called()
 
@@ -347,14 +347,14 @@ def test_default_startup_oserror_propagates(
 ) -> None:
     scheduler, _ = make_scheduler(absent_dir)
     monkeypatch.setattr(
-        "markdown_vault_mcp.git.push_scheduler._has_unpushed_commits",
+        "markdown_vault_core.git.push_scheduler._has_unpushed_commits",
         Mock(side_effect=OSError("probe"))
         if site == "probe"
         else Mock(return_value=True),
     )
     if site == "push":
         monkeypatch.setattr(
-            "markdown_vault_mcp.git.push_scheduler._push",
+            "markdown_vault_core.git.push_scheduler._push",
             Mock(side_effect=OSError("push")),
         )
     with pytest.raises(OSError, match=site):

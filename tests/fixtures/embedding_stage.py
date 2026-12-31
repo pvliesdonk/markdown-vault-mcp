@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from markdown_vault_mcp.indexing._embedding_stage import EmbeddingStage
+from markdown_vault_core.indexing._embedding_stage import EmbeddingStage
 
 if TYPE_CHECKING:
     import pytest

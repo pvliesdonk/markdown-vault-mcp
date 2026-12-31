@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import pytest
 
-from markdown_vault_mcp.exceptions import EditConflictError, InvalidRequestError
-from markdown_vault_mcp.utils.text_edit import check_edit_target, edit_text
+from markdown_vault_core.exceptions import EditConflictError, InvalidRequestError
+from markdown_vault_core.utils.text_edit import check_edit_target, edit_text
 
 pytestmark = pytest.mark.small
 

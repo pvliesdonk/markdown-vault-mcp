@@ -11,6 +11,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from markdown_vault_core.query_types import NoteGrouping, NoteQuery
 from markdown_vault_mcp._read_payloads import (
     ReadPayloadError,
     SearchOptions,
@@ -19,7 +20,6 @@ from markdown_vault_mcp._read_payloads import (
     validate_query_payload,
     validate_search,
 )
-from markdown_vault_mcp.query_types import NoteGrouping, NoteQuery
 from tests.fixtures.hypothesis_budget import examples
 
 _HIT: dict[str, Any] = {"path": "a.md", "title": None, "score": 1.0}

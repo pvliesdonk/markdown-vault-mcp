@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.git.types import PUSH_OUTCOME_REMOTE_HAS_NEWER
+from markdown_vault_core.git.types import PUSH_OUTCOME_REMOTE_HAS_NEWER
 from tests.fixtures.git import _run_git
 
 if TYPE_CHECKING:

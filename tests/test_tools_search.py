@@ -16,12 +16,12 @@ from unittest.mock import call
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     EmbeddingsNotConfiguredError,
     ExactQueriesNotSupportedError,
     InvalidRequestError,
 )
-from markdown_vault_mcp.query_types import (
+from markdown_vault_core.query_types import (
     NoteAggregate,
     NoteCount,
     NoteGrouping,
@@ -31,7 +31,7 @@ from markdown_vault_mcp.query_types import (
     PathQuery,
     PathSearchResult,
 )
-from markdown_vault_mcp.types import GroupedResult, SectionHit
+from markdown_vault_core.types import GroupedResult, SectionHit
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:

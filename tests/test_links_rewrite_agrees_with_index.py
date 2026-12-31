@@ -32,10 +32,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.managers.document import DocumentManager
-from markdown_vault_mcp.scanner import HeadingChunker, extract_links, scan_directory
-from markdown_vault_mcp.utils.links import apply_link_replacement
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.managers.document import DocumentManager
+from markdown_vault_core.scanner import HeadingChunker, extract_links, scan_directory
+from markdown_vault_core.utils.links import apply_link_replacement
 from tests.fixtures.sizes import sized_lengths
 
 if TYPE_CHECKING:
