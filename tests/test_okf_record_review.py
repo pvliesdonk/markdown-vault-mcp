@@ -93,10 +93,9 @@ def test_the_write_is_not_stamped_as_a_change_of_content(documents: Mock) -> Non
 
 @pytest.mark.small
 def test_a_note_changed_since_it_was_reviewed_is_refused(documents: Mock) -> None:
+    writer = WriterFacet(documents)
     with pytest.raises(ConcurrentModificationError) as caught:
-        WriterFacet(documents).okf_record_review(
-            "note.md", etag="reviewed", reviewer="alice"
-        )
+        writer.okf_record_review("note.md", etag="reviewed", reviewer="alice")
 
     assert (caught.value.expected, caught.value.actual) == ("reviewed", _ETAG)
     documents.write.assert_not_called()
@@ -114,10 +113,9 @@ def test_a_note_changed_since_it_was_reviewed_is_refused(documents: Mock) -> Non
 def test_a_review_without_a_reviewer_or_a_text_is_refused(
     documents: Mock, etag: str | None, reviewer: str, told: str
 ) -> None:
+    writer = WriterFacet(documents)
     with pytest.raises(InvalidRequestError, match=told):
-        WriterFacet(documents).okf_record_review(
-            "note.md", etag=etag, reviewer=reviewer
-        )
+        writer.okf_record_review("note.md", etag=etag, reviewer=reviewer)
 
     documents.write.assert_not_called()
 
@@ -126,10 +124,9 @@ def test_a_review_without_a_reviewer_or_a_text_is_refused(
 def test_a_missing_note_takes_no_review(documents: Mock) -> None:
     documents.read.return_value = None
 
+    writer = WriterFacet(documents)
     with pytest.raises(DocumentNotFoundError):
-        WriterFacet(documents).okf_record_review(
-            "note.md", etag=_ETAG, reviewer="alice"
-        )
+        writer.okf_record_review("note.md", etag=_ETAG, reviewer="alice")
 
     documents.write.assert_not_called()
 
