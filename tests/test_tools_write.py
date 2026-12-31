@@ -15,7 +15,7 @@ from unittest.mock import call
 import pytest
 from fastmcp import Client
 
-from markdown_vault_core._identity import current_principal
+from markdown_vault_core._identity import Principal, current_principal
 from markdown_vault_core._okf_write import current_okf_intent
 from markdown_vault_core.conventions import ConventionEntry
 from markdown_vault_core.exceptions import (
@@ -233,6 +233,26 @@ async def test_a_change_is_made_in_the_name_of_the_caller(
     getattr(stub_tools.vault.writer, method).side_effect = record
     await stub_tools.call(tool, **needed)
     assert bound == [(True, change not in _TEXT)]
+
+
+@pytest.mark.small
+async def test_the_library_is_told_the_callers_name_and_email(
+    stub_tools: StubTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing else about the caller is the library's business (#3200)."""
+    monkeypatch.setattr(
+        "markdown_vault_mcp._tools.writer.resolve_mcp_principal",
+        lambda: Principal("u1", "Ann", "ann@example.com", "human"),
+    )
+    seen: list[Principal | None] = []
+
+    def record(*_: Any, **__: Any) -> Any:
+        seen.append(current_principal())
+        return DeleteResult("n/a.md")
+
+    stub_tools.vault.writer.delete.side_effect = record
+    await stub_tools.call("delete", path="n/a.md")
+    assert seen == [Principal(None, "Ann", "ann@example.com", "local")]
 
 
 @pytest.mark.small

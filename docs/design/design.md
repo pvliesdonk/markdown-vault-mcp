@@ -5074,10 +5074,20 @@ The split follows the [library north star](library-north-star.md):
 imports the server or its framework, not even inside a function;
 `tests/test_library_imports.py` checks that for every module the library reaches
 (#2018). Tokens, claim keys and service subjects are the server's, so the rules
-that read them live in the server (#3200). The write tools bind the result on a
-contextvar (`write_identity_scope()` in `_tools/writer.py`) around
-their `asyncio.to_thread` call, together with the OKF write intent whose
-actor derives from the **same** Principal. OKF uses the subject classification;
+that read them live in the server (#3200). The write tools name the result's
+name and email as the author of the change (`write_identity_scope()` in
+`_tools/writer.py`) around their `asyncio.to_thread` call, together with the OKF
+write intent whose actor derives from the **same** Principal.
+
+The library's operation for naming an author is `change_author(name=, email=)`
+(#3200), and the server uses it like any caller. It is a function and not a
+method of `Vault`, because who asks for a change holds for every vault written
+in the block. It names only the author of the recorded change: the
+[OKF north star](okf-north-star.md) keeps the requester apart from the writer of
+the text, so the operation never reaches a `generated` stamp. Blank parts count
+as left out, so a blank claim falls back to the configured identity.
+
+OKF uses the subject classification;
 Git independently uses the configured name/email claims or static fallback.
 
 Propagation to the deferred commit is **capture-at-fire**: the historical
@@ -8137,6 +8147,14 @@ plain callback that set the attribute (`ACCEPTS_BATCH_ATTR`), producing one
 commit subject of the form `<label>: N files` — or the single-file
 `<operation>: <path>` subject when the call staged exactly one path. Folder
 moves name their source and destination instead.
+
+A recorded change has one author. When a write in a group has another author than
+the one before it, the dispatcher first dispatches what the group holds and
+starts a new batch with the same label (#3200). Every item of a batch therefore
+has the same author, for a store and for a plain callback alike. A group in
+which two authors take turns becomes one change per turn: merging per author
+instead would reorder writes to the same file. The server never reaches this,
+because one tool call has one caller.
 
 The bytes a write stored travel with it through a third opt-in,
 `ACCEPTS_WRITTEN_BYTES_ATTR` (`accepts_written_bytes`, #2726), so whatever

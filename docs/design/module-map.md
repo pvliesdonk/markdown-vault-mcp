@@ -130,7 +130,7 @@ packages/markdown-vault-core/src/markdown_vault_core/
   _okf_write.py        -- OKF enforced-write runtime: contextvar actor + provenance stamp (#964)
   _okf_capabilities.py -- configured-versus-effective report of each OKF capability of the vault (stamp, index and log upkeep) with its reason (#1432)
   _okf_log_repair.py   -- exact-byte legacy log repair proposals, reviewed-etag binding and exclusive original retention (#1403); DocumentManager owns gated application, `admin repair-log` the operator entry
-  _identity.py         -- Principal write identity and its contextvar carry (#1160); library code, reads no request or token (#2018, #3200)
+  _identity.py         -- `change_author`, the supported way to name who makes a change (#3200), over the Principal write identity and its contextvar carry (#1160); library code, reads no request or token (#2018)
   summarizer.py        -- Summarizer ABC + OpenAI-compatible chat-completions backend (#915), SummarizerSettings and the factory that takes it (#3198)
   source_probe.py      -- FileSourceProbe: the file-backed SourceProbe, a stat classified by errno; present carries the content hash (#1785); FileContentEnumerator: the served notes and attachments, without vault metadata, and whether the walk was complete (#1442)
   vault.py             -- thin composition root: settings-only construction (#1225), lifecycle, wiring, facet accessors (index-write → indexing/coordinator.py); builds, owns and closes the no-history store of a vault given none (#2504)

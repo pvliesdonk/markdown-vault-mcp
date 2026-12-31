@@ -29,6 +29,7 @@ from markdown_vault_core._commit_scope import (
     current_folder_move,
     is_auxiliary_commit_write,
 )
+from markdown_vault_core._identity import change_author
 from markdown_vault_core.exceptions import InvalidRequestError
 from markdown_vault_core.write_callback import WriteCallbackDispatcher
 from markdown_vault_mcp._server_commit_scope import CommitScopeMiddleware
@@ -80,6 +81,25 @@ class _PrimaryRecorder(_BatchRecorder):
         assert all(len(item) == 4 for item in items)
         super().on_write_batch(items, tool_name)
         self.primary.append(primary_paths)
+
+
+class _AuthorRecorder(_BatchRecorder):
+    """Records who each write of a batch was made by."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.changes: list[tuple[str, list[tuple[str | None, str]]]] = []
+
+    def on_write_batch(self, items: Sequence[WriteBatchItem], tool_name: str) -> None:
+        self.changes.append(
+            (
+                tool_name,
+                [
+                    (who.display_name if who else None, path.name)
+                    for path, _, _, who in items
+                ],
+            )
+        )
 
 
 class _PlainRecorder:
@@ -235,6 +255,23 @@ class TestGrouping:
                     dispatcher.fire(Path("index.md"), "i", "write")
         dispatcher.close()
         assert seen == [roots if also == "maintenance" else None]
+
+    def test_a_write_by_another_author_starts_a_new_change(self) -> None:
+        """A change has one author, and the order of the writes is kept."""
+        recorder = _AuthorRecorder()
+        dispatcher = WriteCallbackDispatcher(recorder)
+        with dispatcher.group("import"):
+            for name, note in [("Ann", "a"), ("Ann", "b"), ("Bo", "a"), ("Ann", "c")]:
+                with change_author(name=name):
+                    dispatcher.fire(Path(f"/v/{note}.md"), "x", "write")
+            dispatcher.fire(Path("/v/d.md"), "x", "write")
+        dispatcher.close()
+        assert recorder.changes == [
+            ("import", [("Ann", "a.md"), ("Ann", "b.md")]),
+            ("import", [("Bo", "a.md")]),
+            ("import", [("Ann", "c.md")]),
+            ("import", [(None, "d.md")]),
+        ]
 
     def test_a_group_holds_no_write_to_another_vault(self) -> None:
         """Another vault's write is recorded at once, not held by this group."""
@@ -670,6 +707,34 @@ class TestBatchCommitsForReal:
         assert _subjects(repo)[0] == f"{operation}: note.md"
         assert len(_subjects(repo)) == before + 1
         assert _files_in_head(repo) == {"note.md", "index.md", "log.md"}
+
+    def test_the_author_of_a_change_is_not_the_writer_of_the_text(
+        self, tmp_path: Path
+    ) -> None:
+        """The commit names who asked; the OKF stamp does not (OKF north star)."""
+        from markdown_vault_core import Vault, VaultSettings
+        from markdown_vault_core.git._run import run_git
+
+        repo = _repo(tmp_path)
+        strategy = self._strategy(repo)
+        vault = Vault(
+            source_dir=repo,
+            settings=VaultSettings(read_only=False, okf_mode="on", okf_write=True),
+            on_write=strategy,
+        )
+        vault.index.build_index()
+        try:
+            with change_author(name="Ann", email="ann@example.com"):
+                vault.writer.write("a.md", "---\ntype: Note\n---\nText.\n")
+        finally:
+            vault.close()
+            strategy.close()
+
+        shown = run_git(str(repo), "log", "-1", "--format=%an <%ae>, %cn")
+        assert shown.strip() == "Ann <ann@example.com>, markdown-vault-mcp"
+        text = (repo / "a.md").read_text(encoding="utf-8")
+        assert "by: markdown-vault-mcp/" in text
+        assert "Ann" not in text
 
     @pytest.mark.parametrize("okf", [False, True])
     @pytest.mark.parametrize("backlinks", [False, True])

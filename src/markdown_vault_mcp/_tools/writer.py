@@ -34,7 +34,7 @@ from mcp.types import (
 )
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
-from markdown_vault_core._identity import bound_principal
+from markdown_vault_core import change_author
 from markdown_vault_core._okf_write import (
     OkfWriteIntent,
     okf_write_intent,
@@ -79,11 +79,10 @@ def write_identity_scope(*, okf_intent: bool = True) -> Iterator[None]:
     """Resolve the caller's identity once and bind it for a write (#1160).
 
     Resolves a :class:`~markdown_vault_core._identity.Principal` from the MCP
-    request context and binds it on the identity contextvar, so the write
-    path — and the write-callback dispatcher's ``fire()`` snapshot, which is
-    what carries it onto the commit thread (#1218) — sees it. Enter this
-    **before** the ``asyncio.to_thread`` call so the copied worker context
-    carries the binding.
+    request context and names it to the library as the author of the changes
+    made inside (:func:`~markdown_vault_core.change_author`). Enter this
+    **before** the ``asyncio.to_thread`` call, whose worker then runs under
+    the same author (#1218).
 
     Args:
         okf_intent: Also bind an :class:`~markdown_vault_core._okf_write.
@@ -91,11 +90,13 @@ def write_identity_scope(*, okf_intent: bool = True) -> Iterator[None]:
             for the content writes the OKF enforced-write enricher stamps
             (``write``/``edit`` operations). ``False`` for operations the
             enricher never stamps (delete, rename, move_folder, attachments),
-            which bind only the principal for git-commit attribution.
+            which name only the author of the change.
     """
     principal = resolve_mcp_principal()
     with contextlib.ExitStack() as stack:
-        stack.enter_context(bound_principal(principal))
+        stack.enter_context(
+            change_author(name=principal.display_name, email=principal.email)
+        )
         if okf_intent:
             actor = principal.okf_actor(package_version())
             stack.enter_context(okf_write_intent(OkfWriteIntent(actor=actor)))

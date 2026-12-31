@@ -1170,7 +1170,9 @@ class Vault:
         the block ends: those writes are recorded on their own. So are writes
         to another vault. A group opened inside a group is recorded as a
         change of its own. A pull or a history read during the block first
-        records what was written so far, which splits the group in two.
+        records what was written so far, which splits the group in two. So does
+        a write by another author, see
+        :func:`~markdown_vault_core.change_author`.
 
         On a vault without a store the block changes nothing, and neither does
         it for an ``on_write`` callback that did not set ``accepts_batch``.

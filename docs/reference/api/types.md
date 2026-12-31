@@ -168,8 +168,8 @@ A callback is any callable with those three parameters, and it opts into more by
 | Attribute set to `True` | What the callback then receives |
 |-------------------------|---------------------------------|
 | `accepts_old_path` | An `old_path` keyword on a rename: the path the file moved from |
-| `accepts_principal` | A `principal` keyword: the identity that made the write |
-| `accepts_batch` | One `on_write_batch(items, tool_name)` call for the writes of one [group](vault.md#recording-several-writes-as-one-change), where `tool_name` is the group's label. The callback has to define that method |
+| `accepts_principal` | A `principal` keyword: who made the write, when the write [named an author](vault.md#naming-who-makes-a-change). Its `display_name` and `email` are `None` where not given |
+| `accepts_batch` | One `on_write_batch(items, tool_name)` call for the writes of one [group](vault.md#recording-several-writes-as-one-change), where `tool_name` is the group's label. All items of one call have the same author. The callback has to define that method |
 | `accepts_primary_paths` | A `primary_paths` keyword on `on_write_batch` |
 | `accepts_written_bytes` | A `written_bytes` keyword on both calls, described below |
 
