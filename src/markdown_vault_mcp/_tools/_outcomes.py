@@ -18,8 +18,9 @@ tool under ``_tool_boundary.tool_boundary``:
   (``EmbeddingsRebuildFailedError``) tells it search by meaning is
   unavailable for now and to retry later, at WARNING (#1946);
 - a note whose content cannot be read as it stands, because its frontmatter
-  does not parse or it is not UTF-8 (``DocumentUnreadableError``), tells it
-  that calling again will not help, at ERROR (#3224).
+  does not parse, it is not UTF-8, or the revision asked for holds a Git LFS
+  pointer (``DocumentUnreadableError``), tells it that calling again will not
+  help, at ERROR (#3224).
 
 :func:`maps_library_outcomes` lets a test check that every tool carries it.
 
@@ -72,10 +73,11 @@ _TRANSIENT_INDEX = frozenset({"busy", "timeout"})
 
 
 def _unreadable_content(exc: DocumentUnreadableError) -> ToolError | None:
-    """Return the ``ToolError`` for content only a person can repair (#3224).
+    """Return the ``ToolError`` for content that no retry makes readable (#3224).
 
     Args:
-        exc: The signal, with what stopped the read as its cause.
+        exc: The signal, with what stopped the read as its cause, or marked
+            as a Git LFS pointer.
 
     Returns:
         The ``ToolError``, or ``None`` for any other cause: a file system that
@@ -86,6 +88,8 @@ def _unreadable_content(exc: DocumentUnreadableError) -> ToolError | None:
         problem = "its frontmatter does not parse"
     elif isinstance(exc.__cause__, UnicodeDecodeError):
         problem = "its text is not valid UTF-8"
+    elif exc.lfs_pointer:
+        problem = "that revision holds a Git LFS pointer in place of its text"
     else:
         return None
     logger.error("document_unreadable path=%s", exc.path, exc_info=exc)

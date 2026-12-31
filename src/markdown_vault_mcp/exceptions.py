@@ -139,11 +139,14 @@ class DocumentUnreadableError(MarkdownMCPError):
 
     Attributes:
         path: The vault-relative path that could not be read.
+        lfs_pointer: Whether the revision asked for holds a Git LFS pointer in
+            place of the note's text. Nothing is chained in that case.
     """
 
-    def __init__(self, path: str, reason: str) -> None:
+    def __init__(self, path: str, reason: str, *, lfs_pointer: bool = False) -> None:
         super().__init__(f"{path} exists but cannot be read: {reason}")
         self.path = path
+        self.lfs_pointer = lfs_pointer
 
 
 class ReadOnlyError(MarkdownMCPError):

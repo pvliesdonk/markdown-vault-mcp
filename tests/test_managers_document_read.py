@@ -145,8 +145,9 @@ class TestWholeNote:
         self, tmp_path: Path, raw: bytes, cause: type[Exception]
     ) -> None:
         """The cause decides what a tool advises, so it stays chained (#3224)."""
+        manager = document_manager(tmp_path, {"a.md": raw})
         with pytest.raises(DocumentUnreadableError, match=r"a\.md") as exc:
-            document_manager(tmp_path, {"a.md": raw}).read("a.md")
+            manager.read("a.md")
         assert isinstance(exc.value.__cause__, cause)
 
     @needs_permissions

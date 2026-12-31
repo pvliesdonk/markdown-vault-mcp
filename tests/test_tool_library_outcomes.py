@@ -96,27 +96,33 @@ def test_an_unavailable_vault_keeps_its_message_at_warning() -> None:
     assert str(err) == "The vault folder is empty."
 
 
-def _unreadable(cause: Exception) -> DocumentUnreadableError:
+def _unreadable(
+    cause: Exception | None, *, lfs_pointer: bool = False
+) -> DocumentUnreadableError:
     """Return the signal a read raises for *cause*, chained as a read does."""
-    exc = DocumentUnreadableError("a.md", "the reason a read gives")
+    exc = DocumentUnreadableError(
+        "a.md", "the reason a read gives", lfs_pointer=lfs_pointer
+    )
     exc.__cause__ = cause
     return exc
 
 
 @pytest.mark.parametrize(
-    ("cause", "said"),
+    ("exc", "said"),
     [
-        (yaml.YAMLError("bad alias"), "frontmatter"),
-        (UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid"), "UTF-8"),
+        (_unreadable(yaml.YAMLError("bad alias")), "frontmatter"),
+        (
+            _unreadable(UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid")),
+            "UTF-8",
+        ),
+        (_unreadable(None, lfs_pointer=True), "Git LFS pointer"),
     ],
-    ids=["frontmatter", "encoding"],
+    ids=["frontmatter", "encoding", "lfs pointer"],
 )
-def test_a_note_only_a_person_can_repair_is_not_worth_a_retry(
-    cause: Exception, said: str, caplog: pytest.LogCaptureFixture
+def test_content_no_retry_makes_readable_says_so(
+    exc: DocumentUnreadableError, said: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The content stays unreadable until someone changes the file (#3224)."""
-    exc = _unreadable(cause)
-
+    """The content stays unreadable until someone changes it (#3224)."""
     err = outcome_error(exc)
 
     assert err is not None

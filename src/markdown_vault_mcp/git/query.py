@@ -1339,6 +1339,7 @@ def _note_text(blob: bytes, path: str, where: str) -> str:
             f"{where} is stored in Git LFS, so the history holds a pointer "
             "rather than the note's text, and restoring that pointer would "
             "overwrite the note. The LFS object must be downloaded to read it.",
+            lfs_pointer=True,
         )
     return text
 
