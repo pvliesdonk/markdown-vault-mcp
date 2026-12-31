@@ -18,7 +18,7 @@ verified:
   - by: process:researching-references
     at: 2026-12-27T18:11:27+00:00
   - by: process:researching-references
-    at: 2026-12-31T18:34:33+00:00
+    at: 2026-12-31T18:45:01+00:00
 status: stable
 sources:
   - id: overview
@@ -69,6 +69,10 @@ sources:
     title: "GitHub Docs: Merging stacked pull requests"
     resource: https://github.com/github/docs/blob/4810584fb4e8cbac9a162cda0bdcad0b35de0dea/content/pull-requests/how-tos/merge-and-close-pull-requests/merging-stacked-pull-requests.md
     accessed: 2026-12-31
+  - id: docs-troubleshooting
+    title: "GitHub Docs: Troubleshooting stacked pull requests"
+    resource: https://github.com/github/docs/blob/4810584fb4e8cbac9a162cda0bdcad0b35de0dea/content/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-stacked-pull-requests.md
+    accessed: 2026-12-31
   - id: docs-managing
     title: "GitHub Docs: Managing stacked pull requests"
     resource: https://github.com/github/docs/blob/4810584fb4e8cbac9a162cda0bdcad0b35de0dea/content/pull-requests/how-tos/create-pull-requests/managing-stacked-pull-requests.md
@@ -103,10 +107,20 @@ requests were merged into an integration branch on 2026-12-27, and stack 3261
 (#3259, #3260 and #3263), which was rebased on GitHub and merged by auto-merge
 on 2026-12-31.
 
-GitHub's product documentation was read on 2026-12-31 for auto-merge, bypass,
-linear history and signing only. It contradicts the FAQ in the extension's own
-documentation, which still says that stacks have neither auto-merge nor bypass.
-On auto-merge, the merge of stack 3261 agrees with the product documentation.
+GitHub's product documentation was read on 2026-12-31. It contradicts the FAQ
+in the extension's own documentation, which still says that stacks have neither
+auto-merge nor bypass. On auto-merge, the merge of stack 3261 agrees with the
+product documentation. The other claims cited to that FAQ (`questions`) were
+compared with the product documentation on the same day:
+
+- It says the same on forks, reordering, the atomic merge, the squash commits,
+  the rebase after a partial merge, the requirements on every lower pull
+  request, a closed one in the middle, and rules and workflows running as if on
+  the trunk. [source: docs-reference] [source: docs-merging] [source:
+  docs-managing] [source: docs-troubleshooting]
+- It was not found to cover the limit of 100, the drafts `link` creates, the
+  `--onto` rebase on the server, or the `opened` event. Those rest on the
+  extension's documentation.
 
 ## Scope
 
@@ -380,7 +394,7 @@ On auto-merge, the merge of stack 3261 agrees with the product documentation.
   event never carries the `stack` object; a `stacked` action fires when it
   joins. [source: questions] (section "Why isn't the `stack` object in my
   `pull_request.opened` webhook?")
-- When the trunk or a lower branch has moved, "Rebase Stack" in the merge
+- When the trunk or a lower branch has moved, "Rebase stack" in the merge
   box rebases every unmerged branch, bottom first, onto the latest trunk and
   force-pushes them; CI runs again on each. [source: web-guide] (section
   "Rebasing from the UI")
