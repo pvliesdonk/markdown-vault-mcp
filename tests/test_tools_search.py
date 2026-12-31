@@ -47,6 +47,7 @@ _ITEM: NoteQueryItem = {
     "title": "A",
     "folder": "n",
     "frontmatter": {"tags": ["x"]},
+    "frontmatter_error": None,
     "modified_at": 1.5,
     "score": None,
 }

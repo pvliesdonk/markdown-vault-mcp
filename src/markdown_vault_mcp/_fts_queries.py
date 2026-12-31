@@ -212,6 +212,8 @@ class QueryExecutor:
                     "title": row["title"],
                     "folder": row["folder"],
                     "frontmatter": json.loads(row["frontmatter_json"] or "{}"),
+                    # Absent from an older index a read-only open cannot migrate.
+                    "frontmatter_error": dict(row).get("frontmatter_error"),
                     "modified_at": row["modified_at"],
                     "score": row["score"],
                 }

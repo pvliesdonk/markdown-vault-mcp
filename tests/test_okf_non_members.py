@@ -7,7 +7,7 @@ the bundle the server presents does not hold them.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -60,6 +60,17 @@ def test_hits_outside_the_bundle_get_no_annotation() -> None:
     assert "okf" not in hits[1]
 
 
+@pytest.mark.small
+def test_a_hit_with_unread_frontmatter_gets_no_annotation() -> None:
+    """#3258: the annotation would call it stable and not stale."""
+    hits: list[dict[str, Any]] = [
+        {"path": "a.md", "frontmatter": {}, "frontmatter_error": "line 2: bad"},
+        {"path": "b.md", "frontmatter": {}, "frontmatter_error": None},
+    ]
+    annotate_hits(hits, derive_annotation)
+    assert ["okf" in hit for hit in hits] == [False, True]
+
+
 @pytest.mark.medium
 def test_read_annotates_members_only(bundle: Vault) -> None:
     assert "okf" in read_payload(bundle, "member.md")
@@ -75,6 +86,8 @@ async def test_attach_okf_reads_the_payload_path(bundle: Vault) -> None:
     hidden = await attach_okf(bundle, {"path": ".drafts/x.md"}, {"type": "Note"})
     assert "okf" in member
     assert "okf" not in hidden
+    unread = {"path": "member.md", "frontmatter_error": "line 2: bad"}
+    assert "okf" not in await attach_okf(bundle, unread, {})
 
 
 @pytest.mark.medium

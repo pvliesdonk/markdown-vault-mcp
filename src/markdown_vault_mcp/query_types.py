@@ -123,6 +123,7 @@ class NoteQueryItem(TypedDict):
     title: str
     folder: str
     frontmatter: dict[str, Any]
+    frontmatter_error: str | None
     modified_at: float
     score: float | None
     sections: NotRequired[list[NoteSection]]

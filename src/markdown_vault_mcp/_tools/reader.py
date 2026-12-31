@@ -102,6 +102,9 @@ def register(mcp: FastMCP) -> None:
               hybrid); not comparable across modes.
             - search_type (str): `"keyword"`, `"semantic"`, or `"hybrid"`.
             - frontmatter (dict): Parsed YAML frontmatter of the document.
+            - frontmatter_error (str | None): Why the frontmatter could not be read,
+              as read gives it; frontmatter is then empty. Null for any other note.
+              Such a hit has no `okf` dict.
             - okf (dict, optional): OKF read annotation: present only when
               the vault is an active OKF bundle. Carries `type` (when
               declared), `status` (defaults to `"stable"`), `stale`
@@ -711,6 +714,8 @@ def register(mcp: FastMCP) -> None:
               scores), 0.0-1.0; higher = more similar.
             - search_type (str): Always `"semantic"`.
             - frontmatter (dict): Parsed YAML frontmatter.
+            - frontmatter_error (str | None): Why the frontmatter could not be read,
+              as read gives it; frontmatter is then empty. Null for any other note.
             - sections (list[dict]): Up to chunks_per_file best-matching
               sections, each with:
 
@@ -933,6 +938,8 @@ def register(mcp: FastMCP) -> None:
             - title (str): Document title.
             - folder (str): Parent folder path.
             - frontmatter (dict): Parsed YAML frontmatter.
+            - frontmatter_error (str | None): Why the frontmatter could not be read,
+              as read gives it; frontmatter is then empty. Null for any other note.
             - modified_at (float): Unix timestamp of last modification.
             - backlinks (list): Documents linking to this note. List of dicts,
               each with:
@@ -964,6 +971,8 @@ def register(mcp: FastMCP) -> None:
                 of the best matching section.
               - search_type (str): Always `"semantic"`.
               - frontmatter (dict): Parsed YAML frontmatter.
+              - frontmatter_error (str | None): Why the frontmatter could not be read,
+                as read gives it; frontmatter is then empty. Null for any other note.
               - sections (list): Single best-matching section, each with
                 heading (str|null), content (str), score (float).
                 Call get_similar(path, chunks_per_file=N) for more sections.
@@ -981,7 +990,8 @@ def register(mcp: FastMCP) -> None:
               (type, status, stale, trust_tier for recorded review metadata,
               freshness, review, review_applicability, attribution,
               generation, sources_count, and superseded_by on a deprecated
-              note). Present only when the vault is an active OKF bundle.
+              note). Present only when the vault is an active OKF bundle and
+              frontmatter_error is null.
 
             Index freshness is reported out-of-band in the response's
             `_meta.index_stale` field: True when the IndexWriter had

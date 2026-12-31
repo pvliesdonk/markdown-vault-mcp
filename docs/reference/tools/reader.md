@@ -45,6 +45,9 @@ List of result dicts ranked by file relevance. Each contains:
   hybrid); not comparable across modes.
 - `search_type` (str): `"keyword"`, `"semantic"`, or `"hybrid"`.
 - frontmatter (dict): Parsed YAML frontmatter of the document.
+- `frontmatter_error` (str | None): Why the frontmatter could not be read,
+  as read gives it; frontmatter is then empty. Null for any other note.
+  Such a hit has no `okf` dict.
 - okf (dict, optional): OKF read annotation: present only when
   the vault is an active OKF bundle. Carries `type` (when
   declared), `status` (defaults to `"stable"`), `stale`
@@ -499,6 +502,8 @@ List of result dicts ranked by file similarity. Each contains:
   scores), 0.0-1.0; higher = more similar.
 - `search_type` (str): Always `"semantic"`.
 - frontmatter (dict): Parsed YAML frontmatter.
+- `frontmatter_error` (str | None): Why the frontmatter could not be read,
+  as read gives it; frontmatter is then empty. Null for any other note.
 - sections (list[dict]): Up to `chunks_per_file` best-matching
   sections, each with:
 
@@ -632,6 +637,8 @@ Dict with the note context. Fields:
 - title (str): Document title.
 - folder (str): Parent folder path.
 - frontmatter (dict): Parsed YAML frontmatter.
+- `frontmatter_error` (str | None): Why the frontmatter could not be read,
+  as read gives it; frontmatter is then empty. Null for any other note.
 - `modified_at` (float): Unix timestamp of last modification.
 - backlinks (list): Documents linking to this note. List of dicts,
   each with:
@@ -663,6 +670,8 @@ Dict with the note context. Fields:
     of the best matching section.
   - `search_type` (str): Always `"semantic"`.
   - frontmatter (dict): Parsed YAML frontmatter.
+  - `frontmatter_error` (str | None): Why the frontmatter could not be read,
+    as read gives it; frontmatter is then empty. Null for any other note.
   - sections (list): Single best-matching section, each with
     heading (str|null), content (str), score (float).
     Call `get_similar`(path, `chunks_per_file`=N) for more sections.
@@ -680,7 +689,8 @@ Dict with the note context. Fields:
   (type, status, stale, `trust_tier` for recorded review metadata,
   freshness, review, `review_applicability`, attribution,
   generation, `sources_count`, and `superseded_by` on a deprecated
-  note). Present only when the vault is an active OKF bundle.
+  note). Present only when the vault is an active OKF bundle and
+  `frontmatter_error` is null.
 
 Index freshness is reported out-of-band in the response's
 `_meta.index_stale` field: True when the IndexWriter had
@@ -902,7 +912,10 @@ writes can move notes between pages. Use read to retrieve full note content.
 
 Exact total, items, offset, limit, truncation and `index_stale`. Metadata
 scope omits sections; body/all include bounded snippets. Active OKF
-bundles annotate each item. `index_stale` mirrors response _meta.
+bundles annotate each item. `frontmatter_error` says why an item's
+frontmatter could not be read; it is null for any other note, and an
+item with a reason has no annotation. `index_stale` mirrors response
+_meta.
 
 <!-- DOMAIN-EXAMPLE-query_documents-START -->
 Page through notes tagged `release`, with metadata only:

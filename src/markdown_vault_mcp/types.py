@@ -237,6 +237,9 @@ class GroupedResult:
             in document order — the ``section_id`` key gives a fully
             deterministic order even when chunks share a ``start_line``
             (e.g. word-split fragments of one oversize source line).
+        frontmatter_error: Why the note's frontmatter could not be read, as
+            :attr:`NoteContent.frontmatter_error` gives it; ``None`` for
+            every other note (#3258).
     """
 
     path: str
@@ -246,6 +249,7 @@ class GroupedResult:
     search_type: Literal["keyword", "semantic", "hybrid"]
     frontmatter: dict[str, Any]
     sections: list[SectionHit]
+    frontmatter_error: str | None = None
 
 
 @dataclass
@@ -868,6 +872,9 @@ class NoteContext:
             exactly one section (chunks_per_file=1 by default).
         folder_notes: Paths of other notes in the same folder (up to 20).
         tags: Tag values for each indexed frontmatter field.
+        frontmatter_error: Why the note's frontmatter could not be read, as
+            :attr:`NoteContent.frontmatter_error` gives it; ``None`` for
+            every other note (#3258).
     """
 
     path: str
@@ -880,6 +887,7 @@ class NoteContext:
     similar: list[GroupedResult]
     folder_notes: list[str]
     tags: dict[str, list[str]]
+    frontmatter_error: str | None = None
 
 
 @dataclass
