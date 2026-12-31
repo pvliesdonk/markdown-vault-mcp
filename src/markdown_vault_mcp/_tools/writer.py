@@ -350,6 +350,7 @@ def register(mcp: FastMCP) -> None:
         frontmatter: dict[str, Any] | None = None,
         content_base64: str = "",
         if_match: str | None = None,
+        config: ProjectConfig = Depends(get_config),
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
         """Create a note or attachment, or replace one whole; returns its path and
@@ -425,7 +426,7 @@ def register(mcp: FastMCP) -> None:
                 raise InvalidRequestError(
                     f"Invalid base64 in content_base64: {exc}"
                 ) from exc
-            cap_mb = vault.max_attachment_size_mb
+            cap_mb = config.content.max_attachment_size_mb
             if cap_mb > 0 and len(raw_bytes) > int(cap_mb * 1024 * 1024):
                 raise InvalidRequestError(
                     f"Attachment {path!r} is {len(raw_bytes):,} bytes, over the "
@@ -445,7 +446,7 @@ def register(mcp: FastMCP) -> None:
         # OKF_WRITE is on; both values ride contextvars into the to_thread
         # worker, where the enricher runs and the dispatcher snapshots the
         # principal for the git commit.
-        report = vault.report_unresolved_links
+        report = config.report_unresolved_links
         with write_identity_scope():
             result = await asyncio.to_thread(
                 vault.writer.write,
@@ -479,6 +480,7 @@ def register(mcp: FastMCP) -> None:
         if_match: str | None = None,
         line_start: int | None = None,
         line_end: int | None = None,
+        config: ProjectConfig = Depends(get_config),
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
         """Replace text in an existing note, chosen by an exact old_text, by a range of
@@ -534,7 +536,7 @@ def register(mcp: FastMCP) -> None:
             `MCPError`: If if_match is provided and the file has been modified
                 (ConcurrentModificationError).
         """
-        report = vault.report_unresolved_links
+        report = config.report_unresolved_links
         try:
             with write_identity_scope():
                 result = await asyncio.to_thread(
@@ -580,6 +582,7 @@ def register(mcp: FastMCP) -> None:
         content: str,
         if_match: str | None = None,
         create_if_missing: bool = False,
+        config: ProjectConfig = Depends(get_config),
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
         """Add text to the end of an existing note without reading it first.
@@ -627,7 +630,7 @@ def register(mcp: FastMCP) -> None:
             `MCPError`: If if_match is provided and the file has been modified
                 (ConcurrentModificationError).
         """
-        report = vault.report_unresolved_links
+        report = config.report_unresolved_links
         with write_identity_scope():
             result = await asyncio.to_thread(
                 vault.writer.append,
@@ -955,6 +958,7 @@ def register(mcp: FastMCP) -> None:
         frontmatter: dict[str, Any] | None = None,
         if_match: str | None = None,
         timeout_s: float = 30.0,
+        config: ProjectConfig = Depends(get_config),
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
         """Download a URL on the server and save it in the vault as a note or
@@ -1025,11 +1029,8 @@ def register(mcp: FastMCP) -> None:
         # positive-max_bytes validation on every attachment fetch.
         is_markdown = is_note(path)
         await asyncio.to_thread(vault.writer.check_target, path)
-        cap_bytes = (
-            0
-            if is_markdown or vault.max_attachment_size_mb <= 0
-            else int(vault.max_attachment_size_mb * 1024 * 1024)
-        )
+        cap_mb = config.content.max_attachment_size_mb
+        cap_bytes = 0 if is_markdown or cap_mb <= 0 else int(cap_mb * 1024 * 1024)
         capped = cap_bytes > 0
         max_bytes = cap_bytes if capped else _FETCH_UNCAPPED_BYTES
 

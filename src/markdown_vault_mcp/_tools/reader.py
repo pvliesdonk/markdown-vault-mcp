@@ -10,12 +10,13 @@ from fastmcp.dependencies import Depends
 from markdown_vault_mcp._cli_read import read_payload
 from markdown_vault_mcp._tool_boundary import tool_boundary
 from markdown_vault_mcp._tools._outcomes import library_outcomes
+from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.utils.serialization import toc_payload
 from markdown_vault_mcp.vault import Vault
 
 from .._icons import _TOOL_ICONS
 from .._server_queryable import needs_queryable
-from ..domain import get_vault
+from ..domain import get_config, get_vault
 from ._common import (
     _maybe_wait_for_drain,
     _staleness_result,
@@ -174,6 +175,7 @@ def register(mcp: FastMCP) -> None:
         section: str | None = None,
         revision: str | None = None,
         include_content: bool = True,
+        config: ProjectConfig = Depends(get_config),
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
         """Return a note's text, frontmatter and etag, or an attachment's bytes as
@@ -251,6 +253,7 @@ def register(mcp: FastMCP) -> None:
             read_payload,
             vault,
             path,
+            max_attachment_size_mb=config.content.max_attachment_size_mb,
             section=section,
             revision=revision,
             include_content=include_content,

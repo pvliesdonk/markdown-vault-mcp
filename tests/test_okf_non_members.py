@@ -62,11 +62,11 @@ def test_hits_outside_the_bundle_get_no_annotation() -> None:
 
 @pytest.mark.medium
 def test_read_annotates_members_only(bundle: Vault) -> None:
-    assert "okf" in read_payload(bundle, "member.md")
+    assert "okf" in read_payload(bundle, "member.md", max_attachment_size_mb=1.0)
     # A non-member dot path is not readable by a client at all (#2602).
     for path in (".drafts/hidden.md", "notes/.wip.md"):
         with pytest.raises(DocumentNotFoundError):
-            read_payload(bundle, path)
+            read_payload(bundle, path, max_attachment_size_mb=1.0)
 
 
 @pytest.mark.medium

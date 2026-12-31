@@ -195,7 +195,7 @@ async def test_a_link_report_that_could_not_be_made_is_told(
     stub_tools: StubTools, change: str
 ) -> None:
     tool, needed, method, answer = _CHANGES[change]
-    stub_tools.vault.report_unresolved_links = True
+    stub_tools.configure(report_unresolved_links=True)
     asked = getattr(stub_tools.vault.writer, method)
     asked.return_value = answer
     result = await stub_tools.call(tool, **needed)
@@ -304,7 +304,7 @@ async def test_an_attachment_is_written_up_to_the_cap(
     stub_tools: StubTools, cap: int, size: int, written: bool
 ) -> None:
     vault = stub_tools.vault
-    vault.max_attachment_size_mb = cap / 1024 / 1024
+    stub_tools.configure(max_attachment_size_mb=cap / 1024 / 1024)
     vault.writer.write_attachment.return_value = WriteResult("p.png", created=True)
     raw = base64.b64encode(b"x" * size).decode("ascii")
     result = await stub_tools.call("write", path="p.png", content_base64=raw)

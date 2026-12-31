@@ -96,8 +96,8 @@ def bundle(tmp_path: Path) -> Iterator[Vault]:
 
 @pytest.mark.medium
 def test_read_gives_the_replacement_path(bundle: Vault) -> None:
-    okf = read_payload(bundle, "metrics/old.md")["okf"]
+    okf = read_payload(bundle, "metrics/old.md", max_attachment_size_mb=1.0)["okf"]
     assert okf["superseded_by"] == "metrics/gross-margin.md"
-    assert read_payload(bundle, okf["superseded_by"])["path"] == (
-        "metrics/gross-margin.md"
-    )
+    assert read_payload(bundle, okf["superseded_by"], max_attachment_size_mb=1.0)[
+        "path"
+    ] == ("metrics/gross-margin.md")

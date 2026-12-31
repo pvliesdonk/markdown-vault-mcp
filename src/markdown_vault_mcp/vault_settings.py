@@ -150,12 +150,6 @@ class VaultSettings:
             existing file without an *if_match* etag raises
             :exc:`~markdown_vault_mcp.exceptions.DocumentExistsError`
             (default ``False``, i.e. writes overwrite unconditionally).
-        report_unresolved_links: When ``True``, the ``write`` / ``edit`` /
-            ``append`` MCP tools add ``unresolved_links`` to their response:
-            the links the call added that ``get_broken_links`` reports
-            (default ``False``, #1725).  Read by the tool layer through
-            :attr:`~markdown_vault_mcp.vault.Vault.report_unresolved_links`;
-            library callers ask per call instead.
         state_path: Path to the hash-state JSON file used by
             :class:`~markdown_vault_mcp.tracker.ChangeTracker`.  Defaults to
             ``{index file name}.state.json`` beside ``index_path``, and to
@@ -185,9 +179,6 @@ class VaultSettings:
             targets are attachment references rather than note links
             (#1333), so it is recorded as index provenance and a change
             rebuilds the index once.
-        max_attachment_size_mb: Attachment context-size cap in megabytes,
-            enforced by the ``read`` / ``write`` / ``fetch`` MCP tools (not by
-            the vault library). ``0`` disables the limit (default ``1.0``).
         max_note_read_bytes: Maximum bytes returned by full-document reads.
             ``0`` disables the limit (default ``262144``, i.e. 256 KB).
         chunks_per_file: Search results kept per file before grouping.
@@ -273,7 +264,6 @@ class VaultSettings:
     embedding_postgres_statement_timeout_s: float = 30.0
     read_only: bool = True
     write_protect_existing: bool = False
-    report_unresolved_links: bool = False
     state_path: Path | None = None
     indexed_frontmatter_fields: Sequence[str] | None = None
     required_frontmatter: Sequence[str] | None = None
@@ -281,7 +271,6 @@ class VaultSettings:
     exclude_patterns: Sequence[str] | None = None
     no_access_patterns: Sequence[str] | None = None
     attachment_extensions: Sequence[str] | None = None
-    max_attachment_size_mb: float = 1.0
     max_note_read_bytes: int = 262144
     chunks_per_file: int = 2
     snippet_words: int = 200
