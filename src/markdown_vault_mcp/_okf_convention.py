@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING
 from markdown_vault_mcp._commit_scope import auxiliary_commit_writes
 from markdown_vault_mcp._okf_write import current_okf_intent, okf_write_suppressed
 from markdown_vault_mcp.exceptions import InvalidRequestError, VaultUnavailableError
+from markdown_vault_mcp.managers.document import require_frontmatter
 from markdown_vault_mcp.okf import (
     OKF_LOG_TITLE,
     ReservedFrontmatterPolicy,
@@ -536,7 +537,7 @@ class ConventionMaintainer:
             # log and clobber each other's bullet (lost update). write()
             # re-enters this same re-entrant lock.
             with self._write_lock:
-                existing = self._doc_mgr.read(log_path)
+                existing = require_frontmatter(self._doc_mgr.read(log_path))
                 body = (
                     strip_frontmatter_block(existing.content)
                     if existing is not None

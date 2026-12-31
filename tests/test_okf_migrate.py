@@ -206,6 +206,18 @@ class TestConvertLinks:
         assert "[target](/target.md)" in read.content
         assert "[[target]]" not in read.content
 
+    def test_a_note_broken_since_it_was_indexed_is_left_alone(
+        self, vault: Vault, source_dir: Path
+    ) -> None:
+        """#3253: its links were judged from a text it no longer has."""
+        _write(vault, "target.md", "# Target\n")
+        _write(vault, "note.md", "See [[target]].\n")
+        broken = "---\nup: [open [[target]]\n---\nSee [[target]].\n"
+        (source_dir / "note.md").write_text(broken, encoding="utf-8")
+        with pytest.raises(DocumentUnreadableError):
+            vault.writer.okf_convert_links()
+        assert (source_dir / "note.md").read_text(encoding="utf-8") == broken
+
     def test_unresolvable_wikilink_skipped(self, vault: Vault) -> None:
         _write(vault, "note.md", "# Note\nSee [[ghost]].\n")
         result = vault.writer.okf_convert_links()
@@ -847,6 +859,7 @@ class TestReservedFilesUnderRequiredFrontmatter:
 
 
 _UNREADABLE = b"# caf\xe9 log\n"  # not UTF-8: exists, but cannot be read
+_BROKEN_BLOCK = b"---\ntitle: [unclosed\n---\n# Old\n"
 
 
 @pytest.mark.medium
@@ -862,14 +875,16 @@ class TestUnreadableReservedFiles:
             vault.writer.okf_seed_log(folder="guides")
         assert (source_dir / "guides" / "log.md").read_bytes() == _UNREADABLE
 
+    @pytest.mark.parametrize("raw", [_UNREADABLE, _BROKEN_BLOCK])
     def test_generate_index_refuses_an_unreadable_index(
-        self, vault: Vault, source_dir: Path
+        self, vault: Vault, source_dir: Path, raw: bytes
     ) -> None:
+        """``read`` returns a broken block as text, which must not be lost (#3253)."""
         (source_dir / "guides").mkdir()
-        (source_dir / "guides" / "index.md").write_bytes(_UNREADABLE)
+        (source_dir / "guides" / "index.md").write_bytes(raw)
         with pytest.raises(DocumentUnreadableError):
             vault.writer.okf_generate_index(folder="guides")
-        assert (source_dir / "guides" / "index.md").read_bytes() == _UNREADABLE
+        assert (source_dir / "guides" / "index.md").read_bytes() == raw
 
 
 @pytest.mark.small

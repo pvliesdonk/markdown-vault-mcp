@@ -907,7 +907,9 @@ def parse_frontmatter(text: str) -> frontmatter.Post:
     first, as OKF's own parser does (#2452). A
     YAML failure propagates as the ``yaml.YAMLError`` it already was; every
     other handler's failure — all of them ``ValueError`` subclasses — is
-    re-raised as :class:`MalformedFrontmatterError`, which is one.
+    re-raised as :class:`MalformedFrontmatterError`, which is one. So is the
+    ``AttributeError`` PyYAML raises for a value that does not fit its type
+    tag, such as a ``!!timestamp`` that is no timestamp (#3253).
 
     Args:
         text: Raw markdown text, frontmatter block included.
@@ -932,12 +934,43 @@ def parse_frontmatter(text: str) -> frontmatter.Post:
         # yaml.YAMLError is not a ValueError, so it is never caught here and
         # reaches the caller unchanged.
         raise MalformedFrontmatterError(str(exc)) from exc
+    except AttributeError as exc:
+        # PyYAML's own message names its internals, so it stays the cause.
+        raise MalformedFrontmatterError(
+            "a value does not fit its type tag, such as a !!timestamp that is no date"
+        ) from exc
     if not metadata:
         # frontmatter.parse drops a list or a sentence without a word (#3071).
         block = leading_block(text)
         if block is not None and block.kind == "text":
             return _without_frontmatter(text)
     return _post(content, metadata, handler)
+
+
+def frontmatter_error_reason(exc: yaml.YAMLError) -> str:
+    """Say on one line what :func:`parse_frontmatter` could not read (#3253).
+
+    Args:
+        exc: The error it raised.
+
+    Returns:
+        The parser's reason. For YAML it opens with the line of the file the
+        parser stopped at, and names the line where the value it was reading
+        began when that is an earlier one.
+    """
+    problem = getattr(exc, "problem", None)
+    mark = getattr(exc, "problem_mark", None)
+    if not problem or mark is None:
+        return " ".join(str(exc).split())
+    # A mark counts from 0. The text it counts in starts with the line break
+    # after the opening delimiter, so its lines are the file's lines.
+    reason = f"line {mark.line + 1}: {problem}"
+    if exc_context := getattr(exc, "context", None):
+        reason += f" {exc_context}"
+        start = getattr(exc, "context_mark", None)
+        if start is not None and start.line < mark.line:
+            reason += f" that starts on line {start.line + 1}"
+    return reason
 
 
 def _without_frontmatter(text: str) -> frontmatter.Post:

@@ -205,11 +205,25 @@ text, in every vault: it is indexed, and a tool that writes the note back
 keeps it (account holder, 30 December 2026, #3071). An empty or comment-only
 block stays frontmatter without keys. A block that does not parse stays
 unreadable frontmatter, because nothing tells a typing error in properties
-from prose that is not valid YAML. The OKF audit still reports a list or a
-sentence there as `unparseable_frontmatter`: OKF 0.3 §4 asks the block to be
-a mapping, and another consumer of the bundle reads it as frontmatter. For
-the same reason a folder `index.md` that opens so still counts as frontmatter
-there (`index_frontmatter`) and as a nested bundle root.
+from prose that is not valid YAML. `read()` returns such a note whole, block
+included, with no properties and the parser's reason in `frontmatter_error`,
+so that an agent can see what to repair (account holder, 31 December 2026,
+#3253). A caller that rewrites a file from what it read, or judges it by its
+properties, passes the note through `managers.document.require_frontmatter`,
+which refuses it: the OKF index, log and link tools, and `okf_navigation`.
+Its title is the first heading in the file, one inside the block included: a
+heading in prose and a YAML comment look the same there, and the server does
+not guess which it was. `summarize` works from the text, so it includes the
+note. The `okf` annotation is left out, because it would report every record
+as missing. A value that does not fit its type tag, such as a `!!timestamp`
+that is no timestamp, can fail in PyYAML with an `AttributeError`;
+`parse_frontmatter` turns that into the same error as any other bad block.
+
+The OKF audit still reports a list or a sentence between two `---` lines as
+`unparseable_frontmatter`: OKF 0.3 §4 asks the block to be a mapping, and
+another consumer of the bundle reads it as frontmatter. For the same reason
+a folder `index.md` that opens so still counts as frontmatter there
+(`index_frontmatter`) and as a nested bundle root.
 
 Content writes serialize supplied frontmatter in caller insertion order,
 including nested mappings and mappings inside lists. Edit, append, OKF
@@ -1549,7 +1563,7 @@ boundary itself. `library_outcomes` raises each "change the request" and
 store could not read in full under a generated listing, #1442), whose
 message tells the model to retry later or tell the user. A
 `DocumentUnreadableError` caused by the note's content, frontmatter that does
-not parse, bytes that are not UTF-8 or a Git LFS pointer at a revision, becomes a `ToolError` at ERROR that
+not parse where the caller needs it, bytes that are not UTF-8 or a Git LFS pointer at a revision, becomes a `ToolError` at ERROR that
 names the problem and says that calling again will not help, and is logged as
 `document_unreadable` with the traceback (#3224). It is still the server
 failing: only the advice differs, because the content stays as it is until
@@ -1592,7 +1606,7 @@ operator learns why the note was left out.
 | `SummarizeTimeoutError` | `summarize()` | The summarization backend outran its per-request budget; the caller can ask for less. A subclass of `InvalidRequestError` and of `RuntimeError`, the type a timeout had before (#1608) |
 | `NoteTooLargeError` | `read()` | A whole-note read is over `max_note_read_bytes`; the caller can read by section. A subclass of `InvalidRequestError`, with its own type so `summarize()` can report the skip's reason (#1637) |
 | `None` return | `read()` | No file at the path: it escapes `source_dir`, does not exist, or is not a regular file |
-| `DocumentUnreadableError` | `read()`, revision reads | The file exists but cannot be read: a failed stat or read, invalid UTF-8, or frontmatter that does not parse. At a revision: invalid UTF-8, or a Git LFS pointer in place of the note, marked `lfs_pointer`. Any other cause is chained (#1608) |
+| `DocumentUnreadableError` | `read()`, revision reads | The file exists but cannot be read: a failed stat or read, invalid UTF-8, or, for a section read, frontmatter that does not parse (a whole note is returned with `frontmatter_error`, #3253). At a revision: invalid UTF-8, or a Git LFS pointer in place of the note, marked `lfs_pointer`. Any other cause is chained (#1608) |
 | `IndexUnavailableError` | Queries and mutations that need the FTS index | The index was never built or its build failed (`reason` `never_built`, `build_failed`), or waiting for a build timed out (`timeout`). The tool layer adds `busy` and `broken` for SQLite errors |
 | `StoreIncompatibleError`, `StoreCorruptError` | `search()` (semantic/hybrid mode), `get_similar()` | The stored vectors were embedded with another provider, model, variant, text format or dimension, or are corrupt, and the vault was built with `owns_index_files=False` or handed the store (`vector_store=`), so they are left as they are instead of rebuilt; only the CLI `search` builds one so. The store's own open outcome, raised as it is (#1734, #1778). Not a `ValueError`: `get_context()` and the graph view catch `StoreOpenError` explicitly to leave their similar notes and semantic edges out instead of failing |
 
@@ -3178,6 +3192,7 @@ class NoteContent:
     frontmatter: dict[str, Any]
     modified_at: float
     etag: str                         # SHA256 hex of raw file bytes; use as if_match
+    frontmatter_error: str | None = None  # why the block did not parse (#3253)
 
 @dataclass
 class NoteInfo:
@@ -5469,10 +5484,11 @@ live under `stores/`.
   - A folder with an `index.md` gets it as written (`source="authored"`,
     the whole file, frontmatter included, no `entries`), read through
     `ReaderFacet.read`, so `read`'s refusals apply: an `index.md` that
-    exists but cannot be read or whose frontmatter does not parse raises
-    `DocumentUnreadableError`, and one over `MAX_NOTE_READ_BYTES` raises
-    `NoteTooLargeError`, whose text points at section reads. Neither is
-    ever replaced by a listing.
+    exists but cannot be read raises `DocumentUnreadableError`. So does one
+    whose frontmatter does not parse, which `read` itself returns as text,
+    because `FolderNavigation` has no field to say so. One over
+    `MAX_NOTE_READ_BYTES` raises `NoteTooLargeError`, whose text points at
+    section reads. None of these is ever replaced by a listing.
   - A folder without one gets a listing synthesized from
     `SearchManager.list_served_notes` (`source="synthesized"`), by
     `okf_navigation.synthesize_navigation`. It names what a generated

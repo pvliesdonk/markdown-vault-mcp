@@ -133,6 +133,7 @@ Every variable the server reads, the shared ones included, is in the [configurat
 - **Document identity is the relative path** with `.md` extension; frontmatter is optional by default; `REQUIRED_FIELDS` leaves a note without the fields out of the index, and a write that creates one or removes a field from a note names the missing fields in its result.
 - **Hybrid search uses Reciprocal Rank Fusion** over the FTS5 and vector result lists, with diversity-aware ranking capping chunks per document.
 - **Tool semantics mirror Claude Code's Read/Write/Edit patterns**, so LLM clients drive the vault with habits they already have.
+- **A note with broken frontmatter can still be read**: [`read`](docs/reference/tools/reader.md#read) returns its full text and says in `frontmatter_error` what is wrong, so an agent can repair it.
 - **The library is synchronous**; the MCP layer wraps calls in `asyncio.to_thread()`. File writes return after saving, while index updates run in the background. Index-dependent mutations wait for prior writes; see [index freshness](docs/reference/api/vault.md#index-freshness-after-writes).
 - **Admin indexing commands report store-open failures** on stderr and exit with code 1; see [storage](docs/use/storage.md#one-process-writes-an-index) for recovery.
 - **Indexing is hash-based**: unchanged files are never re-parsed, and any change to how stored rows derive from a note's bytes bumps `INDEX_SEMANTICS_VERSION` so deployed vaults rebuild themselves once on upgrade.
