@@ -307,10 +307,12 @@ class TestARefusal:
         place.build(place.settings(store))
         before = place.files("*embeddings*")
         path = None if suffix is None else Path(f"{place.base}{suffix}")
+        settings = place.settings(store)
+        source = EmbeddingSource(store, path=path)
         with pytest.raises(
             EmbeddingImportRefused, match="is the configured store"
         ) as refusal:
-            place.import_into(place.settings(store), EmbeddingSource(store, path=path))
+            place.import_into(settings, source)
         assert refusal.value.reason == "same_store"
         assert _refused(caplog) == [("same_store",)]
         assert place.files("*embeddings*") == before
@@ -318,11 +320,12 @@ class TestARefusal:
     @pytest.mark.usefixtures("written_elsewhere")
     def test_a_store_that_a_server_writes_is_refused(self, place: _Place) -> None:
         """That comes first: the source, which is missing, is not even opened."""
+        settings = place.settings("sqlite")
         source = EmbeddingSource("numpy", path=place.root / "missing")
         with pytest.raises(
             EmbeddingImportRefused, match="is being written by another process"
         ) as refusal:
-            place.import_into(place.settings("sqlite"), source)
+            place.import_into(settings, source)
         assert refusal.value.reason == "busy"
         assert place.files("*embeddings*").keys() == {"index-db-embeddings.lock"}
 
@@ -331,6 +334,7 @@ class TestARefusal:
         fcntl = pytest.importorskip("fcntl")
         place.build(place.settings("numpy"))
         settings = place.settings("sqlite")
+        source = EmbeddingSource("numpy")
         locks = list(place.root.glob("index.db*lock*"))
         assert len(locks) == 1
         with locks[0].open("w") as lock:
@@ -338,8 +342,8 @@ class TestARefusal:
             with pytest.raises(
                 EmbeddingImportRefused, match="is being written by another process"
             ) as refusal:
-                place.import_into(settings, EmbeddingSource("numpy"))
-            assert place.preview("sqlite", EmbeddingSource("numpy")).reused == 3
+                place.import_into(settings, source)
+            assert place.preview("sqlite", source).reused == 3
         assert refusal.value.reason == "busy"
         assert "index.db" in str(refusal.value)
 
@@ -370,9 +374,10 @@ class TestARefusal:
         assert refusal.value.reason == "no_provider"
 
     def test_a_store_in_memory_is_refused(self, place: _Place) -> None:
+        settings = place.settings("sqlite", index_path=None)
         source = _release_to(place.root / "released")
         with pytest.raises(EmbeddingImportRefused, match="in memory only") as refusal:
-            place.import_into(place.settings("sqlite", index_path=None), source)
+            place.import_into(settings, source)
         assert refusal.value.reason == "in_memory"
 
     @pytest.mark.parametrize(
@@ -404,10 +409,10 @@ class TestARefusal:
             if source == "damaged":
                 text = "{not json"
             base.with_suffix(".json").write_text(text)
+        settings = place.settings("sqlite")
+        origin = EmbeddingSource("numpy", path=base)
         with pytest.raises(EmbeddingImportRefused) as refusal:
-            place.import_into(
-                place.settings("sqlite"), EmbeddingSource("numpy", path=base)
-            )
+            place.import_into(settings, origin)
         assert refusal.value.reason == reason
         message = str(refusal.value)
         assert message.startswith(f"numpy:{base} ")
@@ -419,11 +424,10 @@ class TestARefusal:
         place.build(place.settings("sqlite"))
         before = place.files("*embeddings.sqlite3")
         place.note("alpha.md").write_text(_EDIT)
+        settings = place.settings("sqlite", exclude_patterns=["sub/*"])
+        origin = EmbeddingSource("numpy", path=place.root / "missing")
         with pytest.raises(EmbeddingImportRefused):
-            place.import_into(
-                place.settings("sqlite", exclude_patterns=["sub/*"]),
-                EmbeddingSource("numpy", path=place.root / "missing"),
-            )
+            place.import_into(settings, origin)
         assert place.provider.texts == []
         assert place.files("*embeddings.sqlite3") == before
 
@@ -439,11 +443,9 @@ class TestARefusal:
         else:
             shutil.rmtree(place.root / "vault")
             (place.root / "vault").mkdir()
+        source = EmbeddingSource("numpy")
         with pytest.raises(EmbeddingImportRefused, match="holds no notes") as refusal:
-            if why == "dry-run":
-                place.preview("sqlite", EmbeddingSource("numpy"))
-            else:
-                place.import_into(settings, EmbeddingSource("numpy"))
+            place.import_into(settings, source, dry_run=why == "dry-run")
         assert refusal.value.reason == "vault_empty"
         assert place.files("*embeddings.sqlite3") == before
 
@@ -584,29 +586,26 @@ class TestAPostgresSide:
         schema: str | None,
         reason: str,
     ) -> None:
+        settings = self._beside(place, _dsn())
+        origin = EmbeddingSource("postgres", schema=schema, dsn=source)
         with pytest.raises(EmbeddingImportRefused) as refusal:
-            place.import_into(
-                self._beside(place, _dsn()),
-                EmbeddingSource("postgres", schema=schema, dsn=source),
-            )
+            place.import_into(settings, origin)
         assert refusal.value.reason == reason
 
     def test_a_port_that_is_left_out_is_the_usual_one(self, place: _Place) -> None:
+        settings = self._beside(place, "postgresql://db.invalid/x")
+        origin = EmbeddingSource("postgres", dsn="host=db.invalid port=5432 dbname=x")
         with pytest.raises(EmbeddingImportRefused) as refusal:
-            place.import_into(
-                self._beside(place, "postgresql://db.invalid/x"),
-                EmbeddingSource("postgres", dsn="host=db.invalid port=5432 dbname=x"),
-            )
+            place.import_into(settings, origin)
         assert refusal.value.reason == "same_store"
 
     def test_a_connection_string_that_does_not_parse_is_compared_as_it_is(
         self, place: _Place
     ) -> None:
+        settings = self._beside(place, "not = a = dsn")
+        origin = EmbeddingSource("postgres", dsn="not = a = dsn")
         with pytest.raises(EmbeddingImportRefused) as refusal:
-            place.import_into(
-                self._beside(place, "not = a = dsn"),
-                EmbeddingSource("postgres", dsn="not = a = dsn"),
-            )
+            place.import_into(settings, origin)
         assert refusal.value.reason == "same_store"
 
     def test_a_server_gets_no_lock_file(
@@ -614,11 +613,10 @@ class TestAPostgresSide:
     ) -> None:
         """Its schema is no path; the server itself keeps other writers out."""
         monkeypatch.chdir(place.root)
+        settings = self._beside(place, _dsn())
+        origin = EmbeddingSource("numpy", path=place.root / "missing")
         with pytest.raises(EmbeddingImportRefused, match="holds no vectors"):
-            place.import_into(
-                self._beside(place, _dsn()),
-                EmbeddingSource("numpy", path=place.root / "missing"),
-            )
+            place.import_into(settings, origin)
         assert "v.lock" not in place.files()
 
 

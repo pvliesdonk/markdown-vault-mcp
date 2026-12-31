@@ -259,13 +259,14 @@ def _read_only(settings: VaultSettings) -> VaultSettings:
     store is opened read-only where *settings* put it, beside the index the
     copy no longer names.
     """
-    return dataclasses.replace(
+    scratch: VaultSettings = dataclasses.replace(
         settings,
         embeddings_path=settings.effective_embeddings_path(),
         index_path=None,
         state_path=None,
         owns_index_files=False,
     )
+    return scratch
 
 
 def _import(
