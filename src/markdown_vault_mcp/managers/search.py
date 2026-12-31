@@ -15,8 +15,9 @@ import json
 import logging
 import mimetypes
 import sqlite3
+from collections import Counter
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeVar, cast
 
 from markdown_vault_mcp._path_search import search_paths
 from markdown_vault_mcp.embed_text import is_embeddable
@@ -140,36 +141,61 @@ _CandidateT = TypeVar("_CandidateT")
 _SnippetKey = tuple[str, int]
 
 
+class _ChunkText(NamedTuple):
+    """What the two channels share about a chunk: its note, heading and text.
+
+    The heading alone does not tell chunks apart: a note can repeat one, and
+    every piece of a long section carries the section's. Neither does
+    ``start_line``, which the pieces of one long source line share.
+    """
+
+    path: str
+    heading: str | None
+    content: str
+
+
+#: A chunk, and which of a channel's rows with that same text it is, from 1.
+_ChunkKey = tuple[_ChunkText, int]
+
+
+def _chunk_text(row: _ChannelRow) -> _ChunkText:
+    """Return what identifies *row*'s chunk in either channel."""
+    return _ChunkText(row.path, row.heading, row.content)
+
+
 def _rrf_accumulate(
     rows: Sequence[_ChannelRow],
     *,
-    rrf_scores: dict[tuple[str, str | None], float],
-    chunk_meta: dict[tuple[str, str | None], dict[str, Any]],
-    channel_keys: set[tuple[str, str | None]],
+    rrf_scores: dict[_ChunkKey, float],
+    chunk_meta: dict[_ChunkKey, dict[str, Any]],
+    channel_chunks: set[_ChunkText],
 ) -> None:
     """Fold one ranked channel into the Reciprocal Rank Fusion accumulators.
 
-    Each row contributes ``1 / (_RRF_K + rank)`` to its ``(path, heading)``
-    key. ``chunk_meta`` keeps the first channel's row payload per key
-    (``setdefault``), so fold order decides which channel's metadata wins
-    for chunks present in both.
+    Each row contributes ``1 / (_RRF_K + rank)`` to its own chunk. Sections of
+    one note with the same heading and the same text stay separate chunks: the
+    first in one channel pairs with the first in the other. ``chunk_meta``
+    keeps the first channel's row payload per key (``setdefault``), so fold
+    order decides which channel's metadata wins for chunks present in both.
 
     Args:
         rows: One channel's rows, pre-sorted by descending channel score.
         rrf_scores: Accumulated RRF score per chunk key (mutated).
         chunk_meta: First-seen row payload per chunk key (mutated).
-        channel_keys: This channel's chunk-key membership set (mutated).
+        channel_chunks: The chunks this channel found (mutated).
     """
+    seen: Counter[_ChunkText] = Counter()
     for rank, row in enumerate(rows, start=1):
-        key = (row.path, row.heading)
+        chunk = _chunk_text(row)
+        seen[chunk] += 1
+        key = (chunk, seen[chunk])
         rrf_scores[key] = rrf_scores.get(key, 0.0) + 1.0 / (_RRF_K + rank)
-        channel_keys.add(key)
+        channel_chunks.add(chunk)
         chunk_meta.setdefault(
             key,
             {
                 "title": row.title,
                 "folder": row.folder,
-                "content": row.content,
                 "start_line": row.start_line,
                 "section_id": row.section_id,
             },
@@ -1393,10 +1419,10 @@ class SearchManager:
             alpha=self._length_downweight_alpha,
         )
 
-        rrf_scores: dict[tuple[str, str | None], float] = {}
-        chunk_meta: dict[tuple[str, str | None], dict[str, Any]] = {}
-        keyword_keys: set[tuple[str, str | None]] = set()
-        vec_keys: set[tuple[str, str | None]] = set()
+        rrf_scores: dict[_ChunkKey, float] = {}
+        chunk_meta: dict[_ChunkKey, dict[str, Any]] = {}
+        keyword_chunks: set[_ChunkText] = set()
+        vec_chunks: set[_ChunkText] = set()
 
         # FTS results are folded before vector results, so chunk_meta's
         # setdefault keeps the keyword channel's section_id (a real sections
@@ -1408,24 +1434,24 @@ class SearchManager:
             fts_results,
             rrf_scores=rrf_scores,
             chunk_meta=chunk_meta,
-            channel_keys=keyword_keys,
+            channel_chunks=keyword_chunks,
         )
         _rrf_accumulate(
             vec_rows,
             rrf_scores=rrf_scores,
             chunk_meta=chunk_meta,
-            channel_keys=vec_keys,
+            channel_chunks=vec_chunks,
         )
 
         sorted_keys = sorted(rrf_scores, key=lambda k: rrf_scores[k], reverse=True)
 
         groupable_rows: list[_GroupableFTS] = [
             _GroupableFTS(
-                path=k[0],
+                path=k[0].path,
                 title=chunk_meta[k]["title"],
                 folder=chunk_meta[k]["folder"],
-                heading=k[1],
-                content=chunk_meta[k]["content"],
+                heading=k[0].heading,
+                content=k[0].content,
                 score=rrf_scores[k],
                 start_line=int(chunk_meta[k].get("start_line", 0)),
                 section_id=int(chunk_meta[k].get("section_id", 0)),
@@ -1463,9 +1489,9 @@ class SearchManager:
             # theory makes (a) a subset of (in_keyword AND in_vec), so the
             # single conjunction below catches both cases.  Otherwise the
             # group is single-channel.
-            group_keys = {(r.path, r.heading) for r in group}
-            in_keyword = bool(group_keys & keyword_keys)
-            in_vec = bool(group_keys & vec_keys)
+            group_chunks = {_chunk_text(r) for r in group}
+            in_keyword = bool(group_chunks & keyword_chunks)
+            in_vec = bool(group_chunks & vec_chunks)
             if in_keyword and in_vec:
                 return "hybrid"
             if in_keyword:
