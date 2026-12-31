@@ -259,7 +259,7 @@ def import_embeddings(  # noqa: PLR0913, RUF100 -- what a Vault is built from
     except StoreBusyError as exc:
         raise _busy(f"{exc.backend}:{exc.location}") from None
     try:
-        return _import(vault, settings, source, dry_run=dry_run)
+        return _import(vault, opened, source, dry_run=dry_run)
     finally:
         vault.close()
 
@@ -272,7 +272,7 @@ def _import(
     Args:
         vault: The vault of the configured store; for a dry run, one that
             writes no file.
-        settings: The settings the caller gave.
+        settings: The settings *vault* was built from.
         source: The store to import from.
         dry_run: Whether to count only.
     """

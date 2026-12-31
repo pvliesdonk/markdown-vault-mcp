@@ -113,6 +113,7 @@ In a git repository, Ann is now the author of that commit, and the configured `c
 Switching `VaultSettings.embedding_store` leaves the new store empty, and filling it from scratch embeds every note again. `import_embeddings()` copies the embeddings you already have:
 
 ```python { .fragment }
+from pathlib import Path
 from markdown_vault_core import EmbeddingSource, import_embeddings
 
 report = import_embeddings(
