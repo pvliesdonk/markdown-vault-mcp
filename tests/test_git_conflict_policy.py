@@ -207,7 +207,6 @@ def test_a_remote_version_with_unreadable_frontmatter_stands_as_stored(
 @pytest.mark.parametrize(
     "note",
     [
-        pytest.param(b"---\n- a\n- b\n---\nbody\n", id="a-list"),
         pytest.param(b"---\n# a comment\n---\nbody\n", id="a-comment"),
         pytest.param(b"---\ntitle: x\nno closing line\n", id="never-closed"),
         pytest.param(b'{\n"a": 1,\n}\nbody\n', id="json-that-does-not-parse"),
@@ -215,12 +214,25 @@ def test_a_remote_version_with_unreadable_frontmatter_stands_as_stored(
     ],
 )
 def test_frontmatter_that_cannot_be_rewritten_is_kept_as_stored(note: bytes) -> None:
-    """The parser drops a list without an error, and the note lost it."""
+    """The parser drops a comment without an error, and the note lost it."""
     decided = _decide(
         Conflict("n.md", "contents", None, _OURS, _THEIRS), note, b"theirs\n"
     )
 
     assert decided.standing[1] == Standing(f"n.conflict-mcp-{_STAMP}.md", _OURS)
+
+
+def test_a_note_that_starts_with_text_between_two_rules_gets_the_keys() -> None:
+    note = b"---\n- a\n- b\n---\nbody\n"
+
+    decided = _decide(
+        Conflict("n.md", "contents", None, _OURS, _THEIRS), note, b"theirs\n"
+    )
+
+    kept = decided.standing[1].content
+    assert kept is not None
+    assert b"conflict-with: n.md\n" in kept
+    assert kept.rstrip().endswith(note.rstrip())
 
 
 @pytest.fixture

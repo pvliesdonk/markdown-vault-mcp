@@ -510,7 +510,8 @@ during migration it is a progress meter:
 - Conformance findings follow OKF 0.3 §11.1. Rule 1: a frontmatter block
   in any `.md` file, `index.md` and `log.md` included, that does not parse
   as a YAML mapping (`unparseable_frontmatter`; an empty or comment-only
-  block reads as no keys and passes). Rule 2: a reserved file that
+  block reads as no keys and passes; a list or a sentence is reported,
+  although the server reads it as the note's text, #3071). Rule 2: a reserved file that
   disagrees with §8 or §9 — any block on a folder `index.md`
   (`index_frontmatter`, presence read from the block, #1396), any block on
   a `log.md` (`log_frontmatter`), a `log.md` `##` heading that is not

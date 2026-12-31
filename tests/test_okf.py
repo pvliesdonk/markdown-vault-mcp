@@ -1554,8 +1554,9 @@ class TestIndexFrontmatterAudit:
             "---\ntitle: Guides\n---\n# Guides\n",
             "---\n---\n# Guides\n",
             "---\n: [broken\n---\n# Guides\n",
+            "---\n- a\n---\n# Guides\n",
         ],
-        ids=["title", "empty", "malformed"],
+        ids=["title", "empty", "malformed", "list"],
     )
     def test_folder_index_with_a_block(self, tmp_path: Path, text: str) -> None:
         # §8: an index file in a subdirectory has no frontmatter.

@@ -35,15 +35,14 @@ import yaml
 
 from markdown_vault_mcp.interfaces import ListsNoteStates
 from markdown_vault_mcp.okf import (
-    _block_is_mapping,
     _is_concept,
     is_bundle_member_path,
     is_okf_reserved_file,
 )
 from markdown_vault_mcp.scanner import (
     frontmatter_handler,
+    leading_block,
     parse_frontmatter,
-    strip_frontmatter_block,
 )
 
 if TYPE_CHECKING:
@@ -170,12 +169,13 @@ class NoteFrontmatter:
     """What a bounded read of a note's text says about its frontmatter.
 
     Attributes:
-        state: ``ok`` (no block, or a block that parses as a mapping),
-            ``malformed`` or ``unreadable``.
-        has_block: Whether the text opens a frontmatter block.
+        state: ``ok`` (no block, or a block that parses), ``malformed`` or
+            ``unreadable``.
+        has_block: Whether the text opens a block, one that holds the note's
+            own text included (``scanner.LeadingBlock``).
         metadata: The parsed keys; empty unless *state* is ``ok``.
         body: The text after the block (the whole text when there is
-            none), within the bound; empty unless *state* is ``ok``.
+            none, or when it holds text), within the bound; empty unless *state* is ``ok``.
     """
 
     state: FrontmatterState
@@ -273,8 +273,8 @@ def _root_index(bundle_root: str | None) -> str:
 def read_frontmatter(head: str | None) -> NoteFrontmatter:
     """Read a note's frontmatter from the start of its text, as the audit does.
 
-    A block opens on the first line only and an unclosed one is no block
-    (``scanner.strip_frontmatter_block``). A block still open where the
+    A block opens on the first line only, and an unclosed one or one that
+    holds text is no frontmatter (``scanner.leading_block``). A block still open where the
     bounded read stopped cannot be told from an unclosed one, so it is
     unreadable, as is a note the store could not read. The text is parsed
     once; a caller that needs the keys or the body reads them here.
@@ -291,16 +291,14 @@ def read_frontmatter(head: str | None) -> NoteFrontmatter:
         return NoteFrontmatter("unreadable", False, {})
     truncated = len(head) > HEAD_READ_CHARS
     text = head[:HEAD_READ_CHARS]
-    has_block = strip_frontmatter_block(text) != text
-    if not has_block:
-        if truncated and frontmatter_handler(text) is not None:
-            return NoteFrontmatter("unreadable", False, {})
-        return NoteFrontmatter("ok", False, {}, text)
+    block = leading_block(text)
+    if block is None and truncated and frontmatter_handler(text) is not None:
+        return NoteFrontmatter("unreadable", False, {})
+    if block is None or block.kind == "text":
+        return NoteFrontmatter("ok", block is not None, {}, text)
     try:
         post = parse_frontmatter(text)
     except yaml.YAMLError:
-        return NoteFrontmatter("malformed", True, {})
-    if not _block_is_mapping(text):
         return NoteFrontmatter("malformed", True, {})
     return NoteFrontmatter("ok", True, dict(post.metadata), post.content)
 

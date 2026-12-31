@@ -1,5 +1,11 @@
 # Reference research log
 
+## 2026-12-31
+
+- Updated: [Python frontmatter serialization and mapping order](python-frontmatter-pyyaml.md)
+  for #3071, from the installed python-frontmatter 1.3.0: a block that is not a
+  mapping is dropped without an error.
+
 ## 2026-12-30
 
 - Updated: [Publishing the same release a second time](repeated-publishing.md)
