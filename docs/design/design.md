@@ -5397,7 +5397,8 @@ live under `stores/`.
     `modified_at` from the store and, when `not_indexed`, the frontmatter of
     the bounded read. An indexed note is `searchable`, unless its row says
     why its frontmatter could not be read (`documents.frontmatter_error`,
-    #3257): then it is `malformed`, with the title the index holds.
+    #3257): then it is `malformed`, with the title and `content_chars` the
+    index holds.
   - A walk that was not `complete` leaves the notes the index holds and the
     walk did not reach `unavailable`, listed from their index rows when the
     store `serves` the path, instead of dropping them as absent (storage

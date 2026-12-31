@@ -2320,6 +2320,14 @@ class TestContentChars:
         assert note["frontmatter_error"] is None
         for rows in (reopened.list_notes(), reopened.list_notes(folder="")):
             assert [row["frontmatter_error"] for row in rows] == [None]
+
+        # A reader opened before the migration sees what a writer adds after it.
+        writer = FTSIndex(str(db))
+        writer.upsert_note(make_note(path="a.md", frontmatter_error="line 2: bad"))
+        writer.close()
+        note = reopened.get_note("a.md")
+        assert note is not None
+        assert note["frontmatter_error"] == "line 2: bad"
         reopened.close()
 
     @pytest.mark.medium

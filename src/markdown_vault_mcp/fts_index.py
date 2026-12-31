@@ -864,6 +864,8 @@ class FTSIndex:
         # absence was already logged; see _has_heading_table.
         self._heading_table = False
         self._heading_table_warned = False
+        # Likewise for documents.frontmatter_error; see _error_column.
+        self._has_error_column = False
         # SearchConfig validates fts_weights keys, but direct FTSIndex/Vault
         # construction bypasses it; an unknown column is silently ignored by
         # _persist_rank_config (get(col, 1.0)). Warn so a typo'd column
@@ -885,21 +887,24 @@ class FTSIndex:
             self._check_schema_version if read_only else self._init_schema,
             self._probe_shared_cache,
         )
-        self._error_column = self._frontmatter_error_column()
 
-    def _frontmatter_error_column(self) -> str:
+    def _error_column(self) -> str:
         """The SQL that selects ``frontmatter_error`` from ``documents_live``.
 
         A writable open has added the column. A read-only one cannot, and an
         index an earlier version wrote holds no note with an error to report,
-        so it reads as ``NULL`` there (#3257).
+        so it reads as ``NULL`` there until a writer has added it (#3257).
         """
-        columns = self._conn().execute("PRAGMA table_info(documents_live)").fetchall()
-        if not self._read_only or any(
-            row["name"] == "frontmatter_error" for row in columns
-        ):
-            return "frontmatter_error"
-        return "NULL AS frontmatter_error"
+        if not self._has_error_column:
+            columns = self._conn().execute("PRAGMA table_info(documents_live)")
+            self._has_error_column = any(
+                row["name"] == "frontmatter_error" for row in columns.fetchall()
+            )
+        return (
+            "frontmatter_error"
+            if self._has_error_column
+            else "NULL AS frontmatter_error"
+        )
 
     def _check_schema_version(self, conn: sqlite3.Connection) -> None:
         """Refuse an index whose layout this code does not know (#1766).
@@ -2319,7 +2324,7 @@ class FTSIndex:
             f"""
             SELECT path, title, folder, frontmatter_json,
                    content_hash, modified_at, content_chars,
-                   {self._error_column}
+                   {self._error_column()}
             FROM documents_live
             WHERE path = ?
             """,  # noqa: S608, RUF100 - Code-owned column; S608 is gate-only.
@@ -2370,7 +2375,7 @@ class FTSIndex:
                 f"""
                 SELECT path, title, folder, frontmatter_json,
                        content_hash, modified_at, content_chars,
-                       {self._error_column}
+                       {self._error_column()}
                 FROM documents_live
                 WHERE folder = ? OR folder LIKE ? ESCAPE '\\'
                 ORDER BY path
@@ -2382,7 +2387,7 @@ class FTSIndex:
                 f"""
                 SELECT path, title, folder, frontmatter_json,
                        content_hash, modified_at, content_chars,
-                       {self._error_column}
+                       {self._error_column()}
                 FROM documents_live
                 ORDER BY path
                 """  # noqa: S608, RUF100 - Code-owned column; S608 is gate-only.
