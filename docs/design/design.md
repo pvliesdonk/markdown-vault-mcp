@@ -9533,10 +9533,10 @@ cannot read it, so `versioned_files` repeats the project files and a test
 compares the two. The root `pyproject.toml` is the server's and holds the uv
 workspace; every other distribution is a folder under `packages/` with its own
 project file, `LICENSE` and `README.md`, so that each builds from its own
-folder. One `uv.lock` and one environment serve them all. The stamper refuses the release when a project's
-requirements within the set
-differ from the list, or when one is not an exact pin. That check is ours,
-because `uv lock --check` passes a stale pin between members of a workspace
+folder. One `uv.lock` and one environment serve them all. The stamper refuses
+the release when a project's requirements within the set differ from the list,
+or when one is not an exact pin. That check is ours, because `uv lock --check`
+passes a stale pin between members of a workspace
 (`docs/design/reference/python-packaging-boundaries.md`).
 
 **Stable** runs the full pipeline: the merged release PR carries the
