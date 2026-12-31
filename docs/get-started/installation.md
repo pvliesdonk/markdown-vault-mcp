@@ -115,6 +115,16 @@ uv tool install "markdown-vault-mcp[all]"
 
 The Docker image, the `.mcpb` bundle and the Claude Code plugin install `[all]`. The `mcp` extra stays for older install commands; the plain package already includes the server. [Embeddings](../use/embeddings.md) explains choosing a provider.
 
+### The Python library
+
+A Python program that works with a vault itself needs no server. It installs the library:
+
+```bash
+pip install "markdown-vault-core"
+```
+
+The plain package indexes, searches by keyword, reads, writes and commits to git. Its extras `embeddings`, `embeddings-api`, `summarize`, `postgres` and `all` add what the extras of the same name add to the server; `all` leaves out the file watcher, which belongs to the server. Start with [Vault](../reference/api/vault.md); a program written for 8.x starts with [Moving from 8.x](../reference/api/moving-from-8.md).
+
 ### Goose Desktop: local vault
 
 After [installing the command](#as-a-command-on-your-machine), add this
