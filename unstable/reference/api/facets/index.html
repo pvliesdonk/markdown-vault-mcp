@@ -5679,7 +5679,7 @@ a <code>search</code> result unchanged for guaranteed match. <code>None</code>
       <tbody>
           <tr class="doc-section-item">
 <td><code>A</code></td>            <td>
-                  <code><a class="autorefs autorefs-internal" title="NoteContent(path, title, folder, content, frontmatter, modified_at, etag=None)
+                  <code><a class="autorefs autorefs-internal" title="NoteContent(path, title, folder, content, frontmatter, modified_at, etag=None, frontmatter_error=None)
 
   
       dataclass
@@ -5693,7 +5693,7 @@ a <code>search</code> result unchanged for guaranteed match. <code>None</code>
           </tr>
           <tr class="doc-section-item">
 <td></td>            <td>
-                  <code><a class="autorefs autorefs-internal" title="NoteContent(path, title, folder, content, frontmatter, modified_at, etag=None)
+                  <code><a class="autorefs autorefs-internal" title="NoteContent(path, title, folder, content, frontmatter, modified_at, etag=None, frontmatter_error=None)
 
   
       dataclass
@@ -5702,6 +5702,34 @@ a <code>search</code> result unchanged for guaranteed match. <code>None</code>
             <td>
               <div class="doc-md-description">
                 <p>if there is no file at <em>path</em> or <em>path</em> is closed to clients (#2602).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+<td></td>            <td>
+                  <code><a class="autorefs autorefs-internal" title="NoteContent(path, title, folder, content, frontmatter, modified_at, etag=None, frontmatter_error=None)
+
+  
+      dataclass
+   (markdown_vault_mcp.types.NoteContent)" href="../types/#markdown_vault_mcp.types.NoteContent">NoteContent</a> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>A whole note whose frontmatter does not parse has its text, no</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+<td></td>            <td>
+                  <code><a class="autorefs autorefs-internal" title="NoteContent(path, title, folder, content, frontmatter, modified_at, etag=None, frontmatter_error=None)
+
+  
+      dataclass
+   (markdown_vault_mcp.types.NoteContent)" href="../types/#markdown_vault_mcp.types.NoteContent">NoteContent</a> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>frontmatter</code>, and the reason in <code>frontmatter_error</code> (#3253).</p>
               </div>
             </td>
           </tr>
@@ -5724,8 +5752,8 @@ a <code>search</code> result unchanged for guaranteed match. <code>None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If the file exists but cannot be read or
-parsed (#1608).</p>
+                <p>If the file exists but cannot be read, or
+<em>section</em> is given and the frontmatter does not parse (#1608).</p>
               </div>
             </td>
           </tr>

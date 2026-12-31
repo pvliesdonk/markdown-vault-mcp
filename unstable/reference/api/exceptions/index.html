@@ -3616,10 +3616,13 @@ that finds the right path (#1639).</p>
 
         <p>Raised when a document exists but the server cannot read or parse it.</p>
 <p>The file is there, so this is not "not found": the bytes are not valid
-UTF-8, the frontmatter block does not parse, or the file system refused a
-stat or a read. A revision read raises it too, when the note's content at
-that revision is not valid UTF-8 or is a Git LFS pointer. Not a
-<code>ValueError</code>. The cause is chained as <code>__cause__</code> (#1608).</p>
+UTF-8, or the file system refused a stat or a read. A frontmatter block
+that does not parse raises it only where the properties are needed: a
+section read, and the OKF tools that rewrite a file from what they read
+(#3253); a whole-note read returns the text. A revision read raises it
+too, when the note's content at that revision is not valid UTF-8 or is a
+Git LFS pointer. Not a <code>ValueError</code>. The cause is chained as
+<code>__cause__</code> (#1608).</p>
 
 
 <p><span class="doc-section-title">Attributes:</span></p>

@@ -5985,12 +5985,12 @@ Look paths up with search or `list_documents` first rather than guessing them.
 
 **Returns**
 
-For .md: dict with path, title, folder, content (the full raw file including frontmatter, or the section text when section= is given), frontmatter (dict: empty {} when section= is provided; call read(path) without section= to get the full document's frontmatter), `modified_at` (Unix timestamp), etag (SHA-256 hex str or null). On an active OKF bundle, whole-document reads also carry an 'okf' dict (type, status, stale, `trust_tier` for recorded review metadata, freshness, review, `review_applicability`, recorded, the note's 'sources' list when present, and on a deprecated note `superseded_by`: its replacement's vault path, or null). `review_applicability`.state is "unknown" when verified has entries or is malformed (no snapshot binding) and "none" when it is absent, null, empty or an empty list. attribution reports `sources` in the shape of review, and generation reports `generated` as {state, basis}, judged like a verified entry (recorded actor; `at` a date or an offset date-time). Section reads omit the annotation because they carry no frontmatter to derive it from. For attachments: dict with path, `mime_type` (str or null), `size_bytes` (int), `content_base64` (str), `modified_at` (Unix timestamp), etag (SHA-256 hex str or null). The 'etag' value is the lowercase hex SHA-256 of the file's raw bytes, frontmatter and any byte-order mark included, so it is not a hash of 'content'. It can be passed as '`if_match`' to write, edit, delete, or rename to guard against concurrent modifications. With `include_content`=False: dict with path, `size_bytes`, `modified_at` and etag, the same etag a whole-file read returns, for notes and attachments of any size. Neither read size limit applies; the server hashes the whole file and returns none of it. With revision=: dict with path, `historical_path` (the name the note carried at that revision), revision, and content: the whole raw file, or just one section's body when section= is also given. No etag and no `modified_at` (both describe the note as it is now), and no 'okf' block for the same reason.
+For .md: dict with path, title, folder, content (the full raw file including frontmatter, or the section text when section= is given), frontmatter (dict: empty {} when section= is provided; call read(path) without section= to get the full document's frontmatter), `modified_at` (Unix timestamp), etag (SHA-256 hex str or null), and `frontmatter_error` (str or null): why the note's frontmatter block could not be read, such as `"line 2: mapping values are not allowed in this context"`. content then still holds the whole file, block included, frontmatter is empty, and there is no 'okf' dict. On an active OKF bundle, whole-document reads also carry an 'okf' dict (type, status, stale, `trust_tier` for recorded review metadata, freshness, review, `review_applicability`, recorded, the note's 'sources' list when present, and on a deprecated note `superseded_by`: its replacement's vault path, or null). `review_applicability`.state is "unknown" when verified has entries or is malformed (no snapshot binding) and "none" when it is absent, null, empty or an empty list. attribution reports `sources` in the shape of review, and generation reports `generated` as {state, basis}, judged like a verified entry (recorded actor; `at` a date or an offset date-time). Section reads omit the annotation because they carry no frontmatter to derive it from. For attachments: dict with path, `mime_type` (str or null), `size_bytes` (int), `content_base64` (str), `modified_at` (Unix timestamp), etag (SHA-256 hex str or null). The 'etag' value is the lowercase hex SHA-256 of the file's raw bytes, frontmatter and any byte-order mark included, so it is not a hash of 'content'. It can be passed as '`if_match`' to write, edit, delete, or rename to guard against concurrent modifications. With `include_content`=False: dict with path, `size_bytes`, `modified_at` and etag, the same etag a whole-file read returns, for notes and attachments of any size. Neither read size limit applies; the server hashes the whole file and returns none of it. With revision=: dict with path, `historical_path` (the name the note carried at that revision), revision, and content: the whole raw file, or just one section's body when section= is also given. No etag and no `modified_at` (both describe the note as it is now), and no 'okf' block for the same reason.
 
 **Outcomes and errors**
 
 - ValueError: If no file exists at the given path, the extension is not in the attachment allowlist, the file exceeds `MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB`, or the requested section heading is not found. A whole note over the size limit this server returns in one read (`MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES`) is refused; read it by `section`. With `revision`: if the vault keeps no history or the revision is unusable; if the path is an attachment; or if the history does not show the note existing at that revision (a name later reused by a different note is refused rather than answered with the other note's content). With `include_content=False`: if `section` or `revision` is also given.
-- DocumentUnreadableError: If the file cannot be read or decoded, its frontmatter does not parse, or it is stored in Git LFS at that revision.
+- DocumentUnreadableError: If the file cannot be read or decoded, it is stored in Git LFS at that revision, or section= is given and the note's frontmatter does not parse.
 
 Read a note:
 
@@ -6008,11 +6008,14 @@ returns
   "content": "---\ntitle: My Note\ntags: [journal]\n---\n\nThe note body.\n",
   "frontmatter": {"title": "My Note", "tags": ["journal"]},
   "modified_at": 1791052994.65,
-  "etag": "1f196a744076635e77bc55e674dcdd69a29d9d32614c516a51ced986a51aaebe"
+  "etag": "1f196a744076635e77bc55e674dcdd69a29d9d32614c516a51ced986a51aaebe",
+  "frontmatter_error": null
 }
 ```
 
 `content` is the raw file, frontmatter included. Pass `etag` as `if_match` to `write`, `edit`, `delete` or `rename` to change the note you read.
+
+When the server cannot read the note's frontmatter, `frontmatter_error` says why and `frontmatter` is empty. `content` still has the whole file. Correct the block with `edit`, and the next read has its properties.
 
 Get a file's etag without its body, for a note or an attachment of any size:
 
@@ -9483,14 +9486,16 @@ Returns:
 | ---- | ------------- | ----------- |
 | `A`  | \`NoteContent | None\`      |
 |      | \`NoteContent | None\`      |
+|      | \`NoteContent | None\`      |
+|      | \`NoteContent | None\`      |
 
 Raises:
 
-| Type                      | Description                                                                                |
-| ------------------------- | ------------------------------------------------------------------------------------------ |
-| `DocumentUnreadableError` | If the file exists but cannot be read or parsed (#1608).                                   |
-| `DocumentNotFoundError`   | If section is given and there is no such note, or path is closed to clients.               |
-| `InvalidRequestError`     | If path holds a NUL byte (#1636) or a .. segment, or section is empty or names no heading. |
+| Type                      | Description                                                                                            |
+| ------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `DocumentUnreadableError` | If the file exists but cannot be read, or section is given and the frontmatter does not parse (#1608). |
+| `DocumentNotFoundError`   | If section is given and there is no such note, or path is closed to clients.                           |
+| `InvalidRequestError`     | If path holds a NUL byte (#1636) or a .. segment, or section is empty or names no heading.             |
 
 ### `find_citing_notes(resource)`
 
@@ -12931,21 +12936,22 @@ from markdown_vault_mcp.types import NoteContent, GroupedResult, SectionHit, Not
 
 ## Document Types
 
-## `NoteContent(path, title, folder, content, frontmatter, modified_at, etag=None)`
+## `NoteContent(path, title, folder, content, frontmatter, modified_at, etag=None, frontmatter_error=None)`
 
 Full content of a document, returned by :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.read`.
 
 Attributes:
 
-| Name          | Type             | Description                                                                                                                                                                                       |
-| ------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `path`        | `str`            | Relative path from the vault root (e.g. Journal/note.md).                                                                                                                                         |
-| `title`       | `str`            | Document title derived from the first H1 heading or filename.                                                                                                                                     |
-| `folder`      | `str`            | Parent folder path (empty string for root-level documents).                                                                                                                                       |
-| `content`     | `str`            | The note's raw file text, frontmatter block included. A caller rewriting this through write(body, frontmatter=...) takes the block off first, or the writer stacks a second one above it (#1391). |
-| `frontmatter` | `dict[str, Any]` | Parsed YAML frontmatter as a dict.                                                                                                                                                                |
-| `modified_at` | `float`          | Last-modified time as a Unix timestamp float.                                                                                                                                                     |
-| `etag`        | \`str            | None\`                                                                                                                                                                                            |
+| Name                | Type             | Description                                                                                                                                                                                       |
+| ------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`              | `str`            | Relative path from the vault root (e.g. Journal/note.md).                                                                                                                                         |
+| `title`             | `str`            | Document title derived from the first H1 heading or filename.                                                                                                                                     |
+| `folder`            | `str`            | Parent folder path (empty string for root-level documents).                                                                                                                                       |
+| `content`           | `str`            | The note's raw file text, frontmatter block included. A caller rewriting this through write(body, frontmatter=...) takes the block off first, or the writer stacks a second one above it (#1391). |
+| `frontmatter`       | `dict[str, Any]` | Parsed YAML frontmatter as a dict.                                                                                                                                                                |
+| `modified_at`       | `float`          | Last-modified time as a Unix timestamp float.                                                                                                                                                     |
+| `etag`              | \`str            | None\`                                                                                                                                                                                            |
+| `frontmatter_error` | \`str            | None\`                                                                                                                                                                                            |
 
 ## `RevisionContent(path, historical_path, revision, content)`
 
@@ -13576,7 +13582,7 @@ Bases: `MarkdownMCPError`
 
 Raised when a document exists but the server cannot read or parse it.
 
-The file is there, so this is not "not found": the bytes are not valid UTF-8, the frontmatter block does not parse, or the file system refused a stat or a read. A revision read raises it too, when the note's content at that revision is not valid UTF-8 or is a Git LFS pointer. Not a `ValueError`. The cause is chained as `__cause__` (#1608).
+The file is there, so this is not "not found": the bytes are not valid UTF-8, or the file system refused a stat or a read. A frontmatter block that does not parse raises it only where the properties are needed: a section read, and the OKF tools that rewrite a file from what they read (#3253); a whole-note read returns the text. A revision read raises it too, when the note's content at that revision is not valid UTF-8 or is a Git LFS pointer. Not a `ValueError`. The cause is chained as `__cause__` (#1608).
 
 Attributes:
 

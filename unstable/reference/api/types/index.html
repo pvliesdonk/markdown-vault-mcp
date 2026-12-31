@@ -3817,7 +3817,7 @@
 
 
 <h2 id="markdown_vault_mcp.types.NoteContent" class="doc doc-heading">
-              <code class="highlight language-python"><span class="n">NoteContent</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">title</span><span class="p">,</span> <span class="n">folder</span><span class="p">,</span> <span class="n">content</span><span class="p">,</span> <span class="n">frontmatter</span><span class="p">,</span> <span class="n">modified_at</span><span class="p">,</span> <span class="n">etag</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+              <code class="highlight language-python"><span class="n">NoteContent</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">title</span><span class="p">,</span> <span class="n">folder</span><span class="p">,</span> <span class="n">content</span><span class="p">,</span> <span class="n">frontmatter</span><span class="p">,</span> <span class="n">modified_at</span><span class="p">,</span> <span class="n">etag</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">frontmatter_error</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
@@ -3923,6 +3923,21 @@ above it (#1391).</p>
 and any byte-order mark included; pass it as <code>if_match</code> to
 guard a write. It hashes the bytes on disk, not <code>content</code>,
 which is decoded text. Empty for a section read.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="markdown_vault_mcp.types.NoteContent.frontmatter_error">frontmatter_error</span></code></td>
+            <td>
+                  <code><span title="str">str</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Why the frontmatter block could not be read, on one
+line, such as <code>"line 2: mapping values are not allowed in this
+context"</code>; <code>frontmatter</code> is then empty although the file has a
+block. <code>None</code> for every other note and for a section read
+(#3253).</p>
               </div>
             </td>
           </tr>

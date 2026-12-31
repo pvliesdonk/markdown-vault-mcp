@@ -3351,7 +3351,11 @@ file including frontmatter, or the section text when section= is
 given), frontmatter (dict:
 empty {} when section= is provided; call read(path) without
 section= to get the full document's frontmatter),
-<code>modified_at</code> (Unix timestamp), etag (SHA-256 hex str or null).
+<code>modified_at</code> (Unix timestamp), etag (SHA-256 hex str or null), and
+<code>frontmatter_error</code> (str or null): why the note's frontmatter block
+could not be read, such as <code>"line 2: mapping values are not allowed
+in this context"</code>. content then still holds the whole file, block
+included, frontmatter is empty, and there is no 'okf' dict.
 On an active OKF bundle, whole-document reads also carry
 an 'okf' dict (type, status, stale, <code>trust_tier</code> for recorded review
 metadata, freshness, review, <code>review_applicability</code>, recorded, the
@@ -3383,7 +3387,7 @@ no 'okf' block for the same reason.</p>
 <p><strong>Outcomes and errors</strong></p>
 <ul>
 <li>ValueError: If no file exists at the given path, the extension is not in the attachment allowlist, the file exceeds <code>MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB</code>, or the requested section heading is not found. A whole note over the size limit this server returns in one read (<code>MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES</code>) is refused; read it by <code>section</code>. With <code>revision</code>: if the vault keeps no history or the revision is unusable; if the path is an attachment; or if the history does not show the note existing at that revision (a name later reused by a different note is refused rather than answered with the other note's content). With <code>include_content=False</code>: if <code>section</code> or <code>revision</code> is also given.</li>
-<li>DocumentUnreadableError: If the file cannot be read or decoded, its frontmatter does not parse, or it is stored in Git LFS at that revision.</li>
+<li>DocumentUnreadableError: If the file cannot be read or decoded, it is stored in Git LFS at that revision, or section= is given and the note's frontmatter does not parse.</li>
 </ul>
 <!-- DOMAIN-EXAMPLE-read-START -->
 <p>Read a note:</p>
@@ -3397,10 +3401,12 @@ no 'okf' block for the same reason.</p>
 <span class="w">  </span><span class="nt">"content"</span><span class="p">:</span><span class="w"> </span><span class="s2">"---\ntitle: My Note\ntags: [journal]\n---\n\nThe note body.\n"</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"frontmatter"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"My Note"</span><span class="p">,</span><span class="w"> </span><span class="nt">"tags"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"journal"</span><span class="p">]},</span>
 <span class="w">  </span><span class="nt">"modified_at"</span><span class="p">:</span><span class="w"> </span><span class="mf">1791052994.65</span><span class="p">,</span>
-<span class="w">  </span><span class="nt">"etag"</span><span class="p">:</span><span class="w"> </span><span class="s2">"1f196a744076635e77bc55e674dcdd69a29d9d32614c516a51ced986a51aaebe"</span>
+<span class="w">  </span><span class="nt">"etag"</span><span class="p">:</span><span class="w"> </span><span class="s2">"1f196a744076635e77bc55e674dcdd69a29d9d32614c516a51ced986a51aaebe"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"frontmatter_error"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span>
 <span class="p">}</span>
 </code></pre></div>
 <p><code>content</code> is the raw file, frontmatter included. Pass <code>etag</code> as <code>if_match</code> to <code>write</code>, <code>edit</code>, <code>delete</code> or <code>rename</code> to change the note you read.</p>
+<p>When the server cannot read the note's frontmatter, <code>frontmatter_error</code> says why and <code>frontmatter</code> is empty. <code>content</code> still has the whole file. Correct the block with <code>edit</code>, and the next read has its properties.</p>
 <p>Get a file's etag without its body, for a note or an attachment of any size:</p>
 <div class="highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"path"</span><span class="p">:</span><span class="w"> </span><span class="s2">"assets/recording.mp4"</span><span class="p">,</span><span class="w"> </span><span class="nt">"include_content"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">}</span>
 </code></pre></div>
