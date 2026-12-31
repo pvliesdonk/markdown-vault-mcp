@@ -40,7 +40,6 @@ Neither sends a failed delivery again on its own. Sources:
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import binascii
 import hashlib
@@ -413,11 +412,9 @@ def gitlab_provider(
 def _reconcile_after_pull(vault: Any, provider_name: str) -> None:
     """Reindex when the index does not yet reflect the pulled HEAD (#1532).
 
-    Runs synchronously — intended to be called inside
-    ``asyncio.to_thread`` from the async webhook handler.  Level-triggered:
-    it compares HEAD with the head the index last reflected rather than
-    asking whether this pull moved it, so a reindex an earlier delivery or
-    pull-loop tick lost is retried here.
+    Level-triggered: it compares HEAD with the head the index last reflected
+    rather than asking whether this pull moved it, so a reindex an earlier
+    delivery or pull-loop tick lost is retried here.
 
     Failure is logged at ERROR and not re-raised, so the retry of a pending
     push still runs: the commits did arrive, and the next reconcile makes up
@@ -441,8 +438,7 @@ def _reconcile_after_pull(vault: Any, provider_name: str) -> None:
 def _retry_pending_push(vault: Any, provider_name: str) -> None:
     """Push what a write left pending, now that the delivery has pulled (#2506).
 
-    Runs synchronously, inside ``asyncio.to_thread``, as the pull does.  It
-    is the step the periodic pull's tick ends with: with that loop off, a
+    It is the step the periodic pull's tick ends with: with that loop off, a
     push the remote rejected as behind otherwise waits for the next write.
     The store logs the attempt and reports it to sync health.
 
@@ -463,11 +459,12 @@ def _retry_pending_push(vault: Any, provider_name: str) -> None:
         )
 
 
-async def _process_push(vault: Any, name: str, delivery_id: str) -> None:
+def _process_push(vault: Any, name: str, delivery_id: str) -> None:
     """Pull, reconcile the index with HEAD, and log the outcome.
 
     Runs after the host has its answer (#3238), so the log is where the
-    outcome shows.
+    outcome shows.  Synchronous, like the git and index work it calls:
+    Starlette runs such a background task in a worker thread.
 
     ``force_pull`` runs regardless of ``is_queryable()``: it is a pure git
     operation with no FTS or vector-index dependency, and a delivery dropped
@@ -489,7 +486,7 @@ async def _process_push(vault: Any, name: str, delivery_id: str) -> None:
         delivery_id: The host's delivery id, for log correlation.
     """
     try:
-        pull_result = await asyncio.to_thread(vault.force_pull)
+        pull_result = vault.force_pull()
     except Exception:
         # Logged here because an exception that escapes surfaces as the
         # server's own unhandled error, without the delivery id (#1128).
@@ -518,8 +515,8 @@ async def _process_push(vault: Any, name: str, delivery_id: str) -> None:
         logger.warning("webhook_no_history kind=%s delivery_id=%s", name, delivery_id)
         return
 
-    await asyncio.to_thread(_reconcile_after_pull, vault, name)
-    await asyncio.to_thread(_retry_pending_push, vault, name)
+    _reconcile_after_pull(vault, name)
+    _retry_pending_push(vault, name)
 
     if not pull_result.applied:
         # The host lists the delivery as handled and does not send it again.

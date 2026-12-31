@@ -77,7 +77,7 @@ sources:
 - A 4xx or 5xx answer is recorded as a failed delivery. [source: gh-trouble]
 - GitHub.com waits 10 seconds for the answer, then ends the connection and
   records a failure. [source: gh-best]
-  [pins: tests/test_webhooks.py::TestAPushReachesTheVault::test_the_host_has_its_answer_before_the_pull_starts]
+  [pins: tests/test_webhooks.py::TestAPushIsAnsweredBeforeItIsActedOn::test_the_answer_waits_for_no_pull]
 - "GitHub does not automatically redeliver failed deliveries."
   [source: gh-failed]
 - Someone with admin access to the repository can redeliver a delivery of the
