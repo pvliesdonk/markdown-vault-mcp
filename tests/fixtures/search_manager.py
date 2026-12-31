@@ -32,13 +32,18 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
     from markdown_vault_mcp.providers import EmbeddingProvider
+    from markdown_vault_mcp.scanner import ChunkStrategy
 
 
-def _index_of(notes: Mapping[str, str], indexed_fields: Sequence[str]) -> FTSIndex:
+def _index_of(
+    notes: Mapping[str, str],
+    indexed_fields: Sequence[str],
+    chunker: ChunkStrategy | None,
+) -> FTSIndex:
     """Return a real index of *notes*, in memory."""
     fts = FTSIndex(":memory:", indexed_frontmatter_fields=list(indexed_fields))
     fts.build_from_notes(
-        parse_note_content(text.encode("utf-8"), path, 0.0)
+        parse_note_content(text.encode("utf-8"), path, 0.0, chunk_strategy=chunker)
         for path, text in notes.items()
     )
     fts.resolve_vault_wikilinks()
@@ -50,6 +55,7 @@ def search_manager(
     *,
     indexed_fields: Sequence[str] = (),
     vectors: EmbeddingStore | None = None,
+    chunker: ChunkStrategy | None = None,
     **options: Any,
 ) -> SearchManager:
     """Build a manager whose index and content store both hold *notes*.
@@ -59,6 +65,8 @@ def search_manager(
         indexed_fields: The frontmatter keys the index can filter on.
         vectors: The vector store semantic and hybrid search read, usually
             :func:`ranked_vectors` or :func:`embedded_notes`.
+        chunker: How the notes are cut into chunks; ``None`` cuts at headings
+            only. Give :func:`embedded_notes` the same one.
         **options: Passed to :class:`SearchManager` as they are. An
             ``okf_detector`` is usually
             :func:`tests.fixtures.okf.stub_detector`. The defaults are the
@@ -69,7 +77,7 @@ def search_manager(
     Returns:
         The manager.
     """
-    index = options.get("fts") or _index_of(notes, indexed_fields)
+    index = options.get("fts") or _index_of(notes, indexed_fields, chunker)
     manager = SearchManager(
         source_dir=ABSENT_DIR,
         indexed_frontmatter_fields=list(indexed_fields),
@@ -140,7 +148,10 @@ def stored_vectors(
 
 
 def embedded_notes(
-    notes: Mapping[str, str], provider: EmbeddingProvider | None = None
+    notes: Mapping[str, str],
+    provider: EmbeddingProvider | None = None,
+    *,
+    chunker: ChunkStrategy | None = None,
 ) -> EmbeddingStore:
     """The real vector store, in memory, holding a row for each chunk of *notes*.
 
@@ -148,6 +159,8 @@ def embedded_notes(
         notes: Each note's vault-relative path mapped to its full text.
         provider: The provider that embeds the chunks; ``None`` is the shared
             fake, as in :func:`search_manager`.
+        chunker: How the notes are cut into chunks, as in
+            :func:`search_manager`.
 
     Returns:
         The store.
@@ -155,7 +168,9 @@ def embedded_notes(
     embedder = provider if provider is not None else MockEmbeddingProvider()
     documents = []
     for path, text in notes.items():
-        note = parse_note_content(text.encode("utf-8"), path, 0.0)
+        note = parse_note_content(
+            text.encode("utf-8"), path, 0.0, chunk_strategy=chunker
+        )
         vectors = embedder.embed([chunk.content for chunk in note.chunks])
         rows = [
             VectorRow(
@@ -175,11 +190,16 @@ def embedded_notes(
     return stored_vectors(documents, embedder)
 
 
-def ranked_vectors(ranking: Sequence[tuple[str, float]]) -> Any:
+def ranked_vectors(
+    ranking: Sequence[tuple[str, float]], *, notes: Mapping[str, str] | None = None
+) -> Any:
     """A vector store whose every search returns *ranking*, best first.
 
     Args:
         ranking: ``(path, score)`` pairs, in the order the store ranks them.
+        notes: The text of each ranked note, a single chunk without a heading;
+            a hybrid search pairs a row with the keyword hit of the same text.
+            ``None`` gives every row the text ``zebra``.
 
     Returns:
         A stub of :class:`~markdown_vault_mcp.interfaces.EmbeddingStore`; a
@@ -191,7 +211,7 @@ def ranked_vectors(ranking: Sequence[tuple[str, float]]) -> Any:
             "title": path,
             "folder": "",
             "heading": None,
-            "content": "zebra",
+            "content": "zebra" if notes is None else notes[path].strip(),
             "score": score,
             "start_line": 1,
         }

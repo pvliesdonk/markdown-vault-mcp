@@ -405,6 +405,17 @@ independently. Merged score: `1 / (k + rank)` where `k` is a constant
 
 This produces sensible merged rankings regardless of the raw score scales.
 
+**What is summed.** The sum is over one chunk: a keyword row and a vector row
+are the same chunk when their note, heading and text are equal. The heading
+alone is not enough, because a note can repeat it and every piece of a long
+section carries it; summing over those let one long section outrank a focused
+note (#3212). `start_line` is not enough either, because the pieces of one long
+source line share it. Two sections with the same heading and the same text stay
+two hits: the first in one channel pairs with the first in the other. A long
+section that matches in several pieces shows each matching piece, up to
+`chunks_per_file`. While a note's embeddings lag behind an edit, a changed chunk
+can appear twice, once with its old text.
+
 **Which mode an unqualified search gets.** `mode` is optional. When the caller
 omits it, `SearchManager._resolve_mode` consults the vault's configured
 `default_mode` (`MARKDOWN_VAULT_MCP_DEFAULT_SEARCH_MODE`, shipped as `auto`):
