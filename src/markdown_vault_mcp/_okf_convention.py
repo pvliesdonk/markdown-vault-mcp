@@ -42,6 +42,7 @@ from markdown_vault_mcp.okf import (
     OKF_LOG_TITLE,
     ReservedFrontmatterPolicy,
     append_okf_log_entry,
+    compose_regenerated_reserved,
     is_bundle_member_path,
     is_okf_reserved_file,
 )
@@ -515,14 +516,14 @@ class ConventionMaintainer:
     def _append_log(self, folder: str, path: str, operation: WriteOperation) -> None:
         """Append a dated ``**Update**`` bullet to the folder's ``log.md``.
 
-        The read-modify-write splits frontmatter from body itself. ``read()``
-        hands back the *whole file*, block included, while ``write()`` puts a
-        ``frontmatter=`` mapping above the body it is given — so the block has
-        to come off the text before the append and be carried across as the
-        mapping, or the log grows one more identical block per write (#1391).
-        Carrying it across at all is #1174: frontmatter an operator seeded by
-        hand to satisfy ``required_frontmatter`` must survive the rewrite, or
-        the vault's own change history stops being indexed.
+        ``read()`` hands back the *whole file*, block included, so the block
+        comes off the text before the append and goes back above it, or the
+        log grows one more identical block per write (#1391).
+        :func:`~markdown_vault_mcp.okf.compose_regenerated_reserved` puts it
+        back with its own bytes, comments included (#3071). Keeping it at all
+        is #1174: frontmatter an operator seeded by hand to satisfy
+        ``required_frontmatter`` must survive the rewrite, or the vault's own
+        change history stops being indexed.
         """
         log_path = f"{folder}/log.md" if folder else "log.md"
         if self._skips_case_collision(log_path):
@@ -544,15 +545,15 @@ class ConventionMaintainer:
                 new_text = append_okf_log_entry(
                     body, date=self._today().isoformat(), summary=summary
                 )
-                self._doc_mgr.write(
-                    log_path,
-                    new_text,
-                    frontmatter=self._reserved_frontmatter.build(
+                text = compose_regenerated_reserved(
+                    existing.content if existing is not None else None,
+                    self._reserved_frontmatter.build(
                         existing.frontmatter if existing is not None else None,
                         title=OKF_LOG_TITLE,
                     ),
-                    allow_overwrite=True,
+                    new_text,
                 )
+                self._doc_mgr.write(log_path, text, allow_overwrite=True)
         except Exception:
             logger.warning("okf_convention_log_failed path=%s", log_path, exc_info=True)
 

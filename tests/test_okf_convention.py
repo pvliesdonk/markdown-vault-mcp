@@ -25,6 +25,7 @@ from markdown_vault_mcp._okf_convention import ConventionMaintainer
 from markdown_vault_mcp._okf_write import okf_write_suppressed
 from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.okf import ReservedFrontmatterPolicy
+from markdown_vault_mcp.scanner import parse_frontmatter
 from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import wait_for_writer_drain
 
@@ -66,7 +67,6 @@ class _FakeMigrate:
 class _FakeDoc:
     def __init__(self) -> None:
         self.writes: list[tuple[str, str]] = []
-        self.write_kwargs: list[dict[str, object]] = []
         self.raise_on_write = False
         #: Stands in for an existing log.md: ``(body, frontmatter)`` or None.
         self.existing: tuple[str, dict[str, Any]] | None = None
@@ -93,11 +93,11 @@ class _FakeDoc:
         raw = fm.dumps(fm.Post(body, **metadata)) if metadata else body
         return type("N", (), {"content": raw, "frontmatter": metadata})()
 
-    def write(self, path: str, content: str, **kw: object) -> None:
+    def write(self, path: str, content: str, *, allow_overwrite: bool) -> None:
+        assert allow_overwrite
         if self.raise_on_write:
             raise RuntimeError("disk full")
         self.writes.append((path, content))
-        self.write_kwargs.append(kw)
 
 
 def _maintainer(
@@ -230,27 +230,25 @@ class TestMaintainedLogFrontmatter:
     ``_append_log`` is a read-modify-write, so the log's frontmatter has to be
     carried across the rewrite explicitly — the maintainer runs on *every*
     enforced write, so getting this wrong strips it again after each save.
-    ``read()`` returns the whole file, block included, and ``write()`` puts
-    the ``frontmatter=`` mapping above the body it is given, so the block also
-    has to come *off* the text before the append (#1391).
+    ``read()`` returns the whole file, block included, so the block also has
+    to come *off* the text before the append, or a second one stacks (#1391).
     """
 
     def test_unconfigured_vault_writes_no_frontmatter(self) -> None:
         m, doc, _ = _maintainer()
         m.maintain("note.md", "write")
-        assert doc.write_kwargs[0]["frontmatter"] is None
+        assert "---" not in doc.writes[0][1]
 
     def test_hand_authored_frontmatter_survives_the_rewrite(self) -> None:
         m, doc, _ = _maintainer()
         doc.existing = ("# Log\n", {"title": "Change history", "type": "log"})
         m.maintain("note.md", "write")
-        assert doc.write_kwargs[0]["frontmatter"] == {
+        assert parse_frontmatter(doc.writes[0][1]).metadata == {
             "title": "Change history",
             "type": "log",
         }
-        # ...and comes off the text, or write() serialises a second block
-        # above the one still in it (#1391).
-        assert "---" not in doc.writes[0][1]
+        # ...and stays the only block (#1391).
+        assert doc.writes[0][1].count("---") == 2
 
     def test_an_empty_block_is_dropped_on_an_unconfigured_vault(self) -> None:
         """A block with no keys does not survive the rewrite, deliberately.
@@ -264,7 +262,6 @@ class TestMaintainedLogFrontmatter:
         m, doc, _ = _maintainer()
         doc.existing = ("---\n---\n# Log\n", {})
         m.maintain("note.md", "write")
-        assert doc.write_kwargs[0]["frontmatter"] is None
         assert "---" not in doc.writes[0][1]
 
     def test_required_field_is_seeded_on_a_fresh_log(self) -> None:
@@ -272,7 +269,7 @@ class TestMaintainedLogFrontmatter:
             reserved_frontmatter=ReservedFrontmatterPolicy(required_fields=("title",))
         )
         m.maintain("note.md", "write")
-        assert doc.write_kwargs[0]["frontmatter"] == {"title": "Log"}
+        assert parse_frontmatter(doc.writes[0][1]).metadata == {"title": "Log"}
 
     def test_a_required_field_replaces_an_empty_block(self) -> None:
         """An empty block carries no keys but is still a block (#1391)."""
@@ -281,8 +278,15 @@ class TestMaintainedLogFrontmatter:
         )
         doc.existing = ("---\n---\n# Log\n", {})
         m.maintain("note.md", "write")
-        assert doc.write_kwargs[0]["frontmatter"] == {"title": "Log"}
-        assert "---" not in doc.writes[0][1]
+        assert parse_frontmatter(doc.writes[0][1]).metadata == {"title": "Log"}
+        assert doc.writes[0][1].count("---") == 2
+
+    def test_a_block_with_only_comments_stays(self) -> None:
+        """#3071: the append deleted the author's comments."""
+        m, doc, _ = _maintainer()
+        doc.existing = ("---\n# keep me\n---\n# Log\n", {})
+        m.maintain("note.md", "write")
+        assert doc.writes[0][1].startswith("---\n# keep me\n---\n# Log\n\n## ")
 
 
 # ---------------------------------------------------------------------------

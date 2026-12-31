@@ -1554,8 +1554,9 @@ class TestIndexFrontmatterAudit:
             "---\ntitle: Guides\n---\n# Guides\n",
             "---\n---\n# Guides\n",
             "---\n: [broken\n---\n# Guides\n",
+            "---\n- a\n---\n# Guides\n",
         ],
-        ids=["title", "empty", "malformed"],
+        ids=["title", "empty", "malformed", "list"],
     )
     def test_folder_index_with_a_block(self, tmp_path: Path, text: str) -> None:
         # §8: an index file in a subdirectory has no frontmatter.
@@ -1565,6 +1566,7 @@ class TestIndexFrontmatterAudit:
         (tmp_path / "guides" / "index.md").write_text(text, encoding="utf-8")
         report = audit_bundle(tmp_path)
         assert report.index_frontmatter.examples == ("guides/index.md",)
+        assert report.nested_bundle_roots.examples == ("guides/index.md",)
         assert report.total_notes == 0
 
     @pytest.mark.parametrize(

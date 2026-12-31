@@ -249,6 +249,13 @@ class TestAppendOkfVerification:
         assert list(post.metadata["sources"][0]) == ["resource", "id"]
         assert post.content == before.content
 
+    def test_a_block_written_whole_keeps_every_property(self) -> None:
+        """#2951: CRLF line endings rule out the splice, so the block is dumped."""
+        text = "---\r\nhandler: x\r\ncontent: y\r\n2025: 400\r\n---\r\nBody\r\n"
+        out = append_okf_verification(text, subject="peter", now=_NOW)
+        assert out.startswith("---\nhandler: x\ncontent: y\n2025: 400\nverified:\n")
+        assert out.endswith("---\n\nBody")
+
     def test_creates_verified_list_when_absent(self) -> None:
         out = append_okf_verification("# N\n", subject="peter", now=_NOW)
         meta = fm.loads(out).metadata
@@ -436,3 +443,26 @@ class TestIntentContextvar:
         with okf_write_suppressed():
             intent = _okf_write.current_okf_intent()
             assert intent is not None and intent.suppress is True
+
+
+@pytest.mark.small
+@pytest.mark.parametrize("nl", ["\n", "\r\n"], ids=["lf", "crlf"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "---\n\n- Recall batch 7\n- Do not ship\n\n---\nAgenda follows.\n",
+        "---\nDo not ship batch 7.\n---\nAgenda follows.\n",
+    ],
+    ids=["list", "sentence"],
+)
+def test_text_between_two_rules_survives_the_okf_writes(text: str, nl: str) -> None:
+    """The writes put their block above it and lose none of it (#3071)."""
+    stored = text.replace("\n", nl)
+
+    for written, key in (
+        (append_okf_verification(stored, subject="peter", now=_NOW), "verified"),
+        (apply_okf_write_stamp(stored, actor="human:writer", now=_NOW), "generated"),
+    ):
+        post = parse_frontmatter(written)
+        assert list(post.metadata) == [key]
+        assert post.content == text.strip()
