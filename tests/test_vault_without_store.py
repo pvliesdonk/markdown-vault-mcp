@@ -258,7 +258,7 @@ class TestWhatChangedForALibraryCaller:
     ) -> None:
         with caplog.at_level(logging.INFO, logger="markdown_vault_mcp._webhooks"):
             answer = _webhook(library)
-        assert answer == (200, {"ok": True, "message": "pull disabled"})
+        assert answer == (202, {"ok": True, "message": "accepted"})
         assert [(r.levelname, str(r.msg).split()[0]) for r in caplog.records] == [
             ("WARNING", "webhook_pull_disabled")
         ]

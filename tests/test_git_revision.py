@@ -558,8 +558,9 @@ class TestReviewFindings:
         )
         first = _commit(tmp_path, "commit an LFS pointer")
 
-        with pytest.raises(DocumentUnreadableError, match="Git LFS"):
+        with pytest.raises(DocumentUnreadableError, match="Git LFS") as exc:
             _read_at(tmp_path, "note.md", first)
+        assert exc.value.lfs_pointer
 
     def test_breadcrumb_and_write_share_the_lock(
         self,
