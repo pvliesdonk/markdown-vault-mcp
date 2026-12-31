@@ -30,6 +30,7 @@ def make_note(
     content_hash: str = "abc123",
     modified_at: float = 1000.0,
     content_chars: int = 0,
+    frontmatter_error: str | None = None,
 ) -> ParsedNote:
     """Create a ParsedNote for testing.
 
@@ -41,6 +42,7 @@ def make_note(
         content_hash: Hash string stored in the note.
         modified_at: Modification timestamp.
         content_chars: Body character count stored on the document row.
+        frontmatter_error: Why the note's frontmatter could not be read.
 
     Returns:
         A fully-populated :class:`ParsedNote` suitable for indexing.
@@ -57,6 +59,7 @@ def make_note(
         content_hash=content_hash,
         modified_at=modified_at,
         content_chars=content_chars,
+        frontmatter_error=frontmatter_error,
     )
 
 
@@ -2216,6 +2219,19 @@ class TestContentChars:
         assert rows[0]["content_chars"] == 1234
 
     @pytest.mark.small
+    def test_rows_carry_why_the_frontmatter_could_not_be_read(self) -> None:
+        """#3257: until the note is indexed again without the error."""
+        index = FTSIndex(":memory:")
+        index.upsert_note(make_note(path="a.md", frontmatter_error="line 2: bad"))
+        note = index.get_note("a.md")
+        assert note is not None
+        assert note["frontmatter_error"] == "line 2: bad"
+        assert index.list_notes()[0]["frontmatter_error"] == "line 2: bad"
+        index.upsert_note(make_note(path="a.md"))
+        assert index.list_notes()[0]["frontmatter_error"] is None
+        index.close()
+
+    @pytest.mark.small
     def test_subtree_toc_carries_content_chars(self) -> None:
         index = FTSIndex(":memory:")
         index.build_from_notes(
@@ -2277,6 +2293,34 @@ class TestContentChars:
 
         assert "content_chars" in cols
         assert reopened.list_notes()[0]["content_chars"] == 0
+
+    @pytest.mark.medium
+    @pytest.mark.parametrize("read_only", [False, True])
+    def test_reads_an_index_from_before_the_error_column(
+        self, tmp_path: Path, read_only: bool
+    ) -> None:
+        """#3257: a writable open adds the column, a read-only one cannot."""
+        db = tmp_path / "index.db"
+        index = FTSIndex(str(db))
+        index.build_from_notes([make_note(path="a.md")])
+        index.close()
+        conn = sqlite3.connect(db)
+        conn.execute("DROP VIEW documents_live")
+        conn.execute("ALTER TABLE documents DROP COLUMN frontmatter_error")
+        conn.execute(
+            "CREATE VIEW documents_live AS "
+            "SELECT * FROM documents WHERE skip_category IS NULL"
+        )
+        conn.commit()
+        conn.close()
+
+        reopened = FTSIndex(str(db), read_only=read_only)
+        note = reopened.get_note("a.md")
+        assert note is not None
+        assert note["frontmatter_error"] is None
+        for rows in (reopened.list_notes(), reopened.list_notes(folder="")):
+            assert [row["frontmatter_error"] for row in rows] == [None]
+        reopened.close()
 
     @pytest.mark.medium
     def test_tolerates_a_concurrent_migration(self, tmp_path: Path) -> None:

@@ -573,6 +573,15 @@ class SearchManager:
             logger.warning("frontmatter_json_invalid path=%s error=%s", path, exc)
             return {}
 
+    def _frontmatter_unread(self, path: str) -> bool:
+        """Whether the index holds *path* with frontmatter it could not read.
+
+        Such a note's empty ``frontmatter`` is not a note without properties,
+        so no filter may take it for one (#3257).
+        """
+        row = self._fts.get_note(path)
+        return row is not None and row.get("frontmatter_error") is not None
+
     def get_metadata(self, path: str) -> DocumentMeta | None:
         """Return lightweight metadata for *path* without reading the document.
 
@@ -709,10 +718,12 @@ class SearchManager:
             okf_filters: OKF-dimension filters (non-empty).
 
         Returns:
-            ``True`` when the document exists and matches.
+            ``True`` when the document exists and matches; ``False`` when its
+            frontmatter could not be read, since the defaults an absent field
+            has (``stable``, not stale, untyped) are not known of it.
         """
         note_row = self._fts.get_note(path)
-        if note_row is None:
+        if note_row is None or note_row.get("frontmatter_error") is not None:
             return False
         metadata = self._parse_frontmatter_json(note_row.get("frontmatter_json"), path)
         return matches_okf_filters(metadata, okf_filters, path=path)
@@ -1729,11 +1740,12 @@ class SearchManager:
             if entry.kind != "note":
                 continue
             row = rows.pop(entry.path, None)
-            notes.append(
-                _listed(row, "searchable")
-                if row is not None
-                else self._unindexed_note(entry)
-            )
+            if row is None:
+                notes.append(self._unindexed_note(entry))
+            elif row.get("frontmatter_error") is None:
+                notes.append(_listed(row, "searchable"))
+            else:
+                notes.append(_listed(row, "malformed"))
         if complete:
             return notes
         # The walk missed part of the store: what the index last saw there is
@@ -1794,6 +1806,8 @@ class SearchManager:
     ) -> bool:
         """Whether *note* matches every filter; unread frontmatter matches none."""
         if note.state in ("malformed", "unreadable"):
+            return False
+        if note.state == "unavailable" and self._frontmatter_unread(note.path):
             return False
         if plain_filters and not self._metadata_matches_filters(
             note.frontmatter, plain_filters
@@ -1880,7 +1894,9 @@ class SearchManager:
         and the stale-note count. These counts cover indexed notes; the OKF
         audit also examines retrieval-excluded bundle members. Reserved bundle
         files (``index.md`` / ``log.md``) are excluded from every histogram
-        and reported on their own as ``reserved_count``.
+        and reported on their own as ``reserved_count``. A note whose
+        frontmatter could not be read is in none of them: the audit reports
+        it (#3257).
 
         Returns:
             The aggregate dict, or ``None`` when no OKF detector is wired
@@ -1904,6 +1920,8 @@ class SearchManager:
                 continue
             if is_okf_reserved_file(row["path"]):
                 reserved += 1
+                continue
+            if row.get("frontmatter_error") is not None:
                 continue
             metadata = self._parse_frontmatter_json(
                 row.get("frontmatter_json"), row["path"]

@@ -127,6 +127,10 @@ class ParsedNote:
             the chunker drops some (a short note, a heading with no body, a
             parent split at its sub-headings), so an outline read from chunks
             misses them (#2033).
+        frontmatter_error: Why the frontmatter block could not be read, on
+            one line, as :attr:`NoteContent.frontmatter_error` gives it;
+            :attr:`frontmatter` is then empty although the file has a block.
+            ``None`` for every other note (#3257).
     """
 
     path: str
@@ -139,6 +143,7 @@ class ParsedNote:
     content_chars: int = 0
     headings: list[TocEntry] = field(default_factory=list)
     citations: list[CitationEdge] = field(default_factory=list)
+    frontmatter_error: str | None = None
 
 
 @dataclass
