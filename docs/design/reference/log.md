@@ -2,6 +2,11 @@
 
 ## 2026-12-31
 
+- Updated: [How GitHub stacks pull requests](github-stacks.md) for #3266, from
+  GitHub's product documentation at 4810584f and the merge of stack 3261:
+  auto-merge covers a stack, bypass covers its lowest pull request, and a moved
+  trunk asks for a rebase, whose commits are signed. The other claims stay
+  those of 2026-12-26 and 2026-12-27. Next review: 2027-06-26.
 - Updated: [What GitHub and GitLab do after a failed webhook delivery](webhook-delivery-failures.md)
   for #3238: the handler now answers before it pulls, as both hosts advise. No
   claim about the hosts changed.
