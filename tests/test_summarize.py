@@ -161,6 +161,11 @@ class TestGetSummarizer:
         with pytest.raises(RuntimeError, match="No summarization backend"):
             get_summarizer(cfg)
 
+    @pytest.mark.parametrize("field", ["openai_api_key", "openai_base_url"])
+    def test_an_empty_value_names_no_backend(self, field: str) -> None:
+        with pytest.raises(RuntimeError, match="No summarization backend"):
+            get_summarizer(SummarizerSettings(**{field: ""}))
+
     def test_unknown_provider_raises_configuration_error(self) -> None:
         cfg = SummarizerSettings(provider="bogus", openai_api_key="k")
         with pytest.raises(ConfigurationError, match="Unrecognised summarize"):

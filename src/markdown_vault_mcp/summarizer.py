@@ -289,8 +289,8 @@ class SummarizerSettings:
     timeout: float = 120.0
 
     def names_backend(self) -> bool:
-        """Return whether a key or an explicit endpoint is set."""
-        return self.openai_api_key is not None or self.openai_base_url is not None
+        """Return whether a key or an explicit endpoint is set, and not empty."""
+        return bool(self.openai_api_key or self.openai_base_url)
 
 
 def get_summarizer(settings: SummarizerSettings) -> Summarizer:
@@ -353,7 +353,7 @@ def get_summarizer(settings: SummarizerSettings) -> Summarizer:
         return OpenAISummarizer(
             api_key=settings.openai_api_key,
             model=settings.openai_model,
-            base_url=settings.openai_base_url,
+            base_url=settings.openai_base_url or None,
             max_tokens=settings.max_tokens,
             timeout=settings.timeout,
         )
