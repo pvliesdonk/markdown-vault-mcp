@@ -25,7 +25,7 @@ from ._common import (
     attach_conventions,
     attach_okf,
     attach_okf_to_results,
-    attach_remote_health,
+    attach_sync_state,
 )
 
 
@@ -568,7 +568,9 @@ def register(mcp: FastMCP) -> None:
         """Report the vault's size, link health and capabilities: the search modes it
         serves and the frontmatter fields search can filter on. Also reports known
         problems recording changes or exchanging them with other copies of the
-        vault; their absence does not confirm that the copies agree.
+        vault, and when this copy last held all they had published. Neither
+        confirms that the copies agree now, and an old time is not a fault by
+        itself.
 
         Args:
             wait_for_pending_writes: When True, wait until your recent
@@ -602,6 +604,14 @@ def register(mcp: FastMCP) -> None:
               Call 'get_broken_links' if non-zero.
             - orphan_count (int): Notes with no inbound or outbound links.
               Call 'get_orphan_notes' if non-zero.
+            - last_synchronized (str or null, optional): When this copy last
+              held everything its other copies had published, in UTC
+              (ISO 8601). It stands still while they cannot be reached. A
+              vault that synchronizes only when it is notified of a change
+              has an old time whenever nobody else writes. Changes of this
+              copy that are not published do not affect it. Null until the
+              vault has synchronized since the server started; absent on a
+              vault that does not synchronize.
             - remote (dict, optional): Present while the server knows of a
               problem recording this vault's changes or exchanging them with
               other copies of it. Carries state, reason, since and detail, a
@@ -635,7 +645,7 @@ def register(mcp: FastMCP) -> None:
         result = await asyncio.to_thread(vault.reader.stats)
         payload = asdict(result)
         payload["okf"] = await asyncio.to_thread(stats_payload, vault, config)
-        attach_remote_health(vault, payload)
+        attach_sync_state(vault, payload)
         return _staleness_result(
             vault, payload, drained_on_request=drained, gen_before=gen_before
         )

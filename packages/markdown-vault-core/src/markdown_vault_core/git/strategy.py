@@ -397,7 +397,7 @@ class GitWriteStrategy:
         # Sync health is tracked outside the strategy-wide lock (#1287): the
         # lock is held across a whole fetch + merge, and the MCP write path
         # reads health on every write.
-        self._health = SyncHealthTracker()
+        self._health = SyncHealthTracker(self._clock)
         self._push_scheduler = PushScheduler(
             lock=self._lock,
             bootstrap=self._bootstrap,
@@ -1523,7 +1523,9 @@ class GitWriteStrategy:
         other outcome that is not applied says anything about the remote.
         """
         if result.applied:
-            self._health.push_succeeded()
+            self._health.push_succeeded(
+                exchanged=result.outcome == PUSH_OUTCOME_PUBLISHED
+            )
 
     def _record_pull(self, result: PullResult) -> None:
         """Report a pull outcome to the sync-health tracker.
@@ -1551,6 +1553,21 @@ class GitWriteStrategy:
             report startup dirt even though they never try a remote.
         """
         return self._health.snapshot()
+
+    @property
+    def synchronizes(self) -> bool:
+        """Whether this store pulls from or pushes to a remote at all."""
+        return self._enable_pull or self._enable_push
+
+    @property
+    def last_synchronized(self) -> datetime.datetime | None:
+        """When this copy last held all the other copies had published, in UTC.
+
+        A pull that brought in what there was dates it, and so does a push
+        the remote took.  Read without the strategy-wide lock, like
+        :meth:`sync_health`.
+        """
+        return self._health.last_synchronized
 
     def _push_locked(self, git_root: Path, *, dry_run: bool = False) -> PushResult:
         """Push local commits to ``origin`` synchronously.

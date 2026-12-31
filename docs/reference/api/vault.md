@@ -62,7 +62,7 @@ Leave `git_strategy` out and the vault keeps no history. It builds its own store
 - A write result carries no `previous_revision`.
 - `current_revision()` returns `None`, and `reconcile_index_with_revision()` never reindexes: it returns `"current"`, or `"deferred"` while a reindex you handed to `adopt_boot_reindex()` is still running.
 - `force_pull()` returns a `PullResult` with `applied=False` and the outcome `pull_disabled`; `force_push()` returns a `PushResult` with `applied=False` and the outcome `no_history`.
-- `is_managed` is `False`, and `sync_health()` returns `None`.
+- `is_managed` is `False`, `sync_health()` returns `None`, `synchronizes` is `False` and `last_synchronized` is `None`.
 
 To record writes, pass a `GitWriteStrategy` as both `git_strategy` and `on_write`.
 
@@ -76,6 +76,7 @@ A vault whose store exchanges revisions with a remote does so on request too:
 - `reconcile_index_with_revision(source=...)` updates the index after a pull; `force_pull()` leaves that to you.
 - `is_managed` says whether the vault made its copy from a remote it was given, as a served vault does with `MARKDOWN_VAULT_MCP_GIT_REPO_URL`.
 - `sync_health()` returns a `SyncHealth` while changes are not recorded or do not reach the remote, and `None` otherwise.
+- `synchronizes` says whether the vault pulls or pushes at all. `last_synchronized` is the UTC time when it last held everything its other copies had published, or `None` until it has synchronized since it was opened. The time stands still while the remote cannot be reached.
 - `current_revision()` returns `None` when nothing is recorded yet and when the revision cannot be read. Pass `strict=True` to get the error in the second case.
 
 ## Migrating from 4.x

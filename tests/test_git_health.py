@@ -26,6 +26,7 @@ from markdown_vault_core.git.types import (
     PUSH_OUTCOME_REMOTE_HAS_NEWER,
     REMOTE_STATE_UNSYNCED,
 )
+from tests.fixtures.clock import FakeClock
 from tests.fixtures.exchange import FakeExchange, exchanging_store, scheduler_over
 from tests.fixtures.git import (
     _git_head,
@@ -35,6 +36,8 @@ from tests.fixtures.git import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from tests.fixtures.git import GitRepoPair
 
 
@@ -338,6 +341,97 @@ class TestStrategyRecordsPushOutcomes:
         assert strategy.sync_health() is None
 
 
+@pytest.mark.small
+class TestLastSynchronized:
+    """When this copy last held all the other copies had published (#3246)."""
+
+    def test_a_new_store_has_not_synchronized(self) -> None:
+        store = exchanging_store(FakeExchange(_LINE, here="a", there="a"))
+
+        assert store.last_synchronized is None
+
+    @pytest.mark.parametrize(
+        ("here", "there", "synchronize"),
+        [
+            ("a", "a", GitWriteStrategy.force_pull),
+            ("a", None, GitWriteStrategy.force_pull),
+            ("a", "b", GitWriteStrategy.force_pull),
+            ("b", "x", GitWriteStrategy.force_pull),
+            ("b", "a", GitWriteStrategy.force_push),
+        ],
+        ids=["nothing new", "other copy empty", "advanced", "merged", "published"],
+    )
+    def test_an_exchange_that_leaves_nothing_out_is_dated(
+        self,
+        here: str,
+        there: str | None,
+        synchronize: Callable[[GitWriteStrategy], object],
+    ) -> None:
+        clock = FakeClock()
+        store = exchanging_store(
+            FakeExchange(_LINE, here=here, there=there), clock=clock
+        )
+        clock.advance(60)
+
+        synchronize(store)
+
+        assert store.last_synchronized == clock.now()
+
+    def test_a_deferred_push_the_other_copy_takes_is_dated(self) -> None:
+        """It takes only what builds on all it holds, so nothing was missing."""
+        clock = FakeClock()
+        tracker = SyncHealthTracker(clock)
+        scheduler = scheduler_over(FakeExchange(_LINE, here="b", there="a"), tracker)
+
+        scheduler.schedule_push()
+        scheduler.flush()
+
+        assert tracker.last_synchronized == clock.now()
+
+    @pytest.mark.parametrize(
+        ("here", "there", "reachable", "attempt"),
+        [
+            ("a", "b", False, GitWriteStrategy.force_pull),
+            ("a", "b", True, lambda store: store.force_pull(dry_run=True)),
+            ("b", "x", True, GitWriteStrategy.force_push),
+            ("a", "a", False, GitWriteStrategy.force_push),
+        ],
+        ids=["out of reach", "dry run", "rejected", "nothing to publish"],
+    )
+    def test_an_attempt_that_proves_nothing_leaves_the_date(
+        self,
+        here: str,
+        there: str,
+        reachable: bool,
+        attempt: Callable[[GitWriteStrategy], object],
+    ) -> None:
+        """A push with nothing to publish does not ask the other copy at all."""
+        clock = FakeClock()
+        engine = FakeExchange(_LINE, here="a", there="a")
+        store = exchanging_store(engine, clock=clock)
+        store.force_pull()
+        before = store.last_synchronized
+        assert before is not None
+        clock.advance(60)
+        engine.here, engine.there, engine.reachable = here, there, reachable
+
+        attempt(store)
+
+        assert store.last_synchronized == before
+
+    @pytest.mark.parametrize(
+        ("pull", "push", "expected"),
+        [(True, True, True), (True, False, True), (False, False, False)],
+        ids=["both ways", "receives only", "commit-only"],
+    )
+    def test_a_store_synchronizes_when_it_pulls_or_pushes(
+        self, pull: bool, push: bool, expected: bool
+    ) -> None:
+        settings = GitWriteSettings(enable_pull=pull, enable_push=push)
+
+        assert GitWriteStrategy(settings).synchronizes is expected
+
+
 class TestStrategyRecordsPullOutcomes:
     """The pull pipeline feeds the tracker from both entry points (#1287)."""
 
@@ -443,9 +537,9 @@ class _LockObservingTracker(SyncHealthTracker):
         self.held.append(self._observed_lock.locked())
         super().push_failed(outcome, detail)
 
-    def push_succeeded(self) -> None:
+    def push_succeeded(self, *, exchanged: bool = True) -> None:
         self.held.append(self._observed_lock.locked())
-        super().push_succeeded()
+        super().push_succeeded(exchanged=exchanged)
 
     def pull_failed(self, outcome: str, detail: str | None = None) -> None:
         self.held.append(self._observed_lock.locked())
