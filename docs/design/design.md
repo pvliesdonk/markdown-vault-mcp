@@ -4600,8 +4600,8 @@ On the served path, ``config_sections/_assembly.py`` resolves the two halves:
 summarizer resolution with the explicit-vs-auto error posture, the three-mode
 git-strategy construction, and the *resolved* pull interval), and
 ``to_vault_settings(config, instances=...)``, through
-``settings_from_config``, maps the config onto ``VaultSettings`` (threading the provider's token context into the
-``max_chunk_chars`` derivation). ``domain.Service.start`` and the CLI's
+``settings_from_config``, maps the config onto ``VaultSettings`` (threading
+the provider's token context into the ``max_chunk_chars`` derivation). ``domain.Service.start`` and the CLI's
 ``_build_vault`` construct from those two. The historical
 ``to_vault_kwargs(config)`` bridge and its ``config.py`` re-export are removed.
 Library consumers use the same two functions, passing the resolved instances
