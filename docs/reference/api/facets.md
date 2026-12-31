@@ -33,7 +33,7 @@ file itself.
 
 ```python { .run data-expect="results" }
 from pathlib import Path
-from markdown_vault_core.vault import Vault, VaultSettings
+from markdown_vault_core import Vault, VaultSettings
 
 # The library is read-only by default; writes need read_only=False.
 vault = Vault(source_dir=Path("/path/to/vault"), settings=VaultSettings(read_only=False))
@@ -64,7 +64,7 @@ if unavailable; an unavailable index is never an exact zero. They accept the
 [keyword backend](storage.md#exact-keyword-queries).
 
 ```python { .fragment }
-from markdown_vault_core.query_types import NoteGrouping, NoteQuery
+from markdown_vault_core import NoteGrouping, NoteQuery
 
 request = NoteQuery(query="release", scope="body", limit=20)
 page = vault.reader.query_documents(request)
@@ -76,7 +76,7 @@ Path discovery uses the same indexed metadata and readiness gate. It reports
 approximate coverage separately from output truncation:
 
 ```python { .fragment }
-from markdown_vault_core.query_types import PathQuery
+from markdown_vault_core import PathQuery
 
 paths = vault.reader.search_paths(PathQuery(query="releaze", fuzzy=True))
 # Inspect paths.coverage and paths.reasons before treating an empty list as absence.
@@ -91,7 +91,7 @@ Invalid indexed fields raise `InvalidRequestError`. Existing ranked search
 continues to support computed OKF filters.
 
 <!-- vale off -->
-::: markdown_vault_core.facets.reader.ReaderFacet
+::: markdown_vault_core.ReaderFacet
 <!-- vale on -->
 
 ## WriterFacet
@@ -102,7 +102,9 @@ path before doing the work that leads up to it, such as a download, call
 `check_target`. It writes nothing.
 
 <!-- vale off -->
-::: markdown_vault_core.facets.writer.WriterFacet
+::: markdown_vault_core.WriterFacet
+    options:
+      filters: ["!^_[^_]", "!^okf_(preview|apply)_log_repair$"]
 <!-- vale on -->
 
 ### Replacing text across notes
@@ -114,7 +116,7 @@ it. Matches cover each note's body and never its frontmatter. Each write
 behaves like `edit`, OKF stamping and upkeep included.
 
 ```python { .fragment }
-from markdown_vault_core.managers.text_replace import ReplaceRequest
+from markdown_vault_core import ReplaceRequest
 
 request = ReplaceRequest(
     pattern=r"(\d{2})/(\d{2})/(\d{4})",
@@ -152,19 +154,19 @@ selection. A preview shows diffs for the first 10 changed notes, each cut at
 3,000 characters; narrow `paths` or `folders` to see the rest.
 
 <!-- vale off -->
-::: markdown_vault_core.managers.text_replace.ReplaceRequest
+::: markdown_vault_core.ReplaceRequest
 
-::: markdown_vault_core.managers.text_replace.ReplacePreview
+::: markdown_vault_core.ReplacePreview
 
-::: markdown_vault_core.managers.text_replace.PlannedNote
+::: markdown_vault_core.PlannedNote
 
-::: markdown_vault_core.managers.text_replace.NoteRefusal
+::: markdown_vault_core.NoteRefusal
 
-::: markdown_vault_core.managers.text_replace.ReplaceResult
+::: markdown_vault_core.ReplaceResult
 
-::: markdown_vault_core.managers.text_replace.NoteOutcome
+::: markdown_vault_core.NoteOutcome
 
-::: markdown_vault_core.managers.text_replace.StalePlanError
+::: markdown_vault_core.StalePlanError
 <!-- vale on -->
 
 ## GraphFacet
@@ -173,7 +175,7 @@ Backlinks, outlinks, broken links, orphans, most-linked notes, and connection
 paths.
 
 <!-- vale off -->
-::: markdown_vault_core.facets.graph.GraphFacet
+::: markdown_vault_core.GraphFacet
 <!-- vale on -->
 
 ## IndexFacet
@@ -182,5 +184,18 @@ Index build / reindex / embeddings (sync + async), readiness, and writer
 status.
 
 <!-- vale off -->
-::: markdown_vault_core.facets.index.IndexFacet
+::: markdown_vault_core.IndexFacet
+<!-- vale on -->
+
+## SummarizeFacet
+
+Summaries of one or more notes, through `vault.summarizer`. Pass the backend
+that `get_summarizer` builds as the `summarizer` of the `Vault`.
+
+<!-- vale off -->
+::: markdown_vault_core.SummarizeFacet
+
+::: markdown_vault_core.SummarizerSettings
+
+::: markdown_vault_core.get_summarizer
 <!-- vale on -->

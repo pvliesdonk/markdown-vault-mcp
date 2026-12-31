@@ -34,9 +34,11 @@ For services that talk to a remote upstream (e.g. paperless, an HTTP API), wire 
 
 ## Public import surface guard
 
-`tests/test_import_surface.py` asserts the set of public names importable from the `markdown_vault_mcp` package root against the project-owned snapshot `tests/public_import_surface.txt`. The surface is enumerated in a fresh interpreter — every non-underscore name in `dir(package)` or `__all__` that resolves via `getattr` — so lazy `__getattr__` re-exports count, incidental submodule imports from earlier tests do not, and a root holding only a docstring and `__version__` has an empty surface. When the test fails:
+`markdown_vault_core.__all__` is the library's supported surface. `tests/test_import_surface.py` compares it, with each name's bases, members, parameters, fields, defaults and allowed values, against `tests/public_import_surface.txt`. When the test fails:
 
-- **A name disappeared** — that is a breaking change to the public library interface. Either restore the name, or regenerate the snapshot (`uv run python tests/test_import_surface.py --update`) **and** mark the commit/PR breaking (`feat!:` / `fix!:`) per the versioning policy's public-library-interface tier (pvliesdonk/fastmcp-server-template#342).
-- **A name appeared** — not breaking; regenerate the snapshot and commit it alongside the change, so the snapshot diff stays the reviewable record of every surface change.
+- **A line disappeared or changed** — that breaks programs that use the library. Either restore it, or record the new surface (`uv run python -m tests.test_import_surface --update`) **and** mark the PR breaking (`feat!:` / `fix!:`) when the last stable release has the line.
+- **A line appeared** — not breaking; record the surface and commit it with the change.
 
-The guard covers the package root only — submodule paths, env vars, and CLI flags are out of its scope.
+To support a new name, import it in `packages/markdown-vault-core/src/markdown_vault_core/__init__.py`, add it to `__all__`, list it on `docs/reference/api/supported-names.md` and give it a `:::` entry on the API page of its subject. The tests fail until each is done, and until every type its signature names is supported too or is exempt with a reason.
+
+The guard records shapes. Behaviour, the attributes an exception sets in `__init__`, env vars and CLI flags are out of its scope.

@@ -1,9 +1,8 @@
-"""Regression tests for the minimal package root (#665, Problem 3; #903).
+"""Regression tests for import-light package roots (#665, Problem 3; #903, #1436).
 
-The package root (``__init__.py``) is a bare template skeleton — a module
-docstring and ``__version__`` — with no imports and no re-exports. Library
-consumers import from the defining submodules (``from
-markdown_vault_core.vault import Vault``), not the package root.
+The server's package root (``__init__.py``) holds a docstring and
+``__version__``. The library's root re-exports the supported names, each
+imported from its module on first use, so importing it loads none of them.
 
 ``pytest --cov=markdown_vault_mcp.<submodule>`` used to kill the whole test
 session at conftest load with ``ImportError: cannot import name 'claw_state'
@@ -14,8 +13,8 @@ eager package ``__init__`` dragged the full dependency tree (``config`` ->
 ``fastmcp_pvl_core`` -> ``beartype``, plus ``frontmatter`` -> PyYAML) into
 that disposable import. The purge on context exit removed beartype's modules
 but left its claw import hook in ``sys.path_hooks``, so the next import
-routed through an orphaned hook into a circular re-import. The minimal root
-keeps the fix by construction; these tests pin it: importing (or
+routed through an orphaned hook into a circular re-import. These
+tests pin the fix: importing (or
 find_spec-ing) the package root must stay light.
 """
 
@@ -40,7 +39,7 @@ _HEAVY = "{'beartype', 'fastmcp_pvl_core', 'frontmatter', 'yaml'}"
 
 @pytest.mark.small
 class TestMinimalRoot:
-    """The package root is a bare skeleton; the public API lives in submodules."""
+    """What each package root offers."""
 
     def test_version_is_a_string(self):
         """``markdown_vault_mcp.__version__`` is exposed as a string."""
@@ -50,20 +49,25 @@ class TestMinimalRoot:
         """They are released together, and the server pins the library exactly."""
         assert markdown_vault_core.__version__ == markdown_vault_mcp.__version__
 
-    def test_public_api_lives_in_submodules_not_the_root(self):
-        """Classes are imported from their defining submodule, not the root.
+    def test_the_server_root_exports_no_library_name(self) -> None:
+        assert not hasattr(markdown_vault_mcp, "Vault")
 
-        The pre-#903 lazy root re-exported ``Vault``/``ProjectConfig``/etc.;
-        the minimal root does not, so a root import must fail while the
-        submodule import succeeds.
-        """
+    def test_the_library_root_gives_the_class_its_module_defines(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         from markdown_vault_core.vault import Vault
-        from markdown_vault_mcp.config import ProjectConfig  # noqa: F401
 
-        with pytest.raises(ImportError):
-            from markdown_vault_mcp import (
-                Vault,  # type: ignore[attr-defined]  # noqa: F401
-            )
+        # An earlier use keeps the class on the package: look it up afresh.
+        monkeypatch.delitem(vars(markdown_vault_core), "Vault", raising=False)
+
+        assert markdown_vault_core.Vault is Vault
+
+    def test_the_library_root_lists_its_names_before_they_are_used(self) -> None:
+        assert set(markdown_vault_core.__all__) <= set(dir(markdown_vault_core))
+
+    def test_an_unknown_name_is_an_attribute_error(self) -> None:
+        with pytest.raises(AttributeError, match="has no attribute 'Nothing'"):
+            markdown_vault_core.Nothing  # noqa: B018
 
 
 @pytest.mark.medium
@@ -94,9 +98,9 @@ class TestImportIsLight:
         )
 
     def test_package_import_is_light(self):
-        """``import markdown_vault_mcp`` must not pull in the heavy deps."""
+        """Importing either package must not pull in the heavy deps."""
         self._run(
-            "import sys; import markdown_vault_mcp; "
+            "import sys; import markdown_vault_mcp; import markdown_vault_core; "
             f"heavy = {_HEAVY} & "
             "{m.split('.')[0] for m in sys.modules}; "
             "assert not heavy, f'package import loaded {heavy}'"

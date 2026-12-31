@@ -5,78 +5,88 @@ kind: reference
 
 # Types
 
-The existing `Vault` result types are importable from `markdown_vault_core.types`. Exact keyword query requests and results live in `markdown_vault_core.query_types`.
+These are the types the operations of a [`Vault`](vault.md) take and return. Import them from `markdown_vault_core`, as every [supported name](supported-names.md).
 
 ```python { .fragment }
-from markdown_vault_core.types import NoteContent, GroupedResult, SectionHit, NoteContext
+from markdown_vault_core import NoteContent, GroupedResult, SectionHit, NoteContext
 ```
 
 ## Document Types
 
 <!-- vale off -->
-::: markdown_vault_core.types.NoteContent
+::: markdown_vault_core.NoteContent
 
-::: markdown_vault_core.types.RevisionContent
+::: markdown_vault_core.RevisionContent
 
-::: markdown_vault_core.types.FileEtag
+::: markdown_vault_core.FileEtag
 
-::: markdown_vault_core.types.NoteInfo
+::: markdown_vault_core.NoteInfo
 
-::: markdown_vault_core.types.ParsedNote
+::: markdown_vault_core.DocumentMeta
 
-::: markdown_vault_core.types.Chunk
+::: markdown_vault_core.TocEntry
+
+::: markdown_vault_core.SubtreeToc
+
+::: markdown_vault_core.SubtreeNote
+
+::: markdown_vault_core.ContentEntry
 <!-- vale on -->
 
 ## Search & Link Types
 
 <!-- vale off -->
-::: markdown_vault_core.types.SearchResult
+::: markdown_vault_core.SearchResult
 
-::: markdown_vault_core.types.SectionHit
+::: markdown_vault_core.SectionHit
 
-::: markdown_vault_core.types.GroupedResult
+::: markdown_vault_core.GroupedResult
 
-::: markdown_vault_core.types.FTSResult
+::: markdown_vault_core.BacklinkInfo
 
-::: markdown_vault_core.types.BacklinkInfo
+::: markdown_vault_core.OutlinkInfo
 
-::: markdown_vault_core.types.OutlinkInfo
+::: markdown_vault_core.BrokenLinkInfo
 
-::: markdown_vault_core.types.BrokenLinkInfo
+::: markdown_vault_core.NoteContext
 
-::: markdown_vault_core.types.LinkInfo
+::: markdown_vault_core.MostLinkedNote
 
-::: markdown_vault_core.types.NoteContext
+::: markdown_vault_core.GraphView
 
-::: markdown_vault_core.types.MostLinkedNote
+::: markdown_vault_core.GraphNode
+
+::: markdown_vault_core.GraphEdge
 <!-- vale on -->
 
 ## Operation Results
 
 <!-- vale off -->
-::: markdown_vault_core.types.WriteResult
+::: markdown_vault_core.WriteResult
 
-::: markdown_vault_core.types.EditResult
+::: markdown_vault_core.EditResult
 
-::: markdown_vault_core.types.DeleteResult
+::: markdown_vault_core.DeleteResult
 
-::: markdown_vault_core.types.RenameResult
+::: markdown_vault_core.RenameResult
 
-::: markdown_vault_core.types.IndexStats
+::: markdown_vault_core.MoveFolderResult
 
-::: markdown_vault_core.types.ReindexResult
+::: markdown_vault_core.IndexStats
 
-::: markdown_vault_core.types.VaultStats
+::: markdown_vault_core.ReindexResult
 
-::: markdown_vault_core.types.ChangeSet
+::: markdown_vault_core.SkippedFile
+
+::: markdown_vault_core.VaultStats
 <!-- vale on -->
 
 ## Attachment Types
 
 <!-- vale off -->
-::: markdown_vault_core.types.AttachmentContent
+::: markdown_vault_core.AttachmentContent
 
-::: markdown_vault_core.types.AttachmentInfo
+::: markdown_vault_core.AttachmentInfo
 <!-- vale on -->
 
 ## Git Types
@@ -84,9 +94,47 @@ from markdown_vault_core.types import NoteContent, GroupedResult, SectionHit, No
 Both types name a revision in `revision`, the value `reader.read_revision()` and `reader.get_diff(since_revision=...)` take as given. The 8.x names are listed under [Migrating from 8.x](git.md#history-and-comparison-names).
 
 <!-- vale off -->
-::: markdown_vault_core.types.HistoryEntry
+::: markdown_vault_core.HistoryEntry
 
-::: markdown_vault_core.types.RevisionDiff
+::: markdown_vault_core.RevisionDiff
+<!-- vale on -->
+
+## Summary types
+
+<!-- vale off -->
+::: markdown_vault_core.SummaryResult
+
+::: markdown_vault_core.SummarySource
+
+::: markdown_vault_core.SummarySkip
+<!-- vale on -->
+
+## Citation types
+
+<!-- vale off -->
+::: markdown_vault_core.CitationReport
+
+::: markdown_vault_core.Citation
+<!-- vale on -->
+
+## OKF types
+
+<!-- vale off -->
+::: markdown_vault_core.OkfAuditReport
+
+::: markdown_vault_core.OkfFinding
+
+::: markdown_vault_core.OkfRetrievalPolicy
+
+::: markdown_vault_core.OkfConvertResult
+
+::: markdown_vault_core.OkfIndexResult
+
+::: markdown_vault_core.OkfLogResult
+
+::: markdown_vault_core.FolderNavigation
+
+::: markdown_vault_core.NavigationEntry
 <!-- vale on -->
 
 ## Callbacks
@@ -132,27 +180,27 @@ A store is different. A `VersionedStore` object declares all five names and `on_
 ## Exact query types
 
 <!-- vale off -->
-::: markdown_vault_core.query_types.NoteQuery
+::: markdown_vault_core.NoteQuery
 
-::: markdown_vault_core.query_types.NoteQueryPage
+::: markdown_vault_core.NoteQueryPage
 
-::: markdown_vault_core.query_types.NoteQueryItem
+::: markdown_vault_core.NoteQueryItem
 
-::: markdown_vault_core.query_types.NoteSection
+::: markdown_vault_core.NoteSection
 
-::: markdown_vault_core.query_types.NoteCount
+::: markdown_vault_core.NoteCount
 
-::: markdown_vault_core.query_types.NoteGrouping
+::: markdown_vault_core.NoteGrouping
 
-::: markdown_vault_core.query_types.NoteAggregate
+::: markdown_vault_core.NoteAggregate
 
-::: markdown_vault_core.query_types.NoteBucket
+::: markdown_vault_core.NoteBucket
 <!-- vale on -->
 
 ## Path discovery types
 
 <!-- vale off -->
-::: markdown_vault_core.query_types.PathQuery
+::: markdown_vault_core.PathQuery
 
-::: markdown_vault_core.query_types.PathSearchResult
+::: markdown_vault_core.PathSearchResult
 <!-- vale on -->

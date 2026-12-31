@@ -7,6 +7,8 @@ kind: reference
 
 The `Vault` class is the primary public API for the library. MCP tools, CLI commands, and direct integrations all go through this class. It is a thin composition root: the read / write / graph / index operations live on the four facets, reached through the `reader` / `writer` / `graph` / `index` accessors (see [Facets](facets.md)).
 
+Import `Vault` and every other name a program needs from `markdown_vault_core`. [Supported names](supported-names.md) lists them and says what the compatibility promise covers.
+
 ## Quick Start
 
 Install the library with `pip install "markdown-vault-core"` ([Installation](../../get-started/installation.md#the-python-library)).
@@ -15,7 +17,7 @@ Construction uses `VaultSettings`: pass `source_dir` plus a `VaultSettings` carr
 
 ```python { .run data-expect="results" }
 from pathlib import Path
-from markdown_vault_core.vault import Vault, VaultSettings
+from markdown_vault_core import Vault, VaultSettings
 
 # Basic read-only vault (all settings at their defaults)
 vault = Vault(source_dir=Path("/path/to/vault"))
@@ -104,7 +106,9 @@ Link conversion, index generation, rename with `update_links=True`, and folder m
 ## API Reference
 
 <!-- vale off -->
-::: markdown_vault_core.vault_settings.VaultSettings
+::: markdown_vault_core.VaultSettings
 
-::: markdown_vault_core.vault.Vault
+::: markdown_vault_core.Vault
+    options:
+      filters: ["!^_[^_]", "!^(conventions|end_commit_scope|okf|path_policy)$"]
 <!-- vale on -->

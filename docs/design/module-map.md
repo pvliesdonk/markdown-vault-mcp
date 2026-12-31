@@ -6,8 +6,8 @@ This is the "where does X live" lookup: read it before adding a module, and
 before assuming a responsibility has no home yet.
 
 Two neighbours cover different ground. [`design.md`](design.md)'s **Module
-Design** section explains a handful of modules in depth — why the package root
-is empty, why `vault.py` is a thin composition root — and is the authoritative
+Design** section explains a handful of modules in depth — why a package root
+loads nothing, why `vault.py` is a thin composition root — and is the authoritative
 specification. This file is the complete index, at one line of detail.
 
 `tests/test_module_map.py` asserts the paths below match the source exactly, in
@@ -17,7 +17,7 @@ file, and keeping them true is part of the change that moves the code.
 
 ```
 packages/markdown-vault-core/src/markdown_vault_core/
-  __init__.py        -- the vault library's root, empty until its modules move here (#2019)
+  __init__.py        -- the library's supported names (`__all__`), each imported from its module on first use (#1436)
   utils/
     __init__.py        -- shared path-traversal guard (resolve_inside + validate_path variants) + attachment/exclusion helpers re-exported for managers and facets (#876)
     text.py            -- text normalization, position mapping, fuzzy matching
