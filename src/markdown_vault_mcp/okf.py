@@ -1579,15 +1579,22 @@ def compose_regenerated_reserved(
     Returns:
         The full text to write.
     """
-    if stored is not None and (frontmatter is not None or _has_comments_only(stored)):
+    if stored is not None and (frontmatter is not None or has_comments_only(stored)):
         kept = _keep_stored_block(stored, frontmatter or {}, body)
         if kept is not None:
             return kept
     return body if frontmatter is None else dump_note(body, frontmatter)
 
 
-def _has_comments_only(stored: str) -> bool:
-    """Whether *stored* opens with a block that holds comments and no key."""
+def has_comments_only(stored: str) -> bool:
+    """Whether a file opens with a block that holds comments and no key.
+
+    Args:
+        stored: The file's full text.
+
+    Returns:
+        Whether the block has text but no value (#3071).
+    """
     block = leading_block(stored)
     return block is not None and block.holds_only_comments
 

@@ -254,6 +254,17 @@ class TestConvertLinks:
 
 @pytest.mark.medium
 class TestGenerateIndex:
+    def test_a_block_with_only_comments_is_kept_and_reported(
+        self, vault: Vault
+    ) -> None:
+        _write(vault, "index.md", "---\n# keep me\n---\n# Old body\n")
+
+        result = vault.writer.okf_generate_index()
+
+        assert result.frontmatter_preserved is True
+        raw = (vault.source_dir / "index.md").read_text(encoding="utf-8")
+        assert raw.startswith("---\n# keep me\n---\n# Index\n")
+
     def test_lists_notes_and_preserves_frontmatter(self, vault: Vault) -> None:
         _write(
             vault,
