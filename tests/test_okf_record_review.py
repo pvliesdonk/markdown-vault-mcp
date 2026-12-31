@@ -18,6 +18,7 @@ from markdown_vault_core import (
     InvalidRequestError,
     NoteContent,
     OkfReviewResult,
+    ReadOnlyError,
     Vault,
     VaultSettings,
     WriteResult,
@@ -61,7 +62,7 @@ def documents() -> Mock:
 @pytest.mark.small
 def test_the_review_is_added_to_the_text_that_was_read(documents: Mock) -> None:
     result = WriterFacet(documents).okf_record_review(
-        "./note.md", etag=_ETAG, reviewer="alice"
+        "./note.md", etag=_ETAG, reviewer=" alice "
     )
 
     assert result == OkfReviewResult(
@@ -118,6 +119,17 @@ def test_a_review_without_a_reviewer_or_a_text_is_refused(
         writer.okf_record_review("note.md", etag=etag, reviewer=reviewer)
 
     documents.write.assert_not_called()
+
+
+@pytest.mark.small
+def test_a_read_only_vault_refuses_before_it_reads_the_note(documents: Mock) -> None:
+    documents.ensure_writable.side_effect = ReadOnlyError("read-only")
+
+    writer = WriterFacet(documents)
+    with pytest.raises(ReadOnlyError):
+        writer.okf_record_review("note.md", etag="reviewed", reviewer="alice")
+
+    documents.read.assert_not_called()
 
 
 @pytest.mark.small

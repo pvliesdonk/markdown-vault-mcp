@@ -91,8 +91,9 @@ class OkfWriteIntent:
 
     Attributes:
         actor: The provenance actor to stamp (``human:<subject>`` or a tool actor).
-        suppress: When ``True`` the enricher is a no-op — used by a recorded review,
-            which records a verification and must not restamp ``generated``.
+        suppress: When ``True`` the enricher is a no-op, for a write that must not
+            restamp ``generated``: a recorded review, a migration transform or
+            the upkeep of ``index.md`` and ``log.md``.
     """
 
     actor: str
@@ -196,7 +197,7 @@ def build_okf_write_enrich(
     whatever the declaration says, #2487), stamps ``generated`` provenance and
     carries the stored note's ``verified`` across in place of the written
     text's — unless the current request carries a suppressing
-    :class:`OkfWriteIntent` (a recorded review). A concept is a non-reserved
+    :class:`OkfWriteIntent`. A concept is a non-reserved
     ``.md`` file whose written frontmatter has a non-empty ``type`` (OKF 0.3
     §3.2); every other file, reserved ones and files whose block does not
     parse included, is returned as given (#2486).

@@ -375,7 +375,8 @@ class WriterFacet:
             etag: The ``etag`` of the text the person reviewed, as
                 :meth:`ReaderFacet.read` returned it for the whole note. A
                 section read has none.
-            reviewer: Who reviewed it, without the ``human:`` prefix.
+            reviewer: Who reviewed it, without the ``human:`` prefix. Surrounding
+                spaces are dropped.
 
         Returns:
             The actor recorded and how many entries the note now has.
@@ -394,13 +395,15 @@ class WriterFacet:
             SubmodulePathError: If the note is in a git submodule or nested
                 repository.
         """
-        if not reviewer.strip():
+        reviewer = reviewer.strip()
+        if not reviewer:
             raise InvalidRequestError("reviewer must name the person who reviewed")
         if not etag:
             raise InvalidRequestError(
                 "etag must come from a read of the whole note that was reviewed"
             )
         path = self._admit(path)
+        self._doc_mgr.ensure_writable()
         note = self._doc_mgr.read(path)
         if note is None:
             raise DocumentNotFoundError.note(path)
