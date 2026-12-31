@@ -7,9 +7,10 @@ from typing import TYPE_CHECKING
 import pytest
 
 from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
+from markdown_vault_mcp.config_sections._assembly import settings_from_config
 from markdown_vault_mcp.exceptions import ConfigurationError, InvalidRequestError
 from markdown_vault_mcp.vault import Vault
+from markdown_vault_mcp.vault_settings import VaultSettings
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -24,7 +25,7 @@ def test_the_env_var_sets_the_list(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_NO_ACCESS", ", ".join(_HOME_LIST))
     config = ProjectConfig.from_env()
     assert config.no_access == _HOME_LIST
-    settings = VaultSettings.from_project_config(config)
+    settings = settings_from_config(config)
     assert tuple(settings.no_access_patterns or ()) == _HOME_LIST
 
 

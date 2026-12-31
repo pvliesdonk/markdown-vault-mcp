@@ -141,7 +141,6 @@ from typing import TYPE_CHECKING, Any, NamedTuple  # noqa: E402
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from markdown_vault_mcp.config_sections import VaultSettings
     from markdown_vault_mcp.config_sections._assembly import VaultInstances
     from markdown_vault_mcp.exceptions import (
         StoreBusyError,
@@ -150,6 +149,7 @@ if TYPE_CHECKING:
     )
     from markdown_vault_mcp.managers.embedding_import import ImportReport
     from markdown_vault_mcp.vault import Vault
+    from markdown_vault_mcp.vault_settings import VaultSettings
 
 
 class _BuiltVault(NamedTuple):

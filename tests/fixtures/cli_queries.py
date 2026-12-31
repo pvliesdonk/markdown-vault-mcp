@@ -36,14 +36,13 @@ def query_index(
 ) -> Path:
     """Seed a completed index independently of the commands being verified."""
     from markdown_vault_mcp.config import ProjectConfig
-    from markdown_vault_mcp.vault import Vault, VaultSettings
+    from markdown_vault_mcp.config_sections._assembly import settings_from_config
+    from markdown_vault_mcp.vault import Vault
 
     index = tmp_path / "completed.sqlite"
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_INDEX_PATH", str(index))
     config = ProjectConfig.from_env()
-    vault = Vault(
-        source_dir=query_notes, settings=VaultSettings.from_project_config(config)
-    )
+    vault = Vault(source_dir=query_notes, settings=settings_from_config(config))
     try:
         vault.index.build_index()
     finally:

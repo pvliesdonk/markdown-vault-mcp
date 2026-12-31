@@ -15,9 +15,9 @@ from typing import TYPE_CHECKING
 import pytest
 
 from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
 from markdown_vault_mcp.okf_bundle import build_okf_bundle
 from markdown_vault_mcp.vault import Vault
+from markdown_vault_mcp.vault_settings import VaultSettings
 from tests.conftest import wait_for_writer_drain
 
 if TYPE_CHECKING:

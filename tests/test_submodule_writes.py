@@ -21,11 +21,11 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.exceptions import SubmodulePathError
 from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.submodules import SubmoduleGuard
 from markdown_vault_mcp.vault import Vault
+from markdown_vault_mcp.vault_settings import VaultSettings
 from tests.fixtures.git import (
     make_nested_repository,
     make_superproject,

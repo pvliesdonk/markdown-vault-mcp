@@ -7,10 +7,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
 from markdown_vault_mcp.managers.text_replace import ReplaceRequest
 from markdown_vault_mcp.utils import fs
 from markdown_vault_mcp.vault import Vault
+from markdown_vault_mcp.vault_settings import VaultSettings
 from tests.fixtures.vectors import metadata_by_path
 
 if TYPE_CHECKING:

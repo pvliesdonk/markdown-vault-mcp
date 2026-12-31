@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 
-from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.exceptions import StoreCorruptError, StoreUnavailableError
 from markdown_vault_mcp.vault import Vault
+from markdown_vault_mcp.vault_settings import VaultSettings
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.sidecar_v5_1.notes import NOTES as RELEASED_NOTES
 

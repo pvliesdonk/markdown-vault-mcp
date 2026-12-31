@@ -89,7 +89,6 @@ markdown-vault-mcp (new package)
 +-- config.py         -- template-owned skeleton: flat metadata-carrying ProjectConfig fields + section-view properties + from_env, in CONFIG-* sentinels (#900, #952)
 +-- config_sections/  -- domain-grouped sub-config VIEWS (git/indexing/embeddings/search/sync/content), assembled by ProjectConfig properties; no from_env of their own (#952)
 |   +-- _assembly.py   -- domain config-assembly kept out of template-owned config.py: to_vault_settings/to_vault_instances (#1225), derive_max_chunk_chars, git-strategy builder, from_env value resolvers (#900, #952)
-|   +-- vault_settings.py -- VaultSettings: frozen config-derived Vault construction settings + pure effective_* derivations (#1158)
 +-- server.py         -- template-owned skeleton; DOMAIN-WIRING calls _server_wiring.wire_domain (#901)
 +-- _instructions.py  -- contribute_instructions: domain snippets for the instructions builder (#901)
 +-- domain.py         -- Service: owns Vault lifecycle + get_vault/set_pending_config singleton (#902)
@@ -4576,7 +4575,7 @@ above.
 #### Settings-only construction (#1225)
 
 Construction passes keyword-only ``source_dir`` plus an optional frozen
-``VaultSettings`` (``config_sections/vault_settings.py``), carrying all 32
+``VaultSettings`` (``vault_settings.py``), carrying all 32
 configuration knobs and one switch only a library caller sets,
 ``owns_index_files`` (the CLI ``search`` turns it off, #1734, #1758). The five collaborators — ``embedding_provider``,
 ``summarizer``, ``git_strategy``, ``on_write``, and ``chunk_strategy`` — remain
@@ -4600,14 +4599,19 @@ On the served path, ``config_sections/_assembly.py`` resolves the two halves:
 ``to_vault_instances(config)`` builds the collaborators (embedding-provider /
 summarizer resolution with the explicit-vs-auto error posture, the three-mode
 git-strategy construction, and the *resolved* pull interval), and
-``to_vault_settings(config, instances=...)`` maps the config onto
-``VaultSettings`` (threading the provider's token context into the
+``to_vault_settings(config, instances=...)``, through
+``settings_from_config``, maps the config onto ``VaultSettings`` (threading the provider's token context into the
 ``max_chunk_chars`` derivation). ``domain.Service.start`` and the CLI's
 ``_build_vault`` construct from those two. The historical
 ``to_vault_kwargs(config)`` bridge and its ``config.py`` re-export are removed.
 Library consumers use the same two functions, passing the resolved instances
 to ``to_vault_settings`` to avoid repeating provider initialization. Settings
 overrides use ``dataclasses.replace``; collaborators stay explicit.
+
+The dependency points one way (#3198): the server's configuration imports
+``vault_settings.py``, and no field, method or annotation there names
+``ProjectConfig``. The mapping between the two is the server's, in
+``_assembly.py``.
 
 ```python
 class Vault:
@@ -6510,7 +6514,7 @@ phase's leftovers.
 Decision (decision 37): with no `EMBEDDING_STORE` set, the vectors live in
 the SQLite store, and with no `EMBEDDING_SEARCH` set each store searches in
 its own mode: streamed for SQLite and PostgreSQL, resident for numpy
-(`config_sections/indexing.py:store_default_search`). `ProjectConfig`
+(`vault_settings.py:store_default_search`). `ProjectConfig`
 resolves an unset mode at construction; the library resolves an unset
 `VaultSettings.embedding_search` (`""`) where it builds the backend
 (`vault.py:_search_mode`), so `embedding_store="numpy"` alone still works and

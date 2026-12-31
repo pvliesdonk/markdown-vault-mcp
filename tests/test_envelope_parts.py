@@ -11,8 +11,8 @@ import numpy as np
 import pytest
 from scripts.envelope import probes, report, synth
 
-from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.vault import Vault
+from markdown_vault_mcp.vault_settings import VaultSettings
 from tests.fixtures.process_memory import MIB, FakeProcessMemory
 
 linux_only = pytest.mark.skipif(

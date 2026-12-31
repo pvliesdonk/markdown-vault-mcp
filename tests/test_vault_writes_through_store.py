@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.exceptions import ReadOnlyError
 from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
 from markdown_vault_mcp.types import (
@@ -18,6 +17,7 @@ from markdown_vault_mcp.types import (
     VectorRow,
 )
 from markdown_vault_mcp.vault import Vault
+from markdown_vault_mcp.vault_settings import VaultSettings
 from tests.fixtures.embedding_provider import (
     CountingProvider,
     MockEmbeddingProvider,

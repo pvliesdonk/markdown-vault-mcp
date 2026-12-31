@@ -29,8 +29,8 @@ from typing import TYPE_CHECKING, Any
 
 from scripts.envelope import probes, synth
 
-from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.vault import Vault
+from markdown_vault_mcp.vault_settings import VaultSettings
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

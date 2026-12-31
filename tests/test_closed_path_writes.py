@@ -16,11 +16,11 @@ from fastmcp.exceptions import ToolError
 from markdown_vault_mcp._path_policy import PathPolicy
 from markdown_vault_mcp._transfer_sink import VaultTransferSink
 from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
 from markdown_vault_mcp.exceptions import DocumentNotFoundError, InvalidRequestError
 from markdown_vault_mcp.facets.writer import WriterFacet
 from markdown_vault_mcp.managers.text_replace import ReplaceRequest
 from markdown_vault_mcp.vault import Vault
+from markdown_vault_mcp.vault_settings import VaultSettings
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

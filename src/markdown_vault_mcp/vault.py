@@ -21,20 +21,6 @@ import markdown_vault_mcp.stores.sqlite_keyword
 import markdown_vault_mcp.stores.sqlite_vectors  # noqa: F401
 from markdown_vault_mcp._okf_capabilities import OkfCapabilityGrants, capability_report
 from markdown_vault_mcp._path_policy import PathPolicy, closed_patterns
-from markdown_vault_mcp.config_sections.indexing import store_default_search
-
-# _DEFAULT_STATE_* are re-exported here for backwards compatibility (the
-# state-path default historically lived in this module). They now name only
-# the pre-#1693 location that _adopt_legacy_state_file reads from.
-from markdown_vault_mcp.config_sections.vault_settings import (
-    _DEFAULT_STATE_FILENAME as _DEFAULT_STATE_FILENAME,
-)
-from markdown_vault_mcp.config_sections.vault_settings import (
-    _DEFAULT_STATE_SUBDIR as _DEFAULT_STATE_SUBDIR,
-)
-from markdown_vault_mcp.config_sections.vault_settings import (
-    VaultSettings as VaultSettings,  # re-export: settings-first construction (#1158)
-)
 from markdown_vault_mcp.conventions import ConventionsResolver
 from markdown_vault_mcp.embed_text import EmbedTextBuilder
 from markdown_vault_mcp.exceptions import ConfigurationError, NoHistoryError
@@ -66,6 +52,20 @@ from markdown_vault_mcp.stores.registry import get_backend
 from markdown_vault_mcp.tracker import ChangeTracker
 from markdown_vault_mcp.types import ContentListing
 from markdown_vault_mcp.utils.fs import ClosedPattern
+
+# _DEFAULT_STATE_* are re-exported here for backwards compatibility (the
+# state-path default historically lived in this module). They now name only
+# the pre-#1693 location that _adopt_legacy_state_file reads from.
+from markdown_vault_mcp.vault_settings import (
+    _DEFAULT_STATE_FILENAME as _DEFAULT_STATE_FILENAME,
+)
+from markdown_vault_mcp.vault_settings import (
+    _DEFAULT_STATE_SUBDIR as _DEFAULT_STATE_SUBDIR,
+)
+from markdown_vault_mcp.vault_settings import (
+    VaultSettings as VaultSettings,  # re-export: settings-first construction (#1158)
+)
+from markdown_vault_mcp.vault_settings import store_default_search
 from markdown_vault_mcp.write_callback import WriteCallbackDispatcher
 
 if TYPE_CHECKING:
@@ -360,7 +360,7 @@ class Vault:
     SQLite-connection model.
 
     **Construction (#1225).** Pass ``source_dir`` and optional
-    :class:`~markdown_vault_mcp.config_sections.vault_settings.VaultSettings`.
+    :class:`~markdown_vault_mcp.vault_settings.VaultSettings`.
     All configuration knobs belong on ``settings``; the five collaborators
     remain explicit keyword arguments. Omitting settings uses
     ``VaultSettings()``: read-only, with no chunk overlap. These library

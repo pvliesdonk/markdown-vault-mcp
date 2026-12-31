@@ -34,7 +34,7 @@ from markdown_vault_mcp.vault import Vault
 if TYPE_CHECKING:
     from markdown_vault_mcp._file_watcher import VaultFileWatcher
     from markdown_vault_mcp.config_sections._assembly import VaultInstances
-    from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
+    from markdown_vault_mcp.vault_settings import VaultSettings
 
 logger = logging.getLogger(__name__)
 

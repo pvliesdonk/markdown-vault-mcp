@@ -23,10 +23,6 @@ from typing import TYPE_CHECKING
 
 import yaml
 
-from markdown_vault_mcp.config_sections.vault_settings import (
-    LEGACY_CONVENTIONS_FILE,
-    conventions_filenames,
-)
 from markdown_vault_mcp.scanner import parse_frontmatter
 from markdown_vault_mcp.utils import (
     is_note,
@@ -36,6 +32,10 @@ from markdown_vault_mcp.utils import (
 )
 from markdown_vault_mcp.utils.fs import is_directory, iter_markdown_files
 from markdown_vault_mcp.utils.text import read_text_utf8
+from markdown_vault_mcp.vault_settings import (
+    LEGACY_CONVENTIONS_FILE,
+    conventions_filenames,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

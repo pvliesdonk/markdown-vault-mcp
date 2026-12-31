@@ -34,6 +34,17 @@ vault = Vault(
 )
 ```
 
+## Migrating from 8.x
+
+The library's settings no longer depend on the server's configuration. Change these imports and calls:
+
+| Up to 8.x | Now |
+|---|---|
+| `markdown_vault_mcp.config_sections.VaultSettings` | `markdown_vault_mcp.vault.VaultSettings` |
+| `markdown_vault_mcp.config_sections.vault_settings.VaultSettings` | `markdown_vault_mcp.vault.VaultSettings` |
+| any other name in `markdown_vault_mcp.config_sections.vault_settings` | the same name in `markdown_vault_mcp.vault_settings` |
+| `VaultSettings.from_project_config(config)` | `to_vault_settings(config)`, as in the quick start |
+
 ## Migrating from 4.x
 
 `to_vault_kwargs` has been removed from both `markdown_vault_mcp.config` and `markdown_vault_mcp.config_sections._assembly`. Replace `Vault(**to_vault_kwargs(config))` with the construction shown above. Resolve `instances` once and pass it to `to_vault_settings` so the provider is loaded once and its context limit determines the chunk size.

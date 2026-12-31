@@ -102,7 +102,7 @@ Link conversion, index generation, rename with `update_links=True`, and folder m
 ## API Reference
 
 <!-- vale off -->
-::: markdown_vault_mcp.config_sections.vault_settings.VaultSettings
+::: markdown_vault_mcp.vault_settings.VaultSettings
 
 ::: markdown_vault_mcp.vault.Vault
 <!-- vale on -->

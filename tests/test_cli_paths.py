@@ -20,9 +20,10 @@ from markdown_vault_mcp._cli_remote import RemoteReply
 from markdown_vault_mcp._read_payloads import ReadPayloadError
 from markdown_vault_mcp.cli import app
 from markdown_vault_mcp.config import ProjectConfig
+from markdown_vault_mcp.config_sections._assembly import settings_from_config
 from markdown_vault_mcp.facets.index import IndexFacet
 from markdown_vault_mcp.facets.reader import ReaderFacet
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_mcp.vault import Vault
 from tests.fixtures.cli_discovery import reader_backend
 
 if TYPE_CHECKING:
@@ -199,7 +200,7 @@ def test_a_stored_index_is_read_without_a_model_and_left_as_it_is(
         name: tmp_path / name
         for name in ("INDEX_PATH", "STATE_PATH", "EMBEDDINGS_PATH")
     }
-    settings = VaultSettings.from_project_config(ProjectConfig.from_env())
+    settings = settings_from_config(ProjectConfig.from_env())
     vault = Vault(
         source_dir=path_source,
         settings=replace(settings, index_path=files["INDEX_PATH"]),

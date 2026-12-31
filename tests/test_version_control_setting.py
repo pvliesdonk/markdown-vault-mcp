@@ -16,8 +16,8 @@ from unittest.mock import MagicMock, create_autospec
 import pytest
 
 from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.config_sections._assembly import (
+    settings_from_config,
     to_vault_instances,
     to_vault_settings,
 )
@@ -34,6 +34,7 @@ from markdown_vault_mcp.git._engines import (
 from markdown_vault_mcp.git._no_history import NO_HISTORY
 from markdown_vault_mcp.git.bootstrap import RepoBootstrap
 from markdown_vault_mcp.vault import Vault
+from markdown_vault_mcp.vault_settings import VaultSettings
 from tests.fixtures.declared_store import DeclaredStore
 from tests.fixtures.git import make_superproject
 
@@ -178,7 +179,7 @@ class TestTheSetting:
             )
         assert config.git.token == "t0k"
         assert config.git.synchronises is False
-        assert VaultSettings.from_project_config(config).git_pull_interval_s == 0
+        assert settings_from_config(config).git_pull_interval_s == 0
         assert caplog.records == []
 
     def test_a_vault_synchronises_only_with_a_remote_and_version_control(self) -> None:

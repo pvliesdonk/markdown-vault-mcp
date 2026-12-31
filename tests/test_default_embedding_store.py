@@ -6,10 +6,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.config_sections import IndexingConfig, VaultSettings
-from markdown_vault_mcp.config_sections.indexing import store_default_search
+from markdown_vault_mcp.config_sections import IndexingConfig
 from markdown_vault_mcp.exceptions import ConfigurationError
 from markdown_vault_mcp.vault import Vault
+from markdown_vault_mcp.vault_settings import VaultSettings, store_default_search
 from tests.conftest import MockEmbeddingProvider
 
 if TYPE_CHECKING:
