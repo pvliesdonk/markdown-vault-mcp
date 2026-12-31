@@ -523,7 +523,7 @@ It refuses, changing no vectors, and prints one line saying what to do when:
 | The source is the configured store | Name another one with `--from`, `--from-path` or `--from-schema`. |
 | The source holds no vectors | Nothing to import. |
 | The source records no model (the oldest sidecar format) or another model | Configure the model that built it, or let `admin index` embed with yours. |
-| The source cannot be read, or the connection string variable is not set | Fix the source, or set the variable. |
+| The source cannot be read, or the connection string variable is not set or is blank | Fix the source, or set the variable. |
 | The vault holds no notes | Check `MARKDOWN_VAULT_MCP_SOURCE_DIR`; an import never empties a store. |
 | No provider is configured, or the vectors are kept in memory only | Configure a provider and `MARKDOWN_VAULT_MCP_INDEX_PATH` or `MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH`. |
 

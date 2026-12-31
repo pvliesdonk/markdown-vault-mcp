@@ -620,8 +620,8 @@ _IMPORT_REMEDIES: dict[ImportRefusal, str] = {
     "no_source_path": "Name it with --from-path.",
     "no_source_schema": "Name it with --from-schema.",
     "no_source_dsn": (
-        "--from-dsn-env names {dsn_env}, which is not set. Export the source's "
-        "connection string in it."
+        "--from-dsn-env names {dsn_env}, which is not set or is blank. Export the "
+        "source's connection string in it."
     ),
     "identity_unknown": "Run admin index to embed with the configured provider.",
     "identity_differs": (

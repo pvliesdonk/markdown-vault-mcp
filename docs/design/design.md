@@ -6290,7 +6290,7 @@ another one, and is the explicit switch of choice C.
   The library logs each once at WARNING `embeddings_import_refused
   reason=%s`: `no_provider`, `in_memory`, `same_store`, `busy` ("stop the
   server first"), `vault_empty`, `no_source_path`, `no_source_schema`,
-  `no_source_dsn` (an unset variable), `source_not_configured` (a missing
+  `no_source_dsn` (an unset or blank variable), `source_not_configured` (a missing
   extra, a missing DSN, or a database without the store's prerequisites),
   `source_empty`, `identity_unknown`, `identity_differs`, `source_corrupt`,
   `source_unavailable`, `source_unsupported`. `index` and `reindex` report a
