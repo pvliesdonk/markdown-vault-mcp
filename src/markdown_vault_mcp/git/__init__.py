@@ -83,6 +83,7 @@ from markdown_vault_mcp.git.interfaces import (
     RevisionReader,
     Syncer,
     SyncHealthReporter,
+    SyncTimeReporter,
     VersionedStore,
     Versioner,
 )
@@ -157,6 +158,7 @@ __all__ = [
     "SyncHealth",
     "SyncHealthReporter",
     "SyncHealthTracker",
+    "SyncTimeReporter",
     "Syncer",
     "VersionedStore",
     "Versioner",

@@ -31,7 +31,7 @@ from markdown_vault_mcp.vault import Vault
 
 from ._icons import _TOOL_ICONS
 from ._server_queryable import needs_queryable
-from ._tools._common import attach_remote_health
+from ._tools._common import attach_sync_state
 from .domain import get_vault
 
 if TYPE_CHECKING:
@@ -157,10 +157,10 @@ def register_resources(mcp: FastMCP) -> None:
     async def vault_stats(
         vault: Vault = Depends(get_vault),
     ) -> ResourceResult:
-        """Vault statistics, search capabilities and known problems exchanging changes."""
+        """Vault statistics, search capabilities and exchange with other copies."""
         gen_before = vault.index.write_generation()
         result = await asyncio.to_thread(vault.reader.stats)
-        payload = attach_remote_health(vault, asdict(result))
+        payload = attach_sync_state(vault, asdict(result))
         return _stale_resource(vault, json.dumps(payload), gen_before)
 
     @mcp.resource(

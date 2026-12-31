@@ -6,6 +6,7 @@ cover the way from the vault to its store.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from subprocess import CalledProcessError
 from typing import TYPE_CHECKING, Any
 from unittest.mock import create_autospec
@@ -88,6 +89,29 @@ def test_a_store_that_cannot_report_health_reports_nothing(
     store = create_autospec(VersionedStore, instance=True)
 
     assert vault_on(store).sync_health() is None
+
+
+def test_a_vault_says_when_its_store_last_synchronized(
+    vault_on: Callable[[Any], Vault],
+) -> None:
+    when = datetime(2026, 1, 1, tzinfo=UTC)
+    store = create_autospec(
+        GitWriteStrategy, instance=True, synchronizes=True, last_synchronized=when
+    )
+    vault = vault_on(store)
+
+    assert vault.synchronizes is True
+    assert vault.last_synchronized == when
+
+
+def test_a_store_that_does_not_date_its_exchanges_makes_no_claim(
+    vault_on: Callable[[Any], Vault],
+) -> None:
+    """The versioned-store interface does not ask for the date."""
+    vault = vault_on(create_autospec(VersionedStore, instance=True))
+
+    assert vault.synchronizes is False
+    assert vault.last_synchronized is None
 
 
 def test_only_a_strict_caller_hears_that_the_revision_cannot_be_read(

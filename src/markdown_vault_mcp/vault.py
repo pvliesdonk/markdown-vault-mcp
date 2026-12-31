@@ -45,7 +45,7 @@ from markdown_vault_mcp.facets import (
     SummarizeFacet,
     WriterFacet,
 )
-from markdown_vault_mcp.git import SyncHealthReporter
+from markdown_vault_mcp.git import SyncHealthReporter, SyncTimeReporter
 from markdown_vault_mcp.indexing import IndexWriteCoordinator
 from markdown_vault_mcp.indexing.head_reconciler import IndexHeadReconciler
 from markdown_vault_mcp.managers._vector_slot import VectorStoreSlot
@@ -71,6 +71,7 @@ from markdown_vault_mcp.write_callback import WriteCallbackDispatcher
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from concurrent.futures import Future
+    from datetime import datetime
     from pathlib import Path
 
     from markdown_vault_mcp._commit_scope import CommitScope
@@ -1297,6 +1298,27 @@ class Vault:
         """
         store = self._git_strategy
         return store.sync_health() if isinstance(store, SyncHealthReporter) else None
+
+    @property
+    def synchronizes(self) -> bool:
+        """Whether the vault exchanges revisions with other copies of it.
+
+        ``False`` also for a store that does not say when it last did.
+        """
+        store = self._git_strategy
+        return isinstance(store, SyncTimeReporter) and store.synchronizes
+
+    @property
+    def last_synchronized(self) -> datetime | None:
+        """When the vault last held all its other copies had published, in UTC.
+
+        It stands still while the other copies cannot be reached. The vault's
+        own unpublished revisions do not count against it; :meth:`sync_health`
+        reports those. ``None`` until the vault has synchronized since it was
+        opened, and on a vault that does not synchronize.
+        """
+        store = self._git_strategy
+        return store.last_synchronized if isinstance(store, SyncTimeReporter) else None
 
     def force_push(self, *, dry_run: bool = False) -> PushResult:
         """Push the vault's own revisions to the remote now, and wait for it.

@@ -8318,6 +8318,23 @@ trace in it.
   its own reason. The guidance the incident produced still holds:
   alert on the transitions, not the attempts.
 
+**Last synchronization (#3246)**: the same tracker dates the last exchange that
+left this copy holding all the other copies had published, and
+`attach_sync_state` adds it to `stats` and `stats://vault` as
+`last_synchronized`. It is a date and not a failure report: the account holder
+ruled git's terms out of the MCP surface (31 December 2026, #3246), so a
+refused token and an unreachable remote both show as a time that stands still,
+and the log tells them apart. No threshold decides when a failure counts. A pull that applied
+dates it, "up to date" included. So does a push the remote took, because a
+remote takes only revisions that build on all it holds. A dry run, a failed
+attempt and a push with nothing to publish, which never contacts the remote,
+leave it. The clone at startup does not date it; the pull at startup, which
+runs when a pull interval is set, does.
+The vault's own unpublished revisions stay with `remote`, and write results do
+not carry the date. `Vault.synchronizes` tells "not yet" (`null`) from a vault
+that never exchanges (no field). Like the snapshot, the date is read without
+the strategy-wide lock and resets on restart.
+
 Git CLI stderr in log fields is token-redacted and collapsed to one line so
 line-oriented collectors keep each event together (#1349). Result hints and
 details retain their existing redacted text and whitespace.
@@ -8396,6 +8413,10 @@ rather than on the concrete class:
   lifecycle (`start`/`stop`/`flush`/`close`/`set_write_quiescer`), and the
   repository reads a caller that synchronises needs (`is_managed`,
   `resolve_force_repo`, `current_revision`).
+- `SyncTimeReporter` (#3246) — `synchronizes` and `last_synchronized`. Kept out
+  of `SyncHealthReporter` because that is exported and `runtime_checkable`:
+  widening it would turn a store that implements it today into one that
+  reports no health.
 - `SyncHealthReporter` (#1287) — `sync_health`, and nothing else. Kept out of
   `Syncer` because the write path needs to *ask* whether replication is
   working without being able to drive it, and a store that replicates by some
