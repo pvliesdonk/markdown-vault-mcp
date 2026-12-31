@@ -9182,8 +9182,9 @@ A 503 does not bring the delivery back: neither GitHub nor GitLab sends a
 failed one again on its own (#3209,
 [reference](reference/webhook-delivery-failures.md)). It marks the delivery as
 failed in the host's list, where a person can send it again. The vault catches
-up at the next periodic pull, push or server start. GitLab.com also counts
-failures towards pausing the webhook (#3238).
+up at the next push, or at the next periodic pull or server start unless
+`GIT_PULL_INTERVAL_S=0` turns both pulls off. GitLab.com also counts failures
+towards pausing the webhook (#3238).
 
 ### The index follows HEAD, not pull events (#1532)
 

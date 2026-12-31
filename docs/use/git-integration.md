@@ -375,15 +375,16 @@ so a test delivery pulls exactly as a push does.
 
 A delivery fails when the server answers 401 or 503, cannot be reached, or
 takes longer than the host waits: 10 seconds on GitHub.com and GitLab.com. The
-hosts do not send it again on their own. The vault catches up at the first of these:
+hosts do not send it again on their own. The vault catches up at the first of
+these:
 
-- the next periodic pull, within `GIT_PULL_INTERVAL_S`;
+- the next periodic pull, within `GIT_PULL_INTERVAL_S`, or the pull at the next
+  server start. With `GIT_PULL_INTERVAL_S=0` neither happens;
 - the next push, whose delivery pulls everything the vault is missing;
-- the next start of the server, which pulls before it builds the index;
 - a delivery you send again by hand. On GitHub, open **Recent Deliveries** in
   the settings of the webhook, select the delivery and click **Redeliver**. On
-  GitLab, edit the webhook, select **View details** under **Recent events**, then **Resend
-  Request**.
+  GitLab, edit the webhook, select **View details** under **Recent events**,
+  then **Resend Request**.
 
 A pull that keeps failing, such as an unresolved conflict, fails each of these
 too until you fix the cause.
