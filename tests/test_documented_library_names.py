@@ -13,6 +13,8 @@ PAGES = [
     REPO_ROOT / "README.md",
     REPO_ROOT / "packages" / "markdown-vault-core" / "README.md",
     *sorted((REPO_ROOT / "docs" / "reference" / "api").glob("*.md")),
+    *sorted((REPO_ROOT / "docs" / "get-started").glob("*.md")),
+    *sorted((REPO_ROOT / "docs" / "upgrade").glob("*.md")),
     *sorted((REPO_ROOT / "docs" / "use").glob("*.md")),
 ]
 _NAME = re.compile(r"\bmarkdown_vault_core(?:\.[A-Za-z_]\w*)+")

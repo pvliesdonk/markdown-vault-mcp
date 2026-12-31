@@ -9,7 +9,7 @@ Up to 8.x the vault library was part of the server's package. It now has a packa
 
 ## Change what you install
 
-Replace `markdown-vault-mcp` with `markdown-vault-core` in your requirements, unless you also run the server. The extras `embeddings`, `embeddings-api`, `summarize`, `postgres` and `all` keep their names. [Installation](../../get-started/installation.md#the-python-library) lists what each one adds.
+Replace `markdown-vault-mcp` with `markdown-vault-core` in your requirements. Keep both if you also run the server, or if your program reads its settings from the server's environment variables with `ProjectConfig`. The extras `embeddings`, `embeddings-api`, `summarize`, `postgres` and `all` keep their names. [Installation](../../get-started/installation.md#the-python-library) lists what each one adds.
 
 The server requires the library at exactly its own version, so an environment that has both always has matching versions.
 
@@ -39,7 +39,7 @@ The library's settings no longer depend on the server's configuration, so some n
 | `markdown_vault_mcp.config_sections.VaultSettings` | `markdown_vault_core.vault.VaultSettings` |
 | `markdown_vault_mcp.config_sections.vault_settings.VaultSettings` | `markdown_vault_core.vault.VaultSettings` |
 | any other name in `markdown_vault_mcp.config_sections.vault_settings` | the same name in `markdown_vault_core.vault_settings` |
-| `VaultSettings.from_project_config(config)` | `markdown_vault_mcp.config_sections._assembly.settings_from_config(config)`, with the same `embedding_context_length` argument |
+| `VaultSettings.from_project_config(config)` | `markdown_vault_mcp.config_sections._assembly.settings_from_config(config)`, with the same `embedding_context_length` argument. `config` is the server's, so this needs the server's package |
 | `markdown_vault_mcp.providers.get_embedding_provider(config)` | `get_embedding_provider(EmbeddingProviderSettings(...))`, both from `markdown_vault_core.providers` |
 | `markdown_vault_mcp.summarizer.get_summarizer(config)` | `get_summarizer(SummarizerSettings(...))`, both from `markdown_vault_core.summarizer` |
 | `markdown_vault_mcp.okf_bundle.build_okf_bundle(vault, config, folder=...)` | `build_okf_bundle(vault, folder=...)`, from `markdown_vault_core.okf_bundle` |
