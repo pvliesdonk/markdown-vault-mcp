@@ -38,7 +38,7 @@ from tests.fixtures.link_index import link_index
 from tests.fixtures.paths import ABSENT_DIR
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Mapping
 
     from markdown_vault_mcp.types import Chunk
 
@@ -189,37 +189,6 @@ class TestWholeNote:
         assert note is not None
         assert (note.title, note.folder) == ("a", "")
 
-    @pytest.mark.parametrize(
-        ("change", "outcome"),
-        [
-            (lambda path: path.unlink(), None),
-            (lambda path: path.write_bytes(b"\xff"), DocumentUnreadableError),
-        ],
-        ids=["removed", "no longer decodes"],
-    )
-    def test_such_a_note_changed_during_the_read(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        change: Callable[[Path], object],
-        outcome: type[Exception] | None,
-    ) -> None:
-        manager = document_manager(tmp_path, {"a.md": "---\n**b** c\n---\n"})
-
-        # The only point between the parse and the second look at the file.
-        def reason(_exc: yaml.YAMLError) -> str:
-            change(tmp_path / "a.md")
-            return "bad"
-
-        monkeypatch.setattr(
-            "markdown_vault_mcp.managers.document.frontmatter_error_reason", reason
-        )
-        if outcome is None:
-            assert manager.read("a.md") is None
-        else:
-            with pytest.raises(outcome):
-                manager.read("a.md")
-
     @needs_permissions
     @pytest.mark.parametrize("locked", ["sub", "sub/a.md"])
     def test_a_refused_note_is_unreadable_not_missing(
@@ -330,15 +299,22 @@ class TestSection:
         with pytest.raises(DocumentNotFoundError, match="no longer exists"):
             manager.read("sub/topic.md", section="Part")
 
-    @pytest.mark.parametrize(
-        "raw",
-        [b"## Part\n\xff\n", b"---\ntitle: [open\n---\n## Part\ntext\n"],
-        ids=["not UTF-8", "bad YAML"],
-    )
-    def test_a_note_broken_since_it_was_indexed_is_unreadable(
-        self, manager: DocumentManager, tmp_path: Path, raw: bytes
+    def test_a_section_of_a_note_with_unread_frontmatter(
+        self, manager: DocumentManager, tmp_path: Path
     ) -> None:
-        (tmp_path / "sub" / "topic.md").write_bytes(raw)
+        """#3225: by the headings the index has, one inside the block included."""
+        raw = "---\n# In the block\n**b** c\n---\n## Part\ntext\n"
+        (tmp_path / "sub" / "topic.md").write_text(raw)
+        part = manager.read("sub/topic.md", section="Part")
+        assert part is not None
+        assert part.content == "text"
+        with pytest.raises(InvalidRequestError, match="'In the block', 'Part'"):
+            manager.read("sub/topic.md", section="Nope")
+
+    def test_a_note_broken_since_it_was_indexed_is_unreadable(
+        self, manager: DocumentManager, tmp_path: Path
+    ) -> None:
+        (tmp_path / "sub" / "topic.md").write_bytes(b"## Part\n\xff\n")
         with pytest.raises(DocumentUnreadableError, match=r"topic\.md"):
             manager.read("sub/topic.md", section="Part")
 

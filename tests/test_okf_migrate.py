@@ -206,16 +206,18 @@ class TestConvertLinks:
         assert "[target](/target.md)" in read.content
         assert "[[target]]" not in read.content
 
-    def test_a_note_broken_since_it_was_indexed_is_left_alone(
+    def test_a_note_with_unread_frontmatter_is_left_alone(
         self, vault: Vault, source_dir: Path
     ) -> None:
-        """#3253: its links were judged from a text it no longer has."""
+        """#3225: a link in the block may be a property's value."""
         _write(vault, "target.md", "# Target\n")
         _write(vault, "note.md", "See [[target]].\n")
+        _write(vault, "other.md", "See [[target]].\n")
         broken = "---\nup: [open [[target]]\n---\nSee [[target]].\n"
         (source_dir / "note.md").write_text(broken, encoding="utf-8")
-        with pytest.raises(DocumentUnreadableError):
-            vault.writer.okf_convert_links()
+        vault.index.reindex()
+        result = vault.writer.okf_convert_links()
+        assert (result.files_changed, result.links_converted) == (1, 1)
         assert (source_dir / "note.md").read_text(encoding="utf-8") == broken
 
     def test_unresolvable_wikilink_skipped(self, vault: Vault) -> None:
@@ -515,14 +517,14 @@ class TestGenerateIndexFromTheInventory:
             col.close()
 
     @pytest.mark.medium
-    def test_lists_a_malformed_note_by_its_stem(self, vault: Vault) -> None:
+    def test_lists_a_malformed_note_by_its_heading(self, vault: Vault) -> None:
         _write(vault, "kept.md", "# Kept\n")
         _place(vault, "broken.md", "---\ntitle: [unclosed\n---\n# Broken\n")
         vault.index.reindex()
         vault.writer.okf_generate_index()
         wait_for_writer_drain(vault)
         root = (vault.source_dir / "index.md").read_text(encoding="utf-8")
-        assert "- [broken](/broken.md)" in root
+        assert "- [Broken](/broken.md)" in root
 
     @pytest.mark.medium
     def test_lists_a_note_missing_a_required_field(self, gated_vault: Vault) -> None:

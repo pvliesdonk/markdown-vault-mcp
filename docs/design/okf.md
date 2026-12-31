@@ -793,10 +793,10 @@ Tool tags following switches: #1412.
 
   Content whose block no parser can read has no readable `type`, so it is
   not a concept and lands unstamped, as it does with `OKF_WRITE` off; the
-  indexer records it as a `parse_error` skip (#1408) and the audit reports
-  it as `unparseable_frontmatter`. This reverses #1454's refusal, whose
-  reason was that "every write it passes carries current provenance". The
-  adopted north star narrows that claim to concepts ("Any other file is
+  index takes it as text and flags it (#3225), and the audit reports it as
+  `unparseable_frontmatter`. This reverses #1454's refusal, whose reason was
+  that "every write it passes carries current provenance". The adopted north
+  star narrows that claim to concepts ("Any other file is
   written as given", #2486).
 - **Verification kept as history** (`OKF_WRITE`): a content write leaves
   `verified` as it was. OKF 0.3 §5.3: "Earlier events stay in the file as

@@ -142,6 +142,7 @@ class OkfMigrationManager:
         skipped = 0
         scanned = 0
         in_submodules = 0
+        unread = 0
         # Every write a transform issues is mechanical: it must not re-stamp
         # provenance or clear a human attestation, whichever entry point
         # called it (#1401).
@@ -154,8 +155,13 @@ class OkfMigrationManager:
                 outlinks = self._link_mgr.get_outlinks(note.path)
                 if not any(link.link_type == "wikilink" for link in outlinks):
                     continue
-                note_content = require_frontmatter(self._doc_mgr.read(note.path))
+                note_content = self._doc_mgr.read(note.path)
                 if note_content is None:  # pragma: no cover - deleted mid-scan
+                    continue
+                if note_content.frontmatter_error is not None:
+                    # A wikilink in the broken block may be a property's value,
+                    # so the note waits for its repair (#3225).
+                    unread += 1
                     continue
                 new_content, n_conv, n_skip = convert_wikilinks_to_markdown(
                     note_content.content, outlinks
@@ -169,6 +175,8 @@ class OkfMigrationManager:
             logger.info(
                 "okf_convert_links_submodule_notes_skipped notes=%d", in_submodules
             )
+        if unread:
+            logger.info("okf_convert_links_unread_notes_skipped notes=%d", unread)
         return OkfConvertResult(
             files_changed=files_changed,
             links_converted=converted,

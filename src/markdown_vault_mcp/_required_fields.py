@@ -22,9 +22,10 @@ key presence only, as admission does. Three kinds of path are left alone:
   role is read from the written content, by the same rule every consumer
   applies" (OKF north star).
 
-A block that does not parse is a different admission failure, so the check
-sees no fields in it: a new one is reported as nothing, and a stored one
-counts as lacking every field.
+A block that does not parse is not reported, although the index leaves such a
+note out for lacking the fields (#3225): naming a field the text holds would
+hide the real fault, which ``get_index_status`` gives with the skip. A stored
+block that does not parse counts as lacking every field.
 """
 
 from __future__ import annotations

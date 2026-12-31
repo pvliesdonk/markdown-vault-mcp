@@ -585,6 +585,10 @@ _META_SCHEMA_VERSION_KEY = "schema_version"
 #: between two ``---`` lines keeps it in its body, where it was dropped as
 #: frontmatter without keys. Still one bump: no tag contains the commit that
 #: set 14.
+#:
+#: Version 14 also covers #3225: a note whose frontmatter does not parse is
+#: indexed as text, block included, where it had only a ``parse_error``
+#: tombstone. Still one bump: no tag contains the commit that set 14.
 INDEX_SEMANTICS_VERSION = 14
 
 

@@ -17,7 +17,8 @@ if TYPE_CHECKING:
 # tool payload JSON-trivial; tests/test_types.py pins the legal values and
 # the producer tests assert each category is emitted for the right failure.
 # ``internal_error`` covers a genuinely-unexpected exception from parse_note
-# (a code/chunker bug), as opposed to ``parse_error`` for malformed content.
+# (a code/chunker bug). ``parse_error`` has had no producer since #3225, which
+# indexes such a note as text; it stays legal for state an older release wrote.
 SKIP_CATEGORIES: frozenset[str] = frozenset(
     {"parse_error", "encoding_error", "missing_frontmatter", "internal_error"}
 )
@@ -53,11 +54,12 @@ class SkippedFile:
 
     Attributes:
         path: Source-dir-relative POSIX path of the skipped file.
-        category: One of :data:`SKIP_CATEGORIES` — ``"parse_error"``,
-            ``"encoding_error"``, ``"missing_frontmatter"``, or
-            ``"internal_error"``.
-        detail: Human-readable reason (a YAML/decode error message, or
-            ``"missing: [field, ...]"`` for missing frontmatter).
+        category: One of :data:`SKIP_CATEGORIES` — ``"encoding_error"``,
+            ``"missing_frontmatter"``, ``"internal_error"``, or
+            ``"parse_error"``, which only an older release records.
+        detail: Human-readable reason (a decode error message, or
+            ``"missing: [field, ...]"`` for missing frontmatter, with the
+            parser's reason when the frontmatter could not be read).
     """
 
     path: str
@@ -393,14 +395,15 @@ class ListedNote(NoteInfo):
     """A note as :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.list_documents` lists it (#1442).
 
     The listing comes from the content store, so it also holds notes the
-    index holds no row for. Such a note whose frontmatter was read carries
-    it and the title the index would give it; one whose frontmatter could
-    not be read is titled by its file stem and carries none.
+    index holds no row for. Such a note carries its frontmatter and the
+    title the index would give it; one that is not readable as text is
+    titled by its file stem and carries none.
 
     Attributes:
         state: Whether search can return the note: ``"searchable"`` when the
-            index holds it; otherwise why not: ``"malformed"`` (its
-            frontmatter does not parse), ``"unreadable"`` (the
+            index holds it, ``"malformed"`` when it does but the note's
+            frontmatter does not parse, so it is searched as text without
+            properties (#3225); otherwise why not: ``"unreadable"`` (the
             store cannot read it as text), ``"not_indexed"`` (readable, but
             the index holds no row for it yet), ``"not_admitted"`` (its
             frontmatter lacks a field the vault requires, so the index does

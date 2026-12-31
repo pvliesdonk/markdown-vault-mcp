@@ -16,7 +16,7 @@ token it observed, so a write that crosses another writer's comes back as
 a conflict, which the caller re-queues. A path the store holds and the
 keyword index has no rows for loses its vectors only on an exclusion or a
 source probe answering *absent* (#1785): a tombstoned note (it exists but
-does not parse) keeps them until it is fixed or deleted, out of search
+is not indexed) keeps them until it is fixed or deleted, out of search
 (#1505); *unavailable* keeps them, logged once per pass, and *present* is a
 keyword-index gap that keeps them too.
 """
@@ -442,7 +442,7 @@ class EmbeddingReconciler:
         """Remove the vectors of *paths* whose absence is authoritative (#1785).
 
         An exclusion removes without asking the source. A tombstone keeps:
-        the note exists but does not parse, and once fixed its unchanged
+        the note exists but is not indexed, and once fixed its unchanged
         chunks are reused (#1505). Then the source probe decides: *absent*
         removes, *unavailable* keeps (one WARNING for the pass), *present* is
         a keyword-index gap and keeps.

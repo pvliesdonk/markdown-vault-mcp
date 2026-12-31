@@ -337,8 +337,8 @@ def vault_path(tmp_path: Path, fixtures_path: Path) -> Path:
     """Copy fixtures into a temp directory.
 
     Excludes ``invalid_utf8.md`` (non-UTF-8 bytes) so that Vault tests
-    can scan the vault without errors.  ``malformed_yaml.md`` is included
-    because ``scan_directory`` handles YAML parse errors gracefully.
+    can scan the vault without errors.  ``malformed_yaml.md`` is included:
+    its frontmatter does not parse, so it is indexed as text.
 
     Returns:
         Path to the vault root inside ``tmp_path``.
