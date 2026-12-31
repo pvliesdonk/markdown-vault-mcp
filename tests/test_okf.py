@@ -1566,6 +1566,7 @@ class TestIndexFrontmatterAudit:
         (tmp_path / "guides" / "index.md").write_text(text, encoding="utf-8")
         report = audit_bundle(tmp_path)
         assert report.index_frontmatter.examples == ("guides/index.md",)
+        assert report.nested_bundle_roots.examples == ("guides/index.md",)
         assert report.total_notes == 0
 
     @pytest.mark.parametrize(

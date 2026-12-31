@@ -1190,11 +1190,18 @@ _A_SENTENCE = "---\nDo not ship batch 7.\n---\nAgenda follows.\n"
 
 @pytest.mark.small
 @pytest.mark.parametrize("text", [_A_LIST, _A_SENTENCE], ids=["list", "sentence"])
-def test_text_between_two_rules_is_in_the_body(text: str) -> None:
-    post = parse_frontmatter(text)
+@pytest.mark.parametrize(
+    ("bom", "nl"),
+    [("", "\n"), ("", "\r\n"), ("\ufeff", "\n")],
+    ids=["lf", "crlf", "bom"],
+)
+def test_text_between_two_rules_is_in_the_body(text: str, bom: str, nl: str) -> None:
+    stored = bom + text.replace("\n", nl)
+
+    post = parse_frontmatter(stored)
 
     assert (post.metadata, post.content) == ({}, text.strip())
-    assert strip_frontmatter_block(text) == text
+    assert strip_frontmatter_block(stored) == stored
 
 
 @pytest.mark.small

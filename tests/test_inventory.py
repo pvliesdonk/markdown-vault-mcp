@@ -88,8 +88,11 @@ def test_a_block_that_does_not_parse_is_malformed_and_untyped() -> None:
 
 
 @pytest.mark.small
-def test_text_between_two_rules_is_no_frontmatter() -> None:
-    entry = _classify("---\n- a\n- b\n---\n" + "x" * HEAD_READ_CHARS)
+@pytest.mark.parametrize(
+    "rest", ["Body\n", "x" * HEAD_READ_CHARS], ids=["whole", "cut-off"]
+)
+def test_text_between_two_rules_is_no_frontmatter(rest: str) -> None:
+    entry = _classify("---\n- a\n- b\n---\n" + rest)
 
     assert (entry.role, entry.frontmatter) == ("untyped", "ok")
 

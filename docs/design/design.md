@@ -207,7 +207,9 @@ block stays frontmatter without keys. A block that does not parse stays
 unreadable frontmatter, because nothing tells a typing error in properties
 from prose that is not valid YAML. The OKF audit still reports a list or a
 sentence there as `unparseable_frontmatter`: OKF 0.3 §4 asks the block to be
-a mapping, and another consumer of the bundle reads it as frontmatter.
+a mapping, and another consumer of the bundle reads it as frontmatter. For
+the same reason a folder `index.md` that opens so still counts as frontmatter
+there (`index_frontmatter`) and as a nested bundle root.
 
 Content writes serialize supplied frontmatter in caller insertion order,
 including nested mappings and mappings inside lists. Edit, append, OKF
