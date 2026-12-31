@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import json
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
+from scripts.distributions import load
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MCPB_DIR = REPO_ROOT / "packaging" / "mcpb"
@@ -111,6 +113,25 @@ def test_mcpb_pyproject_template_pins_versioned_package() -> None:
     # lower floor here lets a 3.10 host install the bundle and fail at
     # resolve time instead of at install time.
     assert 'requires-python = ">=3.11"' in template
+
+
+@pytest.mark.medium
+def test_the_bundle_names_every_distribution() -> None:
+    """uv before 0.12 refuses a candidate that only the server asks for."""
+    project = tomllib.loads(
+        (MCPB_DIR / "pyproject.toml.in").read_text(encoding="utf-8")
+    )["project"]
+    args = _load_manifest_template()["server"]["mcp_config"]["args"]
+    launched = [
+        args[i + 1] for i, arg in enumerate(args) if arg in ("--from", "--with")
+    ]
+    names = {d.name for d in load(REPO_ROOT / "distributions.toml")}
+    for version, requirements in [
+        ("${VERSION}", project["dependencies"]),
+        ("0.0.0-test", launched),
+    ]:
+        assert all(r.endswith(f"=={version}") for r in requirements)
+        assert {re.split(r"[\[=]", r)[0] for r in requirements} == names
 
 
 @pytest.mark.medium

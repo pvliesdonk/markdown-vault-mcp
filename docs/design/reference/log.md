@@ -2,6 +2,9 @@
 
 ## 2026-12-31
 
+- Updated: [Python packaging boundaries](python-packaging-boundaries.md) for
+  #2019, with which uv versions take a release candidate that only another
+  package requires. Observed; the page's other claims keep their dates.
 - Updated: [Python frontmatter serialization and mapping order](python-frontmatter-pyyaml.md)
   for #3071, from the installed python-frontmatter 1.3.0: a block that is not a
   mapping is dropped without an error.

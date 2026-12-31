@@ -1,4 +1,4 @@
-"""Vendor the built wheel into a staged plugin directory and repin `.mcp.json`.
+"""Vendor the built wheels into a staged plugin directory and repin `.mcp.json`.
 
 Run by the `build-plugin-zip` composite action against a staging copy — never
 against the tracked plugin directory.  Two rewrites, both of which must
@@ -9,7 +9,9 @@ cannot start its server:
   because ``scripts/stamp_manifests.py`` stamps it on stable releases only,
   so it sits at the last published stable the rest of the time.  Stamping the
   staged copy means the zip always states the version it actually carries.
-* ``.mcp.json``'s ``--from`` pin, moved off PyPI and onto the vendored wheel.
+* ``.mcp.json``'s ``--from`` pin, moved off PyPI and onto the vendored wheel of
+  the package it names, with a ``--with`` for every other vendored wheel: the
+  server requires those at its own version, which PyPI may not have.
   This is what makes the zip installable at a version PyPI has never seen,
   which is the whole reason the asset exists.
 
@@ -98,7 +100,22 @@ def stamp_version(root: pathlib.Path, version: str) -> None:
     _dump_json(path, manifest)
 
 
-def repin(root: pathlib.Path, wheel: str) -> str:
+def _launch_args(spec: str, wheels: list[str]) -> list[str]:
+    """Return what replaces the PyPI pin *spec* after ``--from``."""
+    # `pkg[all]==1.2.3` -> extras `[all]`; `pkg==1.2.3` -> no extras.
+    package, bracket, extras = spec.split("==", 1)[0].partition("[")
+    prefix = re.sub(r"[-_.]+", "_", package).lower() + "-"
+    own = [wheel for wheel in wheels if wheel.startswith(prefix)]
+    if len(own) != 1:
+        raise VendorError(f"expected exactly one wheel of {package}, got {own}")
+    launch = [f"${{CLAUDE_PLUGIN_ROOT}}/wheels/{own[0]}{bracket}{extras}"]
+    for wheel in wheels:
+        if wheel != own[0]:
+            launch += ["--with", f"${{CLAUDE_PLUGIN_ROOT}}/wheels/{wheel}"]
+    return launch
+
+
+def repin(root: pathlib.Path, wheels: list[str]) -> list[str]:
     path = inside(root, root / ".mcp.json")
     mcp = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(mcp, dict):
@@ -109,14 +126,9 @@ def repin(root: pathlib.Path, wheel: str) -> str:
         if not isinstance(server, dict):
             continue
         args = server.get("args", [])
-        for i, arg in enumerate(args):
-            if arg != "--from" or i + 1 >= len(args):
-                continue
-            # `pkg[all]==1.2.3` -> extras `[all]`; `pkg==1.2.3` -> no extras.
-            spec = args[i + 1].split("==", 1)[0]
-            extras = spec[len(spec.split("[", 1)[0]) :]
-            args[i + 1] = f"${{CLAUDE_PLUGIN_ROOT}}/wheels/{wheel}{extras}"
-            pinned.append(args[i + 1])
+        for i in [i for i, arg in enumerate(args[:-1]) if arg == "--from"]:
+            pinned.append(_launch_args(args[i + 1], wheels))
+            args[i + 1 : i + 2] = pinned[-1]
 
     if len(pinned) != 1:
         raise VendorError(
@@ -135,15 +147,9 @@ def main(argv: list[str]) -> int:
         raise VendorError(f"version {version!r} is not X.Y.Z or X.Y.Z-<pre-release>")
 
     wheels = sorted((root / "wheels").glob("*.whl"))
-    if len(wheels) != 1:
-        raise VendorError(
-            f"expected exactly one vendored wheel in {root / 'wheels'}, got "
-            f"{[w.name for w in wheels]}"
-        )
-
     stamp_version(root, version)
-    spec = repin(root, wheels[0].name)
-    print(f"vendor: plugin.json -> {version}; --from -> {spec}")
+    launch = repin(root, [wheel.name for wheel in wheels])
+    print(f"vendor: plugin.json -> {version}; --from {' '.join(launch)}")
     return 0
 
 

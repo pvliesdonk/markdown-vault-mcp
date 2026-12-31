@@ -509,7 +509,7 @@ jobs:
         # only runtime + user-defined extras land in the audit input — avoids
         # spurious CVE reports against tooling (pip-audit's own `pip` dep, etc.)
         # that does not run in production.
-        run: uv export --all-extras --no-default-groups --frozen --no-emit-project -o ${{ runner.temp }}/requirements.txt
+        run: uv export --all-extras --no-default-groups --frozen --no-emit-workspace -o ${{ runner.temp }}/requirements.txt
 
       - name: Run pip-audit
         run: |

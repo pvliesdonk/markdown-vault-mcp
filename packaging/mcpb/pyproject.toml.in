@@ -13,6 +13,10 @@ build-backend = "hatchling.build"
 name = "markdown-vault-mcp-mcpb"
 version = "${VERSION}"
 requires-python = ">=3.11"
+# The server requires the library at this version itself.  Named here too, as
+# in manifest.json.in: uv before 0.12 takes a release candidate only when it is
+# asked for directly.
 dependencies = [
   "markdown-vault-mcp[all]==${VERSION}",
+  "markdown-vault-core==${VERSION}",
 ]

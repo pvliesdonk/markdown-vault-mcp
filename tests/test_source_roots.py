@@ -89,6 +89,15 @@ def test_the_local_type_check_reads_every_package() -> None:
 
 
 def test_coverage_measures_every_package() -> None:
-    """Patch coverage passes a line that the report does not hold."""
+    """Patch coverage passes a line that the report does not hold.
+
+    From the folder above each package: the report names a file from there, and
+    two packages would otherwise both hold an ``__init__.py``.
+    """
     text = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert _missed(tomllib.loads(text)["tool"]["coverage"]["run"]["source"]) == []
+    source = tomllib.loads(text)["tool"]["coverage"]["run"]["source"]
+    above = {
+        root.parent.relative_to(REPO_ROOT).as_posix()
+        for root in package_roots(REPO_ROOT)
+    }
+    assert set(source) == above

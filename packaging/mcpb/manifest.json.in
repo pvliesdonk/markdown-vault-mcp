@@ -35,6 +35,8 @@
       "args": [
         "--from",
         "markdown-vault-mcp[all]==${VERSION}",
+        "--with",
+        "markdown-vault-core==${VERSION}",
         "markdown-vault-mcp",
         "serve"
       ],

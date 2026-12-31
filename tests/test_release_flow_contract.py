@@ -2884,7 +2884,7 @@ def test_github_assets_attach_to_prereleases_too() -> None:
     The files go to the version's own GitHub release, a per-version immutable
     channel, and a candidate's testers install from it: the plugin zip is the
     only marketplace-free way to load a plugin, and an rc's .deb/.rpm
-    installs the wheel attached to the same release.  The marketplace and
+    installs the wheels attached to the same release.  The marketplace and
     registry entries are what stays stable-only.
     """
     block = _release_job_block("publish-github-assets")
@@ -2895,8 +2895,11 @@ def test_github_assets_attach_to_prereleases_too() -> None:
     postinstall = (REPO_ROOT / "packaging" / "scripts" / "postinstall.sh").read_text(
         encoding="utf-8"
     )
+    for distribution in load(REPO_ROOT / "distributions.toml"):
+        wheel = f"{distribution.name.replace('-', '_')}-${{canonical}}-py3-none-any.whl"
+        assert f"${{release}}/{wheel}" in postinstall
     assert "*-rc.*" in postinstall and "releases/download" in postinstall, (
-        "an rc package's postinstall must install the wheel from the"
+        "an rc package's postinstall must install the wheels from the"
         " version's own GitHub release: the .deb/.rpm candidate then"
         " installs from the same immutable per-version channel it shipped"
         " in, independently of whether that rc's PyPI publish landed"

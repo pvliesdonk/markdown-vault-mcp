@@ -28,6 +28,7 @@ from pathlib import Path
 
 import pytest
 
+import markdown_vault_core
 import markdown_vault_mcp
 
 # Top-level distributions that must never be imported by the package root.
@@ -44,6 +45,10 @@ class TestMinimalRoot:
     def test_version_is_a_string(self):
         """``markdown_vault_mcp.__version__`` is exposed as a string."""
         assert isinstance(markdown_vault_mcp.__version__, str)
+
+    def test_the_library_reports_the_server_version(self) -> None:
+        """They are released together, and the server pins the library exactly."""
+        assert markdown_vault_core.__version__ == markdown_vault_mcp.__version__
 
     def test_public_api_lives_in_submodules_not_the_root(self):
         """Classes are imported from their defining submodule, not the root.
