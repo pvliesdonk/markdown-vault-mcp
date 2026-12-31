@@ -275,7 +275,7 @@ A file that both sides changed in ways Git cannot combine is a conflict. The sam
 - The pull succeeds: `pull.applied=true` and `pull.outcome="conflicts_kept"`.
 - The remote's version stands at the file's path.
 - The local version is kept beside it as `<name>.conflict-mcp-<timestamp><extension>`, and `pull.conflict_files` lists those files by their vault-relative paths. Each pull makes one such file per conflicting path, holding the local version as it was when the pull ran, however many local commits changed it.
-- For a Markdown note, both files get two frontmatter keys: `x-markdown-vault-mcp-conflict-with` names the other file of the pair, and `x-markdown-vault-mcp-conflict-date` holds the time of the pull.
+- For a Markdown note, both files get two frontmatter keys: `x-markdown-vault-mcp-conflict-with` names the other file of the pair, and `x-markdown-vault-mcp-conflict-date` holds the time of the pull. A version whose frontmatter cannot be read, such as one with a YAML error, is kept exactly as it was, without the keys, and the server logs `git_conflict_note_left_unmarked`. The other version still gets them if its own frontmatter can be read.
 - Any other file is kept byte for byte, with nothing added to either copy. That covers images and other attachments, and a Markdown note that is not valid UTF-8.
 - If a file already has the name the kept copy would get, the kept copy gets `-2` after the timestamp, then `-3`, and nothing is overwritten.
 
