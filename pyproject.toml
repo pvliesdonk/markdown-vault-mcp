@@ -496,9 +496,11 @@ markers = [
 ]
 
 [tool.coverage.run]
+# The folders that hold the packages, not the packages: coverage.xml names each
+# file from here, and SonarCloud skips a name that two packages share.
 source = [
-    "src/markdown_vault_mcp",
-    "packages/markdown-vault-core/src/markdown_vault_core",
+    "src",
+    "packages/markdown-vault-core/src",
 ]
 branch = true
 # Relative paths keep coverage.xml valid in the ci.yml job that scans it.
