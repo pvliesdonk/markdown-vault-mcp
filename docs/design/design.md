@@ -6908,8 +6908,9 @@ answered ``pull_disabled`` or ``no_history``. It pushes nothing when no push
 is pending, when pushing is off, or when the vault keeps no history. The
 delivery's answer is the pull's alone: the retry's outcome goes to the log
 (``git_push_succeeded`` at INFO, ``git_push_failed`` at DEBUG as for the
-tick) and to sync health, never to the HTTP status, because a non-200 makes
-the host send the delivery again. The retry is not part of
+tick) and to sync health, never to the HTTP status, because the
+delivery did its work and a non-200 would record it as failed. The retry is not
+part of
 ``Syncer.force_pull``, so ``sync_now(direction="pull")`` still only pulls.
 
 **The visibility passes run in one order, and the operator's lists run
@@ -9154,8 +9155,8 @@ that is not a git repository at all. `force_pull` now returns
 outcome is terminal by construction: retrying cannot change it without
 reconfiguring the deployment.
 
-The webhook handler treats it as such, answering 200 so the host records the
-delivery rather than spending its full retry budget on every push, and logs a
+The webhook handler treats it as such, answering 200 so the host does not
+record a failure on every push, and logs a
 warning naming the misconfiguration; `register_webhook_routes` logs the same
 warning once at startup, when any webhook credential is set with neither
 `GIT_REPO_URL` nor `GIT_TOKEN` — a route that mounts and answers, with nothing
@@ -9176,6 +9177,13 @@ A server that started without a vault (a missing folder, or an index another
 process holds) answers a push with `503 {"error": "vault not initialised"}`, as
 one still starting does. The reason names a folder, so the answer leaves it
 out; the server logs it once, at startup, and not again per delivery (#3076).
+
+A 503 does not bring the delivery back: neither GitHub nor GitLab sends a
+failed one again on its own (#3209,
+[reference](reference/webhook-delivery-failures.md)). It marks the delivery as
+failed in the host's list, where a person can send it again. The vault catches
+up at the next periodic pull, push or server start. GitLab.com also counts
+failures towards pausing the webhook (#3238).
 
 ### The index follows HEAD, not pull events (#1532)
 

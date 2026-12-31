@@ -337,19 +337,19 @@ so a test delivery pulls exactly as a push does.
   [remote health](#when-the-clone-stops-reaching-its-remote) instead.
 - `ping`, GitHub's handshake delivery, answers `pong`; every other event
   returns 200 and does nothing.
-- A delivery whose pull did not apply returns 503, so the host retries it
-  instead of marking it delivered. A pull that keeps failing, such as an
-  unresolved conflict, exhausts the retries and waits for the next
-  periodic tick. Divergent history is not a failure: it is merged as
-  described under [`sync_now`](#manual-sync-sync_now-tool) below.
+- A delivery whose pull did not apply returns 503, so the host lists it as
+  failed. Neither host sends it again on its own: see
+  [After a failed delivery](#after-a-failed-delivery). Divergent history is
+  not a failure: it is merged as described under
+  [`sync_now`](#manual-sync-sync_now-tool) below.
 - A delivery to a server that has no vault returns 503 and pulls nothing. That
   is a server still starting, one whose vault folder does not exist, or one
   waiting for another process to release the index. For the last two, the
   server logs the reason once, as an error at startup
   (`vault_directory_missing` or `vault_unavailable`).
 - A delivery to a server with no managed remote returns 200, not 503. No
-  remote exists to pull from and a retry cannot change that, so the delivery is
-  recorded rather than retried. Each one logs a warning naming the
+  remote exists to pull from and sending the delivery again cannot change that,
+  so it does not count as failed. Each one logs a warning naming the
   problem, and the server logs the same warning once at startup.
 - A delivery arriving while the initial index build is still running is
   handled, not dropped. The pull is a pure git operation and runs
@@ -368,9 +368,33 @@ so a test delivery pulls exactly as a push does.
     This is a no-op rather than a failure as of 4.1. Before that the pull
     path ignored the sync switch unmanaged mode turns off and ran
     `git fetch origin` anyway: a checkout with no reachable `origin`
-    failed that fetch and answered 503, burning the host's retries on every
-    push, and against a vault that was not a git repository at all the
-    pull raised out of the handler.
+    failed that fetch and answered 503 on every push, and against a vault
+    that was not a git repository at all the pull raised out of the handler.
+
+### After a failed delivery
+
+A delivery fails when the server answers 401 or 503, cannot be reached, or
+takes longer than the host waits: 10 seconds on GitHub.com and GitLab.com. The
+hosts do not send it again on their own. The vault catches up at the first of these:
+
+- the next periodic pull, within `GIT_PULL_INTERVAL_S`;
+- the next push, whose delivery pulls everything the vault is missing;
+- the next start of the server, which pulls before it builds the index;
+- a delivery you send again by hand. On GitHub, open **Recent Deliveries** in
+  the settings of the webhook, select the delivery and click **Redeliver**. On
+  GitLab, edit the webhook, select **View details** under **Recent events**, then **Resend
+  Request**.
+
+A pull that keeps failing, such as an unresolved conflict, fails each of these
+too until you fix the cause.
+
+GitLab.com also stops sending to a webhook that keeps failing. After four
+failures in a row it pauses the webhook, first for a minute and then for up to a
+day; pushes made during a pause are not delivered. After 40 failures it switches
+the webhook off until you click **Test** and the server answers 200. GitLab
+Self-Managed does this only where an administrator turned it on.
+
+### What to keep on beside a webhook
 
 Keep `GIT_PULL_INTERVAL_S` enabled. The webhook narrows the staleness
 window; the loop is what catches the deliveries the webhook loses. With the
