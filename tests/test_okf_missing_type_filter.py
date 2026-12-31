@@ -11,6 +11,7 @@ from fastmcp import Client
 
 from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.fts_index import FTSIndex
+from markdown_vault_mcp.query_types import NoteQuery, PathQuery
 from markdown_vault_mcp.scanner import parse_note_content
 from markdown_vault_mcp.types import ListedNote
 from tests.conftest import _parse_tool_data, wait_for_mcp_writer_drain
@@ -258,3 +259,30 @@ def test_unread_frontmatter_is_in_no_okf_count(unread_index: FTSIndex) -> None:
         {"stable": 1},
         {"unverified": 1},
     )
+
+
+@pytest.mark.small
+@pytest.mark.parametrize("surface", ["keyword", "semantic", "hybrid", "query", "paths"])
+def test_a_hit_says_why_its_frontmatter_was_not_read(
+    unread_index: FTSIndex, surface: str
+) -> None:
+    """#3258: only the note whose frontmatter could not be read has a reason."""
+    manager = _unread_manager(unread_index)
+    found: dict[str, str | None]
+    if surface == "query":
+        page = manager.query_documents(NoteQuery(query="zebra"))
+        found = {item["path"]: item["frontmatter_error"] for item in page.items}
+    elif surface == "paths":
+        paths = manager.search_paths(PathQuery(query="md"))
+        found = {item["path"]: item["frontmatter_error"] for item in paths.items}
+    else:
+        hits = manager.search("zebra", mode=surface, limit=50)
+        found = {hit.path: hit.frontmatter_error for hit in hits}
+    assert found == {"bad.md": "line 2: bad", "plain.md": None}
+
+
+@pytest.mark.small
+def test_context_says_why_frontmatter_was_not_read(unread_index: FTSIndex) -> None:
+    manager = _unread_manager(unread_index)
+    assert manager.get_context("bad.md").frontmatter_error == "line 2: bad"
+    assert manager.get_context("plain.md").frontmatter_error is None

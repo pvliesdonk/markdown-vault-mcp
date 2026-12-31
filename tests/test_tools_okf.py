@@ -153,6 +153,7 @@ _APP_CONTEXT_KEYS = {
     "title",
     "folder",
     "frontmatter",
+    "frontmatter_error",
     "modified_at",
     "backlinks",
     "outlinks",

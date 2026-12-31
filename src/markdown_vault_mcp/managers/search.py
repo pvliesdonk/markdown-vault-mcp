@@ -546,10 +546,28 @@ class SearchManager:
         Returns:
             Parsed frontmatter dict.
         """
+        return self._frontmatter_and_error(path)[0]
+
+    def _frontmatter_and_error(self, path: str) -> tuple[dict[str, Any], str | None]:
+        """Return a note's indexed frontmatter and why it could not be read.
+
+        A note with a reason has empty frontmatter, but it is not a note
+        without properties, so no filter may take it for one (#3257).
+
+        Args:
+            path: Relative document path.
+
+        Returns:
+            The frontmatter dict, and the reason or ``None``; empty and
+            ``None`` when the index does not hold the note.
+        """
         row = self._fts.get_note(path)
         if row is None:
-            return {}
-        return self._parse_frontmatter_json(row.get("frontmatter_json"), path)
+            return {}, None
+        return (
+            self._parse_frontmatter_json(row.get("frontmatter_json"), path),
+            row.get("frontmatter_error"),
+        )
 
     @staticmethod
     def _parse_frontmatter_json(raw: Any, path: str) -> dict[str, Any]:
@@ -572,15 +590,6 @@ class SearchManager:
         except (json.JSONDecodeError, TypeError) as exc:
             logger.warning("frontmatter_json_invalid path=%s error=%s", path, exc)
             return {}
-
-    def _frontmatter_unread(self, path: str) -> bool:
-        """Whether the index holds *path* with frontmatter it could not read.
-
-        Such a note's empty ``frontmatter`` is not a note without properties,
-        so no filter may take it for one (#3257).
-        """
-        row = self._fts.get_note(path)
-        return row is not None and row.get("frontmatter_error") is not None
 
     def get_metadata(self, path: str) -> DocumentMeta | None:
         """Return lightweight metadata for *path* without reading the document.
@@ -1193,6 +1202,7 @@ class SearchManager:
                     SectionHit(heading=r.heading, content=content, score=r.score)
                 )
             head = group[0]
+            frontmatter, frontmatter_error = self._frontmatter_and_error(head.path)
             file_type = search_type(group) if callable(search_type) else search_type
             out.append(
                 GroupedResult(
@@ -1201,8 +1211,9 @@ class SearchManager:
                     folder=head.folder,
                     score=max(s.score for s in sections),
                     search_type=file_type,
-                    frontmatter=self._get_frontmatter(head.path),
+                    frontmatter=frontmatter,
                     sections=sections,
+                    frontmatter_error=frontmatter_error,
                 )
             )
         return out
@@ -1807,7 +1818,10 @@ class SearchManager:
         """Whether *note* matches every filter; unread frontmatter matches none."""
         if note.state in ("malformed", "unreadable"):
             return False
-        if note.state == "unavailable" and self._frontmatter_unread(note.path):
+        if (
+            note.state == "unavailable"
+            and self._frontmatter_and_error(note.path)[1] is not None
+        ):
             return False
         if plain_filters and not self._metadata_matches_filters(
             note.frontmatter, plain_filters
@@ -2223,6 +2237,7 @@ class SearchManager:
             similar=similar_grouped,
             folder_notes=folder_notes,
             tags=tags,
+            frontmatter_error=row.get("frontmatter_error"),
         )
 
 

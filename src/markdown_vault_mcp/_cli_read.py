@@ -218,7 +218,8 @@ def _context_annotations(vault: Vault, data: dict[str, Any], path: str) -> None:
         conventions = []
     if conventions:
         data["conventions"] = conventions
-    if vault.okf.state().active and is_bundle_member_path(path):
+    judged = data["frontmatter_error"] is None
+    if judged and vault.okf.state().active and is_bundle_member_path(path):
         data["okf"] = derive_annotation(data["frontmatter"], path=path)
 
 

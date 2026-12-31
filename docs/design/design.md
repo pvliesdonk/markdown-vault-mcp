@@ -3154,6 +3154,7 @@ class GroupedResult:
     sections: list[SectionHit]        # up to chunks_per_file sections, sorted
                                       # by (score DESC, start_line ASC,
                                       # section_id ASC)
+    frontmatter_error: str | None = None  # why the block did not parse (#3258)
 
 @dataclass
 class SearchResult:
@@ -5411,7 +5412,10 @@ live under `stores/`.
     is unknown, and empty frontmatter would match `{"type": null}`. The same
     holds for `search` over a row with a `frontmatter_error`, for that row
     listed as `unavailable`, and for `okf_stats`, which counts it under no
-    type, status, trust tier or staleness.
+    type, status, trust tier or staleness. The results of `search`,
+    `get_similar`, `get_context`, `query_documents` and `search_paths` carry
+    the reason as `frontmatter_error`, and no `okf` annotation with it
+    (#3258).
   - Attachments come from the same listing, so the templates folder's
     attachments are not listed either. Notes come first, then attachments,
     each in path order. The contract has no paging, as before.
