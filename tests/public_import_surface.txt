@@ -673,5 +673,6 @@ WriterFacet.refuse_generated_listing(path: str, argument: str = 'path') -> None
 WriterFacet.rename(old_path: str, new_path: str, if_match: str | None = None, *, update_links: bool = False, tolerate_link_rewrites: bool = False) -> RenameResult
 WriterFacet.write(path: str, content: str, frontmatter: dict[str, Any] | None = None, if_match: str | None = None, *, report_unresolved_links: bool = False) -> WriteResult
 WriterFacet.write_attachment(path: str, content: bytes, if_match: str | None = None) -> WriteResult
+change_author(*, name: str | None = None, email: str | None = None) -> Iterator[None]
 get_embedding_provider(settings: EmbeddingProviderSettings | None = None) -> EmbeddingProvider
 get_summarizer(settings: SummarizerSettings) -> Summarizer

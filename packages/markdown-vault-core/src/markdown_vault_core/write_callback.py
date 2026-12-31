@@ -44,7 +44,7 @@ from markdown_vault_core._commit_scope import (
     current_folder_move,
     is_auxiliary_commit_write,
 )
-from markdown_vault_core._identity import current_principal
+from markdown_vault_core._identity import current_principal, same_author
 from markdown_vault_core.exceptions import InvalidRequestError
 from markdown_vault_core.git.interfaces import Versioner
 from markdown_vault_core.types import (
@@ -450,6 +450,22 @@ class WriteCallbackDispatcher:
         finally:
             self._release(group.written)
 
+    def _buffer(self, scope: CommitScope, write: _QueuedWrite) -> None:
+        """Keep one write until its scope ends.
+
+        A recorded change has one author, so a write by another author than
+        the one before it first flushes what the scope holds. A callback can
+        therefore take the author of a batch from any of its items.
+
+        Args:
+            scope: The open scope the write belongs to.
+            write: The write to keep.
+        """
+        group = self._open_scopes.get(scope.token)
+        if group is not None and not same_author(group.items[-1][3], write.principal):
+            self._flush_scope(scope.token)
+        self._open_scopes.setdefault(scope.token, _Group(scope.label)).add(write)
+
     def _flush_all_scopes(self) -> None:
         """Flush every open scope, newest last.
 
@@ -535,7 +551,7 @@ class WriteCallbackDispatcher:
                     # Commits on its own, exactly as before.
                     self._dispatch_one(item)
                     continue
-                self._open_scopes.setdefault(scope.token, _Group(scope.label)).add(item)
+                self._buffer(scope, item)
         except BaseException:
             # A BaseException (SystemExit/KeyboardInterrupt/MemoryError) kills the
             # worker thread. Log it so drain()/close() are not the only signal —

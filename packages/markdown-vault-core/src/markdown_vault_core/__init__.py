@@ -15,6 +15,9 @@ from importlib.metadata import version as _distribution_version
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from markdown_vault_core._identity import (
+        change_author,
+    )
     from markdown_vault_core.citations import (
         Citation,
         CitationReport,
@@ -303,6 +306,7 @@ __all__ = [
     "WriteOperation",
     "WriteResult",
     "WriterFacet",
+    "change_author",
     "get_embedding_provider",
     "get_summarizer",
 ]
@@ -436,6 +440,7 @@ _DEFINED_IN = {
     "WriteOperation": "types",
     "WriteResult": "types",
     "WriterFacet": "facets",
+    "change_author": "_identity",
     "get_embedding_provider": "providers",
     "get_summarizer": "summarizer",
 }

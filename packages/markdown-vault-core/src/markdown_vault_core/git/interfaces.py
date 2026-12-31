@@ -517,7 +517,8 @@ class Versioner(Protocol):
         store still defines it, and may leave the body empty.
 
         Args:
-            items: The writes, in the order they were fired; never empty.
+            items: The writes, in the order they were fired; never empty,
+                and all by the same author.
             tool_name: The group's label.
             primary_paths: The paths written outside secondary maintenance.
                 Passed only when :attr:`accepts_primary_paths` is true.

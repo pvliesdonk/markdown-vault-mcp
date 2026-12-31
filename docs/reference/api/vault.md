@@ -85,8 +85,28 @@ The label describes the change when it touched more than one note: in a git repo
 - **A group belongs to its block and its vault.** Writes made through `asyncio.to_thread()` in the block join it. A write from a `threading.Thread` you start, from work still running when the block ends, or to another vault is recorded on its own.
 - **A group inside a group** becomes a change of its own.
 - **A pull or a history read during the block** first records what was written so far, so the group becomes two changes.
+- **A change has one author.** A write by [another author](#naming-who-makes-a-change) than the one before it also starts a new change, with the same label.
 
 Without a store, or with an `on_write` callback that didn't set `accepts_batch`, the block changes nothing.
+
+## Naming who makes a change
+
+A store records changes under the identity it was configured with. To record them under someone else, make the writes inside `change_author()`:
+
+```python { .fragment }
+from markdown_vault_core import change_author
+
+with change_author(name="Ann Jansen", email="ann@example.com"):
+    vault.writer.write("minutes/2026-12-31.md", text)
+```
+
+In a git repository, Ann is now the author of that commit, and the configured `commit_name` and `commit_email` stay its committer. If you leave out the name or the email, or pass a blank one, the configured one is used.
+
+- **It names who asked for the change, not who wrote the text.** The `generated` stamp of an OKF note doesn't take it.
+- **It covers every vault you write to in the block.** Writes made through `asyncio.to_thread()` and tasks started in the block keep the author, even when they outlive it. A `threading.Thread` you start doesn't take it.
+- **A block inside a block** replaces the author whole. If the inner one names no email, the configured email is used, not the outer one's.
+
+::: markdown_vault_core.change_author
 
 ## Synchronising with a remote
 

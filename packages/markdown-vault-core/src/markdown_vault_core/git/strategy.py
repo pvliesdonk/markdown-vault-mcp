@@ -645,8 +645,8 @@ class GitWriteStrategy:
         boundary differs; an ordinary single-file call keeps its file subject,
         while a folder move names its roots — see :func:`_record_batch`.
         The author identity is taken from the first item's principal: the
-        server groups by tool call, and one call has one acting principal, so
-        the items cannot legitimately disagree.
+        dispatcher starts a new batch when the author changes, so the items
+        agree.
 
         Args:
             items: The group's writes, in the order they were fired.
