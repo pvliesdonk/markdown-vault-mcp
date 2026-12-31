@@ -21,16 +21,6 @@
 
   const previewEl = document.getElementById('browser-preview');
 
-  // Strip a leading YAML frontmatter block so it isn't rendered twice: the
-  // frontmatter already shows in the properties panel, and vault_read's
-  // `content` is the whole file including frontmatter. The server opens a
-  // block only on a first line that is exactly `---` and closes it on the
-  // next such line (OKF 0.3 §4, #2452), after one optional byte order mark;
-  // this strips exactly that block and nothing else.
-  function stripFrontmatter(text) {
-    return String(text || '').replace(/^﻿?---\r?\n[\s\S]*?\r?\n---\r?(?:\n|$)/, '');
-  }
-
   function normalizeTags(fm) {
     const t = fm && fm.tags;
     if (Array.isArray(t)) return t.map(String);
@@ -72,6 +62,14 @@
       ? '<p>Supplied verified field. Review applicability to current content: unknown.</p>'
       : '';
     return review + '<div class="preview-props collapsed" id="preview-props">' + rows + toggle + '</div>';
+  }
+
+  // A block the server could not read as properties: the reason, and the block
+  // as typed. Drawn as Markdown, its lines would become one large heading.
+  function renderUnreadBlock(unread) {
+    if (!unread) return '';
+    return '<div class="preview-unread"><p>The properties could not be read: ' + escHtml(unread.reason)
+      + '</p><pre>' + escHtml(unread.source) + '</pre></div>';
   }
 
   function renderTags(fm) {
@@ -138,8 +136,8 @@
       if (!data) { previewEl.innerHTML = '<div class="placeholder">Note not found</div>'; return; }
       currentPreviewData = data;
 
-      // Rendered markdown body (frontmatter stripped so it shows only in props).
-      const body = stripFrontmatter(data.content);
+      // The server decides what is frontmatter; `body` is the note's text.
+      const body = data.body || '';
       let rendered;
       if (typeof marked !== 'undefined') {
         rendered = marked.parse(body);
@@ -161,6 +159,7 @@
       html += '</div>';
       html += renderProps(data.frontmatter, data.okf);
       html += renderTags(data.frontmatter);
+      html += renderUnreadBlock(data.unread_frontmatter);
       html += '<div class="preview-content">' + rendered + '</div>';
       html += '<div class="preview-footer">';
       html += '<button class="accent-btn" id="preview-copy-md">' + ICON_COPY + '<span id="preview-copy-md-label">Copy markdown</span></button>';

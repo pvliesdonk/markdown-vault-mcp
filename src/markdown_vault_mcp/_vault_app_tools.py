@@ -23,12 +23,40 @@ from markdown_vault_mcp._tools._common import attach_okf
 from markdown_vault_mcp._tools._outcomes import library_outcomes
 from markdown_vault_mcp._vault_apps import _graph_view_payload
 from markdown_vault_mcp.domain import get_vault
+from markdown_vault_mcp.scanner import leading_block, strip_frontmatter_block
 from markdown_vault_mcp.vault import Vault
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
 
+    from markdown_vault_mcp.types import NoteContent
+
 ToolMeta = Callable[[str], dict[str, Any]]
+
+
+def _preview_text(note: NoteContent) -> dict[str, Any]:
+    """Split a note into what the preview draws and a block it shows as typed.
+
+    A block that does not parse belongs to the note's text (#3225), but drawn as
+    Markdown its lines become one large heading, so it goes apart (#3223).
+
+    Args:
+        note: The note as read.
+
+    Returns:
+        ``body``, the text to draw as Markdown; and, for a note whose block
+        could not be read, ``unread_frontmatter`` with the ``reason`` and the
+        block's ``source``, delimiters included.
+    """
+    text = note.content
+    parts: dict[str, Any] = {"body": strip_frontmatter_block(text)}
+    block = leading_block(text) if note.frontmatter_error else None
+    if block is not None:
+        parts["unread_frontmatter"] = {
+            "reason": note.frontmatter_error,
+            "source": text.removesuffix(block.after).strip(),
+        }
+    return parts
 
 
 def register_vault_app_tools(mcp: FastMCP, app_uri: str, tool_meta: ToolMeta) -> None:
@@ -436,9 +464,11 @@ def _register_browser(mcp: FastMCP, app_uri: str, tool_meta: ToolMeta) -> None:
 
         Returns:
             Dict with path, title, frontmatter, content (the full raw file,
-            including the frontmatter block), and modified_at (Unix timestamp),
-            plus, on an active OKF bundle, the same 'okf' annotation as a
-            whole-note 'read'; or null if the note is not found.
+            including the frontmatter block), body (the text to draw, without
+            that block), and modified_at (Unix timestamp); for a note whose
+            frontmatter could not be read, unread_frontmatter with the reason
+            and the block's source; and, on an active OKF bundle, the same 'okf'
+            annotation as a whole-note 'read'. Null if the note is not found.
         """
         note = await asyncio.to_thread(vault.reader.read, path)
         if note is None:
@@ -448,6 +478,7 @@ def _register_browser(mcp: FastMCP, app_uri: str, tool_meta: ToolMeta) -> None:
             "title": note.title,
             "frontmatter": note.frontmatter,
             "content": note.content,
+            **_preview_text(note),
             "modified_at": note.modified_at,
         }
         return await attach_okf(vault, data, note.frontmatter, include_sources=True)

@@ -190,9 +190,10 @@ A block opens only on the first line of the file and, for YAML, only on a
 line that is exactly `---`; it closes on the next line that is exactly
 `---`, a CRLF ending included (OKF 0.3 §4, in every vault, #2452).
 `scanner.leading_block` decides this for `parse_frontmatter`,
-`strip_frontmatter_block` and the OKF audit's mapping check, and the SPA
-note preview strips from the first such line to the second. A block after a blank line or a
-leading space, or fenced by `----` or `--- `, is body text.
+`strip_frontmatter_block` and the OKF audit's mapping check. The SPA note
+preview has no rule of its own: it draws the `body` that `vault_read` sends
+(#3223). A block after a blank line or a leading space, or fenced by `----` or
+`--- `, is body text.
 python-frontmatter itself stripped the text before detecting and accepted
 any run of three or more dashes with trailing whitespace. One leading
 U+FEFF is an encoding signature and is skipped first, as OKF's own parser,
@@ -211,6 +212,9 @@ whole, block included, with no properties and the parser's reason in
 `frontmatter_error`, so that an agent can see what to repair (#3253), and the
 index holds the same text, with its headings, links and embeddings, and the
 same reason. Repairing the block clears the flag at the next index update.
+The note preview shows the reason and the block as typed, above the rest of the
+text (account holder, 31 December 2026, #3223): drawn as Markdown, the block
+would be one large heading.
 `scanner._parse_as_indexed` is the one place that takes the block as text;
 section reads and the link report reach it through `unread_as_text`. A section
 read at a revision still refuses such a note. A caller that rewrites a file
@@ -7896,7 +7900,7 @@ MCP Apps are browser-based views that MCP clients supporting the protocol can re
 | `_vault_graph_neighborhood` | Returns `{nodes, edges}` for a note's link neighborhood |
 | `_vault_graph_hubs` | Returns `{nodes, edges}` for the most-linked hub notes |
 | `_vault_list` | Returns `{folders, notes}` for a vault directory |
-| `_vault_read` | Returns note content, frontmatter, and metadata, plus the `okf` annotation on an active bundle |
+| `_vault_read` | Returns note content, the `body` to draw, frontmatter, and metadata, `unread_frontmatter` (`reason`, `source`) for a block that does not parse, plus the `okf` annotation on an active bundle |
 | `_vault_search` | Returns search results with snippets (default mode `hybrid`) |
 
 **View navigation behavior**: backlinks, outlinks, and similar-note items rendered inside the Context Card are clickable, and a click loads that note's context **in the same Context Card view** rather than switching the active view. A dedicated "Open in Browser" button (`ctx-browse-btn`) is the only path that calls `navigateTo('browse', {path})` to switch into the Vault Browser. This supersedes any earlier wording that suggested item clicks themselves perform cross-view navigation; keeping the click in-view preserves an exploration flow without losing scroll position or the surrounding dossier.
