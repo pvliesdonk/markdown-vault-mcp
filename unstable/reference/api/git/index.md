@@ -276,6 +276,16 @@ Whether this strategy owns a managed clone of a remote repository.
 
 Part of the :class:`~markdown_vault_mcp.git.interfaces.Syncer` seam (#1229): the `sync_now` tool gates on it, and did so by reading the private attribute before the promotion.
 
+### `synchronizes`
+
+Whether this store pulls from or pushes to a remote at all.
+
+### `last_synchronized`
+
+When this copy last held all the other copies had published, in UTC.
+
+A pull that brought in what there was dates it, and so does a push the remote took. Read without the strategy-wide lock, like :meth:`sync_health`.
+
 ### `submodule_guard(source_dir)`
 
 Return the guard for writes into histories nested in this vault's.

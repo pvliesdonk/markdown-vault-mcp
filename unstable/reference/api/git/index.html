@@ -2392,6 +2392,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.git.GitWriteStrategy.synchronizes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        synchronizes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.git.GitWriteStrategy.last_synchronized" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        last_synchronized
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#markdown_vault_mcp.git.GitWriteStrategy.submodule_guard" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3417,6 +3439,28 @@
     <span class="md-ellipsis">
       
         is_managed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.git.GitWriteStrategy.synchronizes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        synchronizes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.git.GitWriteStrategy.last_synchronized" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        last_synchronized
       
     </span>
   </a>
@@ -4524,6 +4568,53 @@ both of its methods accept the keyword.</p>
 <p>Part of the :class:<code>~markdown_vault_mcp.git.interfaces.Syncer</code> seam
 (#1229): the <code>sync_now</code> tool gates on it, and did so by reading the
 private attribute before the promotion.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="markdown_vault_mcp.git.GitWriteStrategy.synchronizes" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">synchronizes</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+<a href="#markdown_vault_mcp.git.GitWriteStrategy.synchronizes" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Whether this store pulls from or pushes to a remote at all.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="markdown_vault_mcp.git.GitWriteStrategy.last_synchronized" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">last_synchronized</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+<a href="#markdown_vault_mcp.git.GitWriteStrategy.last_synchronized" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>When this copy last held all the other copies had published, in UTC.</p>
+<p>A pull that brought in what there was dates it, and so does a push
+the remote took.  Read without the strategy-wide lock, like
+:meth:<code>sync_health</code>.</p>
 
     </div>
 

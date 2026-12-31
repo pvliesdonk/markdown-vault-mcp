@@ -241,7 +241,7 @@ Index freshness rides in the response's `_meta.index_stale` field: True when the
 
 **Vault Stats.** Read-only. Idempotent.
 
-Report the vault's size, link health and capabilities: the search modes it serves and the frontmatter fields search can filter on. Also reports known problems recording changes or exchanging them with other copies of the vault; their absence does not confirm that the copies agree.
+Report the vault's size, link health and capabilities: the search modes it serves and the frontmatter fields search can filter on. Also reports known problems recording changes or exchanging them with other copies of the vault, and when this copy last held all they had published. Neither confirms that the copies agree now, and an old time is not a fault by itself.
 
 **Parameters**
 
@@ -262,6 +262,7 @@ Dict with the following fields:
 - `link_count` (int): Total number of indexed links. 0 may mean no links exist or link tracking not yet built (call 'reindex').
 - `broken_link_count` (int): Links pointing to missing documents. Call '`get_broken_links`' if non-zero.
 - `orphan_count` (int): Notes with no inbound or outbound links. Call '`get_orphan_notes`' if non-zero.
+- `last_synchronized` (str or null, optional): When this copy last held everything its other copies had published, in UTC (ISO 8601). It stands still while they cannot be reached. A vault that synchronizes only when it is notified of a change has an old time whenever nobody else writes. Changes of this copy that are not published do not affect it. Null until the vault has synchronized since the server started; absent on a vault that does not synchronize.
 - remote (dict, optional): Present while the server knows of a problem recording this vault's changes or exchanging them with other copies of it. Carries state, reason, since and detail, a sentence to act on. Absent means no problem is known, not that the copies agree.
 - okf (dict): OKF (Open Knowledge Format) state. Its capabilities entry is always present: `read_semantics` says whether the vault is read as an OKF bundle, and stamp, `maintain_index`, `maintain_log` and verify each carry configured, effective and a reason (active, `okf_mode_off`, `not_granted`, `verify_off`, `read_only` or `no_designation`); `maintain_index` also lists its `generated_indexes` patterns. `config://vault` carries the same report. While read semantics are active the section also carries mode, `declared_version`, a per-`type` histogram plus `untyped_count`, status and recorded-review trust-tier breakdowns, and `stale_count`. These counts cover indexed notes. '`okf_validate`' also audits retrieval-excluded files. The classifications do not establish review applicability to current content. The reserved `index.md` / `log.md` files are counted apart as `reserved_count`. `write_configured` and `write_effective`, kept for compatibility, repeat the stamp entry.
 

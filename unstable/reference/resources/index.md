@@ -29,7 +29,7 @@ Vault settings, indexed fields, exclusions, OKF detection, and each OKF capabili
 
 `stats://vault` (application/json)
 
-Vault statistics, search capabilities and known problems exchanging changes.
+Vault statistics, search capabilities and exchange with other copies.
 
 ## `vault_tags`
 

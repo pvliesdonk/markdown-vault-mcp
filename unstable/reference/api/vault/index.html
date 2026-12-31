@@ -2462,6 +2462,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.vault.Vault.synchronizes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        synchronizes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.vault.Vault.last_synchronized" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        last_synchronized
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#markdown_vault_mcp.vault.Vault.okf_write_state" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3561,6 +3583,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.vault.Vault.synchronizes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        synchronizes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.vault.Vault.last_synchronized" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        last_synchronized
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#markdown_vault_mcp.vault.Vault.okf_write_state" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3818,7 +3862,7 @@
 <li>A write result carries no <code>previous_revision</code>.</li>
 <li><code>current_revision()</code> returns <code>None</code>, and <code>reconcile_index_with_revision()</code> never reindexes: it returns <code>"current"</code>, or <code>"deferred"</code> while a reindex you handed to <code>adopt_boot_reindex()</code> is still running.</li>
 <li><code>force_pull()</code> returns a <code>PullResult</code> with <code>applied=False</code> and the outcome <code>pull_disabled</code>; <code>force_push()</code> returns a <code>PushResult</code> with <code>applied=False</code> and the outcome <code>no_history</code>.</li>
-<li><code>is_managed</code> is <code>False</code>, and <code>sync_health()</code> returns <code>None</code>.</li>
+<li><code>is_managed</code> is <code>False</code>, <code>sync_health()</code> returns <code>None</code>, <code>synchronizes</code> is <code>False</code> and <code>last_synchronized</code> is <code>None</code>.</li>
 </ul>
 <p>To record writes, pass a <code>GitWriteStrategy</code> as both <code>git_strategy</code> and <code>on_write</code>.</p>
 <p>Pass <code>vector_store=</code> to use a vector store you opened (the vault never closes or rebuilds it) or <code>vector_backend=</code> to choose the backend the vault opens and closes its store with.</p>
@@ -3829,6 +3873,7 @@
 <li><code>reconcile_index_with_revision(source=...)</code> updates the index after a pull; <code>force_pull()</code> leaves that to you.</li>
 <li><code>is_managed</code> says whether the vault made its copy from a remote it was given, as a served vault does with <code>MARKDOWN_VAULT_MCP_GIT_REPO_URL</code>.</li>
 <li><code>sync_health()</code> returns a <code>SyncHealth</code> while changes are not recorded or do not reach the remote, and <code>None</code> otherwise.</li>
+<li><code>synchronizes</code> says whether the vault pulls or pushes at all. <code>last_synchronized</code> is the UTC time when it last held everything its other copies had published, or <code>None</code> until it has synchronized since it was opened. The time stands still while the remote cannot be reached.</li>
 <li><code>current_revision()</code> returns <code>None</code> when nothing is recorded yet and when the revision cannot be read. Pass <code>strict=True</code> to get the error in the second case.</li>
 </ul>
 <h2 id="migrating-from-4x">Migrating from 4.x<a class="headerlink" href="#migrating-from-4x" title="Permanent link">&para;</a></h2>
@@ -5626,6 +5671,55 @@ vault library itself.</p>
         <p>Whether the vault is a copy of a remote that the vault itself keeps.</p>
 <p>Such a vault made its copy from the remote it was given, so pulling
 and pushing on request always has a remote to work with.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="markdown_vault_mcp.vault.Vault.synchronizes" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">synchronizes</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+<a href="#markdown_vault_mcp.vault.Vault.synchronizes" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Whether the vault exchanges revisions with other copies of it.</p>
+<p><code>False</code> also for a store that does not say when it last did.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="markdown_vault_mcp.vault.Vault.last_synchronized" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">last_synchronized</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+<a href="#markdown_vault_mcp.vault.Vault.last_synchronized" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>When the vault last held all its other copies had published, in UTC.</p>
+<p>It stands still while the other copies cannot be reached. The vault's
+own unpublished revisions do not count against it; :meth:<code>sync_health</code>
+reports those. <code>None</code> until the vault has synchronized since it was
+opened, and on a vault that does not synchronize.</p>
 
     </div>
 
