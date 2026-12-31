@@ -20,7 +20,11 @@ import frontmatter
 
 from markdown_vault_mcp._yaml12 import YAML12_HANDLER
 from markdown_vault_mcp.git._engine import Standing
-from markdown_vault_mcp.scanner import frontmatter_handler, parse_frontmatter
+from markdown_vault_mcp.scanner import (
+    frontmatter_handler,
+    leading_block,
+    parse_frontmatter,
+)
 from markdown_vault_mcp.utils.text import decode_utf8
 
 if TYPE_CHECKING:
@@ -104,18 +108,14 @@ def _note_text(
 def _loses_its_block(text: str, post: frontmatter.Post) -> bool:
     """Return whether *post*, parsed from *text*, lacks what its block says.
 
-    A list, plain text or a comment gives no key, and the parser drops it
-    without an error. An opening line with no closing one gives none either.
-    An empty block has nothing to lose.
+    A comment gives no key, and the parser drops it without an error. An
+    opening line with no closing one gives none either. An empty block has
+    nothing to lose, and a list or a sentence is part of the body.
     """
-    handler = frontmatter_handler(text)
-    if post.metadata or handler is None:
+    if post.metadata or frontmatter_handler(text) is None:
         return False
-    try:
-        block, _body = handler.split(text)
-    except ValueError:
-        return True
-    return bool(block.strip())
+    block = leading_block(text)
+    return block is None or (block.kind == "empty" and bool(block.source.strip()))
 
 
 def _marked(text: str, points_at: str, date: str) -> bytes | None:

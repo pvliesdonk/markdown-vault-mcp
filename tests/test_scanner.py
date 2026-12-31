@@ -1180,3 +1180,50 @@ def test_scanner_populates_citations() -> None:
         "---\nsources:\n  - id: a\n    resource: urn:s\n---\n[^a]\n", "one.md"
     )
     assert note.citations[0].resource == "urn:s"
+
+
+# --- a leading block that holds text, not properties (#3071) ---
+
+_A_LIST = "---\n\n- Recall batch 7\n- Do not ship\n\n---\nAgenda follows.\n"
+_A_SENTENCE = "---\nDo not ship batch 7.\n---\nAgenda follows.\n"
+
+
+@pytest.mark.small
+@pytest.mark.parametrize("text", [_A_LIST, _A_SENTENCE], ids=["list", "sentence"])
+@pytest.mark.parametrize(
+    ("bom", "nl"),
+    [("", "\n"), ("", "\r\n"), ("\ufeff", "\n")],
+    ids=["lf", "crlf", "bom"],
+)
+def test_text_between_two_rules_is_in_the_body(text: str, bom: str, nl: str) -> None:
+    stored = bom + text.replace("\n", nl)
+
+    post = parse_frontmatter(stored)
+
+    assert (post.metadata, post.content) == ({}, text.strip())
+    assert strip_frontmatter_block(stored) == stored
+
+
+@pytest.mark.small
+def test_text_between_two_rules_is_indexed() -> None:
+    note = parse_note_content(_A_LIST.encode(), "n.md", 0.0)
+
+    assert "Recall batch 7" in "".join(chunk.content for chunk in note.chunks)
+    assert note.content_chars == len(_A_LIST.strip())
+
+
+@pytest.mark.small
+@pytest.mark.parametrize("source", ["", "# a comment\n", "Note: x\n"])
+def test_a_block_with_a_property_or_no_text_is_frontmatter(source: str) -> None:
+    text = f"---\n{source}---\nBody\n"
+
+    assert parse_frontmatter(text).content == "Body"
+    assert strip_frontmatter_block(text) == "Body\n"
+
+
+@pytest.mark.small
+@pytest.mark.parametrize(
+    "source", ["title: [x", "a: !!timestamp foo"], ids=["syntax", "value"]
+)
+def test_a_block_that_cannot_be_read_is_still_cut_off(source: str) -> None:
+    assert strip_frontmatter_block(f"---\n{source}\n---\nBody\n") == "Body\n"

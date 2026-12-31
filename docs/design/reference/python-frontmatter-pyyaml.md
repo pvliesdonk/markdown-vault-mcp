@@ -7,10 +7,10 @@ subject_version: "python-frontmatter 1.3.0; PyYAML 6.0.5"
 valid_for: "These pinned versions; re-research when either dependency changes"
 generated:
   by: process:researching-references
-  at: 2026-12-30T21:06:34+00:00
+  at: 2026-12-31T06:48:29+00:00
 verified:
   - by: process:researching-references-refute
-    at: 2026-12-30T21:06:34+00:00
+    at: 2026-12-31T06:48:29+00:00
 stale_after: 2027-06-30T00:00:00+00:00
 status: stable
 sources:
@@ -61,6 +61,11 @@ and formatting; it does not cover alternate frontmatter handlers.
   `frontmatter.parse` returns the metadata and the body apart and has no such
   limit (`frontmatter/__init__.py`). [source: frontmatter]
   [pins: tests/test_scanner.py::TestParseFrontmatter::test_any_property_name_is_read, tests/test_managers_document_write.py::TestWrite::test_any_property_name_is_written]
+- `frontmatter.parse` keeps the loaded block only when it is a `dict`. For a
+  list, a string or a number it returns the default metadata and the text
+  after the block, without the block and without an error
+  (`frontmatter/__init__.py`). [source: frontmatter]
+  [pins: tests/test_scanner.py::test_text_between_two_rules_is_in_the_body]
 
 ## Project decision and refutation
 
@@ -69,7 +74,8 @@ at every frontmatter serializer: the document writer, the two OKF transforms
 and the two git conflict-file writes. The OKF transforms
 retain surviving field positions while changing their owned trust fields.
 `scanner.py` sets a post's metadata as a dictionary, never as named arguments
-(#2951).
+(#2951), and `parse_frontmatter` puts a dropped block back into the body
+(#3071).
 [pins: tests/test_okf_write_stamp.py::TestApplyOkfWriteStamp::test_preserves_sources_and_other_fields, tests/test_okf_write_stamp.py::TestAppendOkfVerification::test_preserves_body_and_other_fields, tests/test_git_conflict_policy.py::test_a_note_is_marked_as_the_earlier_resolver_marked_it]
 
 The source distributions' SHA-256 values match `uv.lock`: python-frontmatter

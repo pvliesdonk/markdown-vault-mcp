@@ -88,8 +88,13 @@ def test_a_block_that_does_not_parse_is_malformed_and_untyped() -> None:
 
 
 @pytest.mark.small
-def test_a_block_that_is_not_a_mapping_is_malformed() -> None:
-    assert _classify("---\n- a\n- b\n---\n").frontmatter == "malformed"
+@pytest.mark.parametrize(
+    "rest", ["Body\n", "x" * HEAD_READ_CHARS], ids=["whole", "cut-off"]
+)
+def test_text_between_two_rules_is_no_frontmatter(rest: str) -> None:
+    entry = _classify("---\n- a\n- b\n---\n" + rest)
+
+    assert (entry.role, entry.frontmatter) == ("untyped", "ok")
 
 
 @pytest.mark.small
@@ -304,7 +309,7 @@ def test_membership_and_nesting_are_relative_to_the_bundle_root() -> None:
         ),
         ("# No block\n", NoteFrontmatter("ok", False, {}, "# No block\n")),
         ("---\ntitle: [x\n---\n", NoteFrontmatter("malformed", True, {})),
-        ("---\n- a\n---\n", NoteFrontmatter("malformed", True, {})),
+        ("---\n- a\n---\n", NoteFrontmatter("ok", True, {}, "---\n- a\n---\n")),
         (None, NoteFrontmatter("unreadable", False, {})),
         (
             "---\n" + "k: v\n" * HEAD_READ_CHARS,

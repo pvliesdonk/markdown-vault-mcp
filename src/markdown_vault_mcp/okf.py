@@ -44,7 +44,7 @@ from markdown_vault_mcp._trivial_edit import is_trivial_edit
 from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.scanner import (
     dump_note,
-    frontmatter_handler,
+    leading_block,
     parse_frontmatter,
     strip_frontmatter_block,
 )
@@ -1170,22 +1170,6 @@ def _log_headings_conform(body: str) -> bool:
     )
 
 
-def _block_is_mapping(raw: str) -> bool:
-    """Whether a leading frontmatter block, if any, loads as a mapping.
-
-    The shared parser reads a block that loads as a sequence or a scalar as
-    no keys, which would make it indistinguishable from a file with no
-    frontmatter. OKF §11.1 rule 1 asks every block to parse "as a YAML
-    mapping"; an empty or comment-only block loads as null, which §11.2
-    reads as absent, so it passes. Called only after the parse succeeded,
-    so the same handler loads the block again without raising.
-    """
-    candidate = raw.removeprefix("\ufeff")
-    handler = frontmatter_handler(candidate)
-    loaded = handler.load(handler.split(candidate)[0]) if handler else None
-    return loaded is None or isinstance(loaded, dict)
-
-
 def _is_concept(metadata: dict[str, Any]) -> bool:
     """Whether parsed frontmatter makes a non-reserved file a concept (§3.2)."""
     note_type = metadata.get("type")
@@ -1283,15 +1267,20 @@ def _audit_file(rel: str, raw: str, acc: _AuditCounters) -> None:
     file, reserved ones included. A non-reserved file whose block parses
     but has no non-empty ``type`` is not a concept (§3.2): it is counted
     under ``missing_type`` as a warning and skipped by every concept rule.
+
+    The server reads a leading block that holds a list or a sentence as the
+    note's text (#3071). Rule 1 still applies to it, because another consumer
+    of the bundle reads it as frontmatter; an empty or comment-only block
+    reads as absent (§11.2) and passes.
     """
     evidence_available = len(raw) <= _MAX_READ_CHARS
     raw = raw[:_MAX_READ_CHARS]
-    has_block = strip_frontmatter_block(raw) != raw
+    block = leading_block(raw)
     try:
         post = parse_frontmatter(raw)
         metadata: dict[str, Any] = dict(post.metadata)
         body = post.content
-        parse_ok = not has_block or _block_is_mapping(raw)
+        parse_ok = block is None or block.kind != "text"
     except yaml.YAMLError:
         metadata, body, parse_ok = {}, raw, False
 
@@ -1301,7 +1290,7 @@ def _audit_file(rel: str, raw: str, acc: _AuditCounters) -> None:
     if not parse_ok:
         acc.unparseable.add(rel)
     if is_okf_reserved_file(rel):
-        _audit_reserved(rel, name, body, has_block, acc)
+        _audit_reserved(rel, name, body, block is not None, acc)
         return
     if parse_ok and not _is_concept(metadata):
         acc.missing_type.add(rel)
