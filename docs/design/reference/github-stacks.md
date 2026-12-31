@@ -2,8 +2,8 @@
 type: Reference
 title: How GitHub stacks pull requests
 description: What makes a chain of pull requests a GitHub stack, how one is linked, and what merging, rebasing and CI do with it.
-subject_version: "gh-stack documentation and source at 80b6d6e (2026-11-16), the gh-stack extension 0.3.0, and GitHub.com as observed on 2026-12-26 and 2026-12-27"
-valid_for: "GitHub.com stacked pull requests while rule bypass and auto-merge are unavailable for stacks; re-research when either arrives"
+subject_version: "gh-stack documentation and source at 80b6d6e (2026-11-16), the gh-stack extension 0.3.0, GitHub's product documentation at 4810584f (2026-12-31), and GitHub.com as observed on 2026-12-26, 2026-12-27 and 2026-12-31"
+valid_for: "GitHub.com stacked pull requests as documented on 2026-12-31; re-research when GitHub's changelog announces a change to them"
 generated:
   by: process:researching-references
   at: 2026-12-26T21:44:38+01:00
@@ -17,6 +17,8 @@ verified:
     at: 2026-12-26T23:09:28+01:00
   - by: process:researching-references
     at: 2026-12-27T18:11:27+00:00
+  - by: process:researching-references
+    at: 2026-12-31T18:45:01+00:00
 status: stable
 sources:
   - id: overview
@@ -59,6 +61,34 @@ sources:
     title: "git-rebase(1), read as `git help rebase` of git 2.98.0"
     resource: https://git-scm.com/docs/git-rebase
     accessed: 2026-12-26
+  - id: docs-reference
+    title: "GitHub Docs: Stacked pull requests (reference)"
+    resource: https://github.com/github/docs/blob/4810584fb4e8cbac9a162cda0bdcad0b35de0dea/content/pull-requests/reference/stacked-pull-requests.md
+    accessed: 2026-12-31
+  - id: docs-merging
+    title: "GitHub Docs: Merging stacked pull requests"
+    resource: https://github.com/github/docs/blob/4810584fb4e8cbac9a162cda0bdcad0b35de0dea/content/pull-requests/how-tos/merge-and-close-pull-requests/merging-stacked-pull-requests.md
+    accessed: 2026-12-31
+  - id: docs-troubleshooting
+    title: "GitHub Docs: Troubleshooting stacked pull requests"
+    resource: https://github.com/github/docs/blob/4810584fb4e8cbac9a162cda0bdcad0b35de0dea/content/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-stacked-pull-requests.md
+    accessed: 2026-12-31
+  - id: docs-managing
+    title: "GitHub Docs: Managing stacked pull requests"
+    resource: https://github.com/github/docs/blob/4810584fb4e8cbac9a162cda0bdcad0b35de0dea/content/pull-requests/how-tos/create-pull-requests/managing-stacked-pull-requests.md
+    accessed: 2026-12-31
+  - id: docs-commands
+    title: "GitHub Docs: Stacked pull requests CLI commands"
+    resource: https://github.com/github/docs/blob/4810584fb4e8cbac9a162cda0bdcad0b35de0dea/content/pull-requests/reference/stacked-prs-cli-commands.md
+    accessed: 2026-12-31
+  - id: docs-graphql
+    title: "GitHub Docs: GraphQL reference, pull requests"
+    resource: https://docs.github.com/en/graphql/reference/pulls
+    accessed: 2026-12-31
+  - id: changelog
+    title: "GitHub Changelog: Stacked pull requests generally available (2026-10-06)"
+    resource: https://github.blog/changelog/2026-10-06-stacked-pull-requests-generally-available
+    accessed: 2026-12-31
 ---
 
 # How GitHub stacks pull requests
@@ -72,8 +102,25 @@ The documentation read here is the source of the `gh-stack` documentation
 site, in the extension's repository, at the commit its default branch had on
 2026-12-26. The observations come from this repository: the unlinked chain
 #2688 and #2689, stack 2947 (pull requests #2938, #2946 and #2948), which
-was linked, reviewed and merged on 2026-12-26, and stack 2973, whose 23 pull
-requests were merged into an integration branch on 2026-12-27.
+was linked, reviewed and merged on 2026-12-26, stack 2973, whose 23 pull
+requests were merged into an integration branch on 2026-12-27, and stack 3261
+(#3259, #3260 and #3263), which was rebased on GitHub and merged by auto-merge
+on 2026-12-31.
+
+GitHub's product documentation was read on 2026-12-31. It contradicts the FAQ
+in the extension's own documentation, which still says that stacks have neither
+auto-merge nor bypass. On auto-merge, the merge of stack 3261 agrees with the
+product documentation. The other claims cited to that FAQ (`questions`) were
+compared with the product documentation on the same day:
+
+- It says the same on forks, reordering, the atomic merge, the squash commits,
+  the rebase after a partial merge, the requirements on every lower pull
+  request, a closed one in the middle, and rules and workflows running as if on
+  the trunk. [source: docs-reference] [source: docs-merging] [source:
+  docs-managing] [source: docs-troubleshooting]
+- It was not found to cover the limit of 100, the drafts `link` creates, the
+  `--onto` rebase on the server, or the `opened` event. Those rest on the
+  extension's documentation.
 
 ## Scope
 
@@ -265,19 +312,49 @@ requests were merged into an integration branch on 2026-12-27.
 - Every pull request being merged, and every one below it, must meet the
   rules of the stack's trunk. [source: questions] (section "Do all previous
   PRs need to be passing checks before I can merge?")
-- The history between the branches of a stack must be linear before it
-  can be merged. [source: questions] (section "Is a linear history
-  required?") The documentation counts a stack whose trunk has moved ahead
-  as not linear, and shows "Rebase Stack" for it. [source: web-guide] ("or
-  after the trunk has moved ahead") Not seen here: `main` did not move
-  between the cut of stack 2947's bottom branch and its merge. [observed:
-  `git merge-base origin/main e5e6ac99a` and the parent of the first squash
-  commit `2b5a3d8aa` are both `0d3e1cc7d`] [unverified: the first stack
-  whose trunk moves before the merge would show whether GitHub refuses the
-  merge until the stack is rebased]
-- Rules cannot be bypassed, and auto-merge is not available for stacks.
-  [source: questions] (sections "Can I bypass the rules to merge a Stacked
-  PR?" and "Can I enable auto-merge on a Stacked PR?")
+- The history between the branches of a stack must be linear before it can be
+  merged. A stack whose trunk has moved ahead is not linear: the merge box
+  shows "Rebase stack", "and you'll need to rebase the stack before you can
+  merge". [source: docs-merging] (section "Merge requirements") [source:
+  docs-reference] (section "Linear history": "a strict requirement for
+  merging") Stack 3261 was rebased first and then merged. [observed: `main`
+  moved from `ebdb45ccc` to `e51dbf35d` after the stack was cut, and GitHub
+  gave all three pull requests the merge state `BEHIND`] [unverified: nobody
+  tried to merge it before the rebase, so the refusal itself was not seen]
+- **Auto-merge on a pull request in a stack covers that one and every one
+  below it. They merge together, once all of them meet the requirements.**
+  [source: docs-reference] (section "Auto-merge") [observed: the timelines of
+  #3259, #3260 and #3263 each show `auto_squash_enabled` at 18:19:16Z; they
+  show `mergedAt` 18:26:58Z, 18:26:59Z and 18:26:59Z, and `main` gained the
+  squash commits `bb51de69b`, `046af33f3` and `5b41bdbd6`, each the parent of
+  the next]
+- "Rebase stack" does not switch auto-merge off. [observed: each of the three
+  timelines shows `head_ref_force_pushed` at 18:19:23Z, seven seconds after
+  auto-merge was set, and nobody set it again]
+- `autoMergeRequest` was set on the top pull request only, and was `null` on
+  the two below. To know whether a lower one will merge by itself, read the
+  ones above it or its timeline. [observed: `gh pr view <n> --json
+  autoMergeRequest` for the three, before their merge]
+- In GraphQL, `enablePullRequestAutoMerge` takes `includeStack`: "Enable
+  auto-merge for this pull request and any eligible pull requests below it in
+  the stack." [source: docs-graphql] (`EnablePullRequestAutoMergeInput`) Not
+  tried here, because merging is the owner's.
+- While auto-merge waits, GitHub keeps trying the merge, and each failed try
+  leaves rule suites on the trunk with `result` `bypass`. That word does not
+  mean that a rule was skipped: nothing merged until `CI Success` had passed
+  on all three. A try stops at the lowest pull request that fails, and the
+  ones below that get `pass` although they do not merge. [observed:
+  `gh api "repos/pvliesdonk/markdown-vault-mcp/rulesets/rule-suites?ref=refs/heads/main&time_period=day"`
+  lists 24 suites with `bypass` between 18:19:18Z and 18:26:37Z, each with
+  `required_status_checks` failed; the last try, at 18:26:58Z, left three,
+  6218923291, 6218923300 and 6218923308, all `pass`] [unverified: why GitHub
+  calls them `bypass`; the owner who set auto-merge does hold a bypass on
+  `main`]
+- Someone with bypass permission can use it to merge the lowest unmerged pull
+  request, and not the whole stack. [source: docs-reference] (section "Merge
+  requirements") [source: changelog] The page on the extension's commands says
+  of `gh stack merge` that merge requirements cannot be bypassed. [source:
+  docs-commands] (`gh stack merge`) Not tried here.
 - A closed pull request in the middle blocks every one above it. [source: questions] (section "What happens if you close a PR in the middle of the stack?")
 - `gh stack merge` merges the whole stack, or up to the pull request it is
   given. In an interactive terminal it asks first; in any other, or with
@@ -317,10 +394,20 @@ requests were merged into an integration branch on 2026-12-27.
   event never carries the `stack` object; a `stacked` action fires when it
   joins. [source: questions] (section "Why isn't the `stack` object in my
   `pull_request.opened` webhook?")
-- When the trunk or a lower branch has moved, "Rebase Stack" in the merge
+- When the trunk or a lower branch has moved, "Rebase stack" in the merge
   box rebases every unmerged branch, bottom first, onto the latest trunk and
-  force-pushes them; CI runs again on each. The commits it makes are not
-  signed. [source: web-guide] (section "Rebasing from the UI")
+  force-pushes them; CI runs again on each. [source: web-guide] (section
+  "Rebasing from the UI")
+- The commits "Rebase stack" makes are signed by GitHub. [source:
+  docs-reference] (section "Rebasing") [source: docs-merging] (section "Merge
+  requirements") [observed: the heads it made in stack 3261, `ee2cb8994`,
+  `4cf288801` and `847954e44`, are `verified` with committer `GitHub` in `gh
+  api repos/pvliesdonk/markdown-vault-mcp/commits/<sha>`] Two other texts say
+  that they are not signed. [source: docs-managing] (section "Rebasing from
+  the GitHub website") [source: web-guide] (section "Rebasing from the UI")
+- "Rebase stack" keeps an approval when the diff does not change, also under
+  the rule that dismisses stale approvals. [source: docs-reference] (section
+  "Rebasing") Not seen here: no rule on `main` asks for an approval.
 - `gh stack rebase` does the same locally and pushes nothing. [source:
   web-guide] ("After rebasing locally, you can force push your updated
   branches with") With `--no-trunk` it only rebases the stack's branches
@@ -351,7 +438,9 @@ requests were merged into an integration branch on 2026-12-27.
 ## Not covered
 
 - How the owner started the merge of stack 2973. Only its result was read.
+- What `gh stack submit` and `gh pr merge --auto` do with auto-merge on a
+  stack. Neither is used here.
 - What `delete_branch_on_merge` does to a stack or to an unlinked chain. The
   setting is off.
 - Whether GitHub accepts a stack merge with a merge commit under this
-  repository's rulesets. Stacks 2947 and 2973 were squash-merged.
+  repository's rulesets. Stacks 2947, 2973 and 3261 were squash-merged.
