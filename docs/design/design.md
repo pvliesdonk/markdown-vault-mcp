@@ -9546,7 +9546,7 @@ versioned files), in the pins between the distributions and in `uv.lock`
 committed pins of `server.json` plus the two Claude-plugin manifests
 (stamped by the same script on stable prepares only — fail-loud, never
 warn-and-continue); on merge, knope cuts the `vX.Y.Z`
-tag and GitHub release, PyPI receives the wheel + sdist, the Docker
+tag and GitHub release, PyPI receives the wheels + sdists, the Docker
 image publishes `:vX.Y.Z`
 plus the rolling `:latest`/`:vX`/`:vX.Y`, `.deb`/`.rpm` packages attach
 to the GitHub Release, the Claude Code catalog entry in
@@ -9573,11 +9573,11 @@ warns, leaves the milestone open and never fails the release.
 cuts a `vX.Y.Z-rc.N` tag and marks the GitHub Release as a pre-release,
 the Docker image publishes `:vX.Y.Z-rc.N` and moves the rolling `:rc` tag
 while the candidate is ahead of the newest stable (no
-`:latest`/`:vX.Y`/`:vX` movement), PyPI receives the wheel and sdist
+`:latest`/`:vX.Y`/`:vX` movement), PyPI receives the wheels and sdists
 because the rc's mcpb bundle installs from there, and the
 mcpb bundle and `.deb`/`.rpm` packages are built from the merge commit
 and attached for manual smoke-test (an rc package's postinstall pulls
-the wheel from the release itself, so it does not wait for PyPI).
+the wheels from the release itself, so it does not wait for PyPI).
 The Claude Code catalog publish and
 the MCP Registry publish are skipped; rc prepares leave the
 `server.json`/plugin pins untouched at the last published stable, since

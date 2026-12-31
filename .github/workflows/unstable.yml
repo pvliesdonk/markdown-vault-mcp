@@ -191,7 +191,7 @@ jobs:
           if-no-files-found: error
 
   # The edge plugin zip is the one unstable artifact that is genuinely
-  # installable.  It vendors the merged commit's own wheel, so it does not
+  # installable.  It vendors the merged commit's own wheels, so it does not
   # depend on `0.0.0-dev` existing on an index — which it never can, since a
   # constant version cannot be published on every merge.  Test a merge with:
   #

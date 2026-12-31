@@ -2884,7 +2884,7 @@ def test_github_assets_attach_to_prereleases_too() -> None:
     The files go to the version's own GitHub release, a per-version immutable
     channel, and a candidate's testers install from it: the plugin zip is the
     only marketplace-free way to load a plugin, and an rc's .deb/.rpm
-    installs the wheel attached to the same release.  The marketplace and
+    installs the wheels attached to the same release.  The marketplace and
     registry entries are what stays stable-only.
     """
     block = _release_job_block("publish-github-assets")
