@@ -46,7 +46,8 @@ _HIT = GroupedResult(
 _HEADINGS = [TocEntry("A", 1), TocEntry("Part", 2)]
 _SUBTREE = SubtreeToc("n", [SubtreeNote("n/a.md", "A", _HEADINGS, 3)], truncated=True)
 
-_CAPABILITIES = {"stamp": {"configured": True, "effective": False}, "verify": {}}
+_CAPABILITIES = {"stamp": {"configured": True, "effective": False}}
+_VERIFY = {"configured": True, "effective": False, "reason": "read_only"}
 _CONFIG = ProjectConfig(
     source_dir=Path("/vault"),
     read_only=True,
@@ -144,7 +145,7 @@ async def test_the_settings_come_with_what_is_in_force(stub_tools: StubTools) ->
         "okf_declared_version": "0.3",
         "okf_write_configured": True,
         "okf_write_effective": False,
-        "okf_capabilities": _CAPABILITIES,
+        "okf_capabilities": {**_CAPABILITIES, "verify": _VERIFY},
         "semantic_search_available": True,
         "attachment_extensions": ["png"],
     }

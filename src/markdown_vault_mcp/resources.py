@@ -30,6 +30,7 @@ from markdown_vault_mcp.utils.serialization import toc_payload
 from markdown_vault_mcp.vault import Vault
 
 from ._icons import _TOOL_ICONS
+from ._okf_report import capabilities_payload
 from ._server_queryable import needs_queryable
 from ._tools._common import attach_remote_health
 from .domain import get_vault
@@ -118,7 +119,7 @@ def register_resources(mcp: FastMCP) -> None:
         stats = await asyncio.to_thread(vault.reader.stats)
         convention_folders = await asyncio.to_thread(vault.conventions.list_folders)
         okf_state = await asyncio.to_thread(vault.okf.state)
-        capabilities = vault.okf_capabilities(okf_state)
+        capabilities = capabilities_payload(vault, config, okf_state)
         return _stale_resource(
             vault,
             json.dumps(

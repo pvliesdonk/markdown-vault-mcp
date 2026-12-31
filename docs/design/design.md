@@ -2359,8 +2359,9 @@ the spec itself says, dated and sourced, in
   these counts but included in `okf_validate`). The section is always
   present and always carries `capabilities`, the configured-versus-effective
   report of #1432; the counts join it only while read semantics are active,
-  read from the same detection probe. The report, built once by
-  `Vault.okf_capabilities`, gives `stamp`, `maintain_index` (with its
+  read from the same detection probe. The report, built by
+  `Vault.okf_capabilities` and completed by the server with `verify` in
+  `_okf_report` (#3198), gives `stamp`, `maintain_index` (with its
   `generated_indexes`), `maintain_log` and `verify` each `configured`,
   `effective` and a `reason` (`active`, `okf_mode_off`, `not_granted`,
   `verify_off`, `read_only`, `no_designation`), plus `read_semantics` with
@@ -4622,7 +4623,8 @@ too.
 ``VaultSettings`` holds only what the library acts on (#3198). A setting that
 only a tool or a command reads stays in the server's configuration, and the
 tool reads it there: the attachment size limit of ``read``, ``write`` and
-``fetch``, and whether the write tools report unresolved links.
+``fetch``, whether the write tools report unresolved links, and how
+``okf_verify`` attests a review.
 
 ```python
 class Vault:

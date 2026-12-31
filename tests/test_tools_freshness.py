@@ -83,7 +83,7 @@ _TOOLS: dict[str, _Tool] = {
 
 def _asked(vault: Mock, tool: str) -> Mock:
     """The stubbed method that *tool* asks, with its answer set."""
-    vault.okf_stats_report.return_value = {}
+    vault.okf_stats_report.return_value = {"capabilities": {}}
     facet, _, name = _TOOLS[tool].method.partition(".")
     method: Mock = getattr(getattr(vault, facet), name)
     method.return_value = _TOOLS[tool].answer

@@ -31,7 +31,6 @@ def _grants(**overrides: Any) -> OkfCapabilityGrants:
         "maintain_index": False,
         "maintain_log": False,
         "generated_indexes": (),
-        "verify": "elicit",
         "read_only": False,
     }
     values.update(overrides)
@@ -103,33 +102,6 @@ class TestGrantReasons:
         report = capability_report(_grants(), declared)
         for name in ("stamp", "maintain_index", "maintain_log"):
             assert report[name]["reason"] == "not_granted"
-
-
-@pytest.mark.small
-class TestVerifyReasons:
-    """okf_verify follows the general write policy, not a grant (#2380)."""
-
-    @pytest.mark.parametrize(
-        ("verify", "read_only", "state", "configured", "reason"),
-        [
-            ("elicit", False, _AUTO_UNDECLARED, True, "active"),
-            ("trust-auth", False, _AUTO_UNDECLARED, True, "active"),
-            ("off", False, _AUTO_UNDECLARED, False, "verify_off"),
-            ("elicit", True, _AUTO_UNDECLARED, True, "read_only"),
-            ("elicit", True, _OFF, True, "okf_mode_off"),
-            ("off", True, _OFF, False, "okf_mode_off"),
-        ],
-    )
-    def test_reason(
-        self,
-        verify: str,
-        read_only: bool,
-        state: OkfState,
-        configured: bool,
-        reason: str,
-    ) -> None:
-        report = capability_report(_grants(verify=verify, read_only=read_only), state)
-        assert report["verify"] == _entry(configured, reason)
 
 
 class TestReadSemantics:
@@ -263,7 +235,7 @@ class TestReportFollowsBehaviour:
 
 @pytest.mark.medium
 class TestSurfacesAgree:
-    """config://vault and stats report the one report the vault builds."""
+    """config://vault and stats carry the same report."""
 
     @pytest.mark.parametrize("declared", [False, True])
     async def test_config_and_stats_carry_the_same_report(

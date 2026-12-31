@@ -165,11 +165,16 @@ def _reader_payload(
     if tool == "search_paths":
         return _path_payload(vault, arguments)
     facet = vault.graph if tool in _GRAPH_TOOLS else vault.reader
-    return _facet_payload(vault, tool, arguments, getattr(facet, tool)(**arguments))
+    result = getattr(facet, tool)(**arguments)
+    return _facet_payload(vault, tool, arguments, result, config)
 
 
 def _facet_payload(
-    vault: Vault, tool: str, arguments: dict[str, Any], result: Any
+    vault: Vault,
+    tool: str,
+    arguments: dict[str, Any],
+    result: Any,
+    config: ProjectConfig,
 ) -> Any:
     """Shape a reader or graph facet result as its MCP tool returns it."""
     from markdown_vault_mcp.utils.serialization import toc_payload
@@ -186,7 +191,9 @@ def _facet_payload(
         return [_plain(item) for item in result]
     data = _plain(result)
     if tool == "stats":
-        data["okf"] = vault.okf_stats_report()
+        from markdown_vault_mcp._okf_report import stats_payload
+
+        data["okf"] = stats_payload(vault, config)
     if tool == "get_context":
         _context_annotations(vault, data, arguments["path"])
     return data

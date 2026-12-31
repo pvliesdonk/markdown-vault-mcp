@@ -184,11 +184,16 @@ async def test_an_outline_of_either_shape_is_a_result(
 async def test_the_counts_come_with_the_state_of_the_bundle(
     stub_tools: StubTools,
 ) -> None:
-    report = {"capabilities": {"read_semantics": "off"}}
+    capabilities = {"read_semantics": "off"}
     stub_tools.vault.reader.stats.return_value = _STATS
-    stub_tools.vault.okf_stats_report.return_value = report
+    stub_tools.vault.okf_stats_report.return_value = {"capabilities": capabilities}
+    stub_tools.configure(okf_verify="off")
     result = await stub_tools.call("stats")
-    assert result.structured_content == {**asdict(_STATS), "okf": report}
+    verify = {"configured": False, "effective": False, "reason": "verify_off"}
+    assert result.structured_content == {
+        **asdict(_STATS),
+        "okf": {"capabilities": {**capabilities, "verify": verify}},
+    }
 
 
 @pytest.mark.small

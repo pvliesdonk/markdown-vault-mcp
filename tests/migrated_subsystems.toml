@@ -158,6 +158,7 @@ name = "okf"
 issue = 2864
 source = [
     "src/markdown_vault_mcp/_okf_capabilities.py",
+    "src/markdown_vault_mcp/_okf_report.py",
     "src/markdown_vault_mcp/_okf_write.py",
     "src/markdown_vault_mcp/okf_navigation.py",
 ]
