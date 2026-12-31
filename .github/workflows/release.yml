@@ -426,6 +426,39 @@ jobs:
   # each one it depends on, so that nothing is on PyPI before what it requires.
   # Not one job for all: the publish action does not support a second use in a
   # job.  Not a matrix: GitHub does not guarantee the order of its jobs.
+  publish-pypi-core:
+    needs: [build, release]
+    # Every release, rc included, as for the server below: its candidate needs
+    # this library at exactly the same version.
+    if: needs.release.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/markdown-vault-core
+
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          artifact-ids: ${{ needs.build.outputs.dist-id }}
+          path: dist/
+
+      - name: Take the files of this distribution
+        run: |
+          mkdir upload
+          mv dist/markdown_vault_core-* upload/
+
+      # The reasons for the pin and the inputs are at the server's job below.
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          packages-dir: upload/
+          print-hash: true
+          verbose: true
+
   publish-pypi:
     needs: [build, release]
     # Every release, rc included.  PyPI versions are immutable and unordered,

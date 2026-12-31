@@ -4,7 +4,7 @@
 the libraries it imports that ship no types.  An override there may set
 ``ignore_missing_imports = true`` and nothing else, and may not name this
 project's own package or ``tests``: anything more would loosen the
-``mypy src/ tests/`` gate.  Type a test helper instead of
+``mypy src/ packages/ tests/`` gate.  Type a test helper instead of
 relaxing ``tests.*``.
 """
 
@@ -16,13 +16,17 @@ from typing import Any
 
 import pytest
 
+from tests.fixtures.source_roots import package_roots
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT = REPO_ROOT / "pyproject.toml"
+# Every published package: one mypy configuration checks them all.
+_PUBLISHED = {root.name for root in package_roots()}
 
 
 def _own_packages(config: dict[str, Any]) -> set[str]:
     packages = config["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]
-    return {Path(p).name for p in packages} | {"tests"}
+    return {Path(p).name for p in packages} | _PUBLISHED | {"tests"}
 
 
 def _modules(override: dict[str, Any]) -> list[str]:
@@ -48,7 +52,7 @@ def findings(config: dict[str, Any]) -> list[str]:
             root = module.split(".", 1)[0]
             if root in own or root == "*":
                 problems.append(
-                    f"{label}: names {module}, which mypy src/ tests/ must check in full"
+                    f"{label}: names {module}, which mypy src/ packages/ tests/ must check in full"
                 )
     return problems
 
@@ -100,3 +104,11 @@ def test_ignore_errors_is_named() -> None:
     problems = findings(_config(override))
     assert any("sets ignore_errors" in p for p in problems)
     assert any("must set ignore_missing_imports" in p for p in problems)
+
+
+@pytest.mark.small
+def test_an_override_may_not_name_the_library() -> None:
+    """Its project file is another one, and this configuration still checks it."""
+    module = "markdown_vault_core.vault"
+    (problem,) = findings(_config({"module": module, "ignore_missing_imports": True}))
+    assert f"names {module}" in problem

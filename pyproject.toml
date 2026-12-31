@@ -137,7 +137,7 @@ dev = [
     # Declared here so the requirement is stated.
     "pyyaml>=6",
     # PyYAML ships no inline types, so `import yaml` in tests/test_compose.py
-    # is an untyped import that fails `mypy src/ tests/` without these stubs.
+    # is an untyped import that fails `mypy src/ packages/ tests/` without these stubs.
     "types-PyYAML>=6",
     # PROJECT-DEV-DEPS-START — this project's test and tooling dependencies
     # (respx, hypothesis, ...); kept across copier update.  Never published,
@@ -193,6 +193,10 @@ Changelog = "https://github.com/pvliesdonk/markdown-vault-mcp/blob/main/CHANGELO
 # packaging/mcpb/pyproject.toml.in follows by hand (#2259).
 requires = ["hatchling>=1.33,<1.34"]
 build-backend = "hatchling.build"
+
+# The distributions of this repository share one uv.lock and one environment.
+[tool.uv.workspace]
+members = ["packages/*"]
 
 [tool.uv]
 # PROJECT-UV-START — project-owned uv settings; kept across copier update.  The
@@ -260,7 +264,7 @@ exclude = ["src/markdown_vault_mcp/static/app.src.html"]
 [tool.ruff]
 target-version = "py311"
 line-length = 88
-src = ["src", "tests"]
+src = ["src", "packages/*/src", "tests"]
 
 [tool.ruff.lint]
 select = [
@@ -435,7 +439,7 @@ ignore = ["E501"]
 # PROJECT-RUFF-IGNORES-END
 
 [tool.ruff.lint.isort]
-known-first-party = ["markdown_vault_mcp"]
+known-first-party = ["markdown_vault_core", "markdown_vault_mcp"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -486,7 +490,10 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["src/markdown_vault_mcp"]
+source = [
+    "src/markdown_vault_mcp",
+    "packages/markdown-vault-core/src/markdown_vault_core",
+]
 branch = true
 # Relative paths keep coverage.xml valid in the ci.yml job that scans it.
 relative_files = true
@@ -531,7 +538,7 @@ ignore_missing_imports = true
 # ignore_missing_imports = true; kept across copier update.  Prefer a stubs
 # package in PROJECT-DEV-DEPS when one exists.  tests/test_mypy_overrides.py
 # rejects any other setting, and any table that names this project's own
-# package or tests, so neither can loosen `mypy src/ tests/`.
+# package or tests, so neither can loosen `mypy src/ packages/ tests/`.
 [[tool.mypy.overrides]]
 # The test suite is not typed yet (1374 errors in 126 files, #2254).
 # tests/test_mypy_overrides.py carries a strict xfail until this table goes.
@@ -546,8 +553,8 @@ venvPath = "."
 venv = ".venv"
 pythonVersion = "3.11"
 # src-layout editable installs use a .pth shim that Pyright does not execute;
-# point Pyright at src/ directly so IDE import resolution matches runtime.
-extraPaths = ["src"]
+# point Pyright at each src/ directly so IDE import resolution matches runtime.
+extraPaths = ["src", "packages/markdown-vault-core/src"]
 
 # Documentation tooling settings, project-owned. Set strict = true once
 # `python scripts/check_docs_structure.py` reports no warnings, so that new

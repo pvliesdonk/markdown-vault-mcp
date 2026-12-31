@@ -46,13 +46,14 @@ explains it.
    the tag before you dispatch Release Prepare again: until it exists, the
    next version is computed from one that was never released.
 5. **Verify the fan-out.** Each publish runs as its own job in the Release
-   workflow: `publish-pypi`, `publish-docker` and `publish-github-assets`
-   (wheel, `sdist`, SBOM, `.deb`/`.rpm`, `.mcpb` bundle and plugin zip) on
-   every release; `publish-claude-plugin` and `publish-registry` only for a
-   stable release that is the newest one (a release candidate, or a patch
-   to an older series, skips both by design). `publish-docs` runs last, for
-   every stable release: it waits for PyPI, Docker and the GitHub assets, so
-   the site moves to the new version only once people can install it.
+   workflow: `publish-pypi-core`, `publish-pypi`, `publish-docker` and
+   `publish-github-assets` (wheel, `sdist`, SBOM, `.deb`/`.rpm`, `.mcpb`
+   bundle and plugin zip) on every release; `publish-claude-plugin` and
+   `publish-registry` only for a stable release that is the newest one
+   (a release candidate, or a patch to an older series, skips both by
+   design). `publish-docs` runs last, for every stable release: it waits
+   for PyPI, Docker and the GitHub assets, so the site moves to the new
+   version only once people can install it.
    `publish-claude-plugin` waits for PyPI, and `publish-registry` for PyPI
    and Docker.
 6. **If the release was cut from a `release/X.Y` branch**, expect the

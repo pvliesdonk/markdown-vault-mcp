@@ -66,10 +66,10 @@ jobs:
           bash scripts/check_publishable.sh "$RUNNER_TEMP/publish-check"
 
       - name: Run ruff check
-        run: uv run --no-sync --no-build ruff check src/ tests/
+        run: uv run --no-sync --no-build ruff check src/ packages/ tests/
 
       - name: Run ruff format check
-        run: uv run --no-sync --no-build ruff format --check src/ tests/
+        run: uv run --no-sync --no-build ruff format --check src/ packages/ tests/
 
   typecheck:
     name: Type Check
@@ -82,7 +82,7 @@ jobs:
         uses: ./.github/actions/setup-project-env
 
       - name: Run mypy
-        run: uv run --no-sync --no-build mypy src/ tests/
+        run: uv run --no-sync --no-build mypy src/ packages/ tests/
 
   test:
     name: Test (Python ${{ matrix.python-version }})
