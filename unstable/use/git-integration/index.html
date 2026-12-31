@@ -1430,6 +1430,28 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#after-a-failed-delivery" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        After a failed delivery
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-to-keep-on-beside-a-webhook" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What to keep on beside a webhook
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -3215,6 +3237,28 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#after-a-failed-delivery" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        After a failed delivery
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-to-keep-on-beside-a-webhook" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What to keep on beside a webhook
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -3712,19 +3756,19 @@ so a test delivery pulls exactly as a push does.</p>
   <a href="#when-the-clone-stops-reaching-its-remote">remote health</a> instead.</li>
 <li><code>ping</code>, GitHub's handshake delivery, answers <code>pong</code>; every other event
   returns 200 and does nothing.</li>
-<li>A delivery whose pull did not apply returns 503, so the host retries it
-  instead of marking it delivered. A pull that keeps failing, such as an
-  unresolved conflict, exhausts the retries and waits for the next
-  periodic tick. Divergent history is not a failure: it is merged as
-  described under <a href="#manual-sync-sync_now-tool"><code>sync_now</code></a> below.</li>
+<li>A delivery whose pull did not apply returns 503, so the host lists it as
+  failed. Neither host sends it again on its own: see
+  <a href="#after-a-failed-delivery">After a failed delivery</a>. Divergent history is
+  not a failure: it is merged as described under
+  <a href="#manual-sync-sync_now-tool"><code>sync_now</code></a> below.</li>
 <li>A delivery to a server that has no vault returns 503 and pulls nothing. That
   is a server still starting, one whose vault folder does not exist, or one
   waiting for another process to release the index. For the last two, the
   server logs the reason once, as an error at startup
   (<code>vault_directory_missing</code> or <code>vault_unavailable</code>).</li>
 <li>A delivery to a server with no managed remote returns 200, not 503. No
-  remote exists to pull from and a retry cannot change that, so the delivery is
-  recorded rather than retried. Each one logs a warning naming the
+  remote exists to pull from and sending the delivery again cannot change that,
+  so it does not count as failed. Each one logs a warning naming the
   problem, and the server logs the same warning once at startup.</li>
 <li>A delivery arriving while the initial index build is still running is
   handled, not dropped. The pull is a pure git operation and runs
@@ -3743,10 +3787,31 @@ is quietly doing nothing looks the same as one that is working.</p>
 <p>This is a no-op rather than a failure as of 4.1. Before that the pull
 path ignored the sync switch unmanaged mode turns off and ran
 <code>git fetch origin</code> anyway: a checkout with no reachable <code>origin</code>
-failed that fetch and answered 503, burning the host's retries on every
-push, and against a vault that was not a git repository at all the
-pull raised out of the handler.</p>
+failed that fetch and answered 503 on every push, and against a vault
+that was not a git repository at all the pull raised out of the handler.</p>
 </div>
+<h3 id="after-a-failed-delivery">After a failed delivery<a class="headerlink" href="#after-a-failed-delivery" title="Permanent link">&para;</a></h3>
+<p>A delivery fails when the server answers 401 or 503, cannot be reached, or
+takes longer than the host waits: 10 seconds on GitHub.com and GitLab.com. The
+hosts do not send it again on their own. The vault catches up at the first of
+these:</p>
+<ul>
+<li>the next periodic pull, within <code>GIT_PULL_INTERVAL_S</code>, or the pull at the next
+  server start. With <code>GIT_PULL_INTERVAL_S=0</code> neither happens;</li>
+<li>the next push, whose delivery pulls everything the vault is missing;</li>
+<li>a delivery you send again by hand. On GitHub, open <strong>Recent Deliveries</strong> in
+  the settings of the webhook, select the delivery and click <strong>Redeliver</strong>. On
+  GitLab, edit the webhook, select <strong>View details</strong> under <strong>Recent events</strong>,
+  then <strong>Resend Request</strong>.</li>
+</ul>
+<p>A pull that keeps failing, such as an unresolved conflict, fails each of these
+too until you fix the cause.</p>
+<p>GitLab.com also stops sending to a webhook that keeps failing. After four
+failures in a row it pauses the webhook, first for a minute and then for up to a
+day; pushes made during a pause are not delivered. After 40 failures it switches
+the webhook off until you click <strong>Test</strong> and the server answers 200. GitLab
+Self-Managed does this only where an administrator turned it on.</p>
+<h3 id="what-to-keep-on-beside-a-webhook">What to keep on beside a webhook<a class="headerlink" href="#what-to-keep-on-beside-a-webhook" title="Permanent link">&para;</a></h3>
 <p>Keep <code>GIT_PULL_INTERVAL_S</code> enabled. The webhook narrows the staleness
 window; the loop is what catches the deliveries the webhook loses. With the
 loop off, a push the remote rejected as behind goes through only once a
