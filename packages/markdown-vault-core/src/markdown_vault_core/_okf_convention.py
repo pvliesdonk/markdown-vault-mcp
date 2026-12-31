@@ -252,7 +252,7 @@ class ConventionMaintainer:
             return
         intent = current_okf_intent()
         if intent is not None and intent.suppress:
-            # A suppressed write (okf_verify's attestation, a mechanical
+            # A suppressed write (a recorded review, a mechanical
             # transform) gets neither provenance stamping nor maintenance.
             return
         if is_okf_reserved_file(Path(path).as_posix()):

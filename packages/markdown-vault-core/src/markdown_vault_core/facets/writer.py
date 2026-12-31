@@ -11,15 +11,28 @@ Part of the ``vault.py`` facade decomposition (#576); reached via the
 from __future__ import annotations
 
 import dataclasses
+import datetime as _dt
 import logging
 from typing import TYPE_CHECKING, TypeVar
 
 from markdown_vault_core._okf_convention import listing_move_refusal, listing_refusal
+from markdown_vault_core._okf_write import okf_write_suppressed
 from markdown_vault_core._path_policy import PathPolicy
-from markdown_vault_core.exceptions import DocumentNotFoundError, ReadOnlyError
+from markdown_vault_core.exceptions import (
+    ConcurrentModificationError,
+    DocumentNotFoundError,
+    InvalidRequestError,
+    ReadOnlyError,
+)
 from markdown_vault_core.managers.document import check_log_repair_path
 from markdown_vault_core.managers.text_replace import TextReplacer
-from markdown_vault_core.okf import is_okf_reserved_file
+from markdown_vault_core.okf import (
+    _HUMAN_ACTOR_PREFIX,
+    OkfReviewResult,
+    append_okf_verification,
+    is_okf_reserved_file,
+    verified_entries,
+)
 from markdown_vault_core.utils import folder_of, is_note
 
 if TYPE_CHECKING:
@@ -345,6 +358,67 @@ class WriterFacet:
         """
         path = self._paths.admit_write(path)
         return self._doc_mgr.okf_apply_log_repair(path, etag=etag)
+
+    def okf_record_review(
+        self, path: str, *, etag: str | None, reviewer: str
+    ) -> OkfReviewResult:
+        """Record that a person reviewed a note, in its ``verified`` list.
+
+        The caller vouches for the review: the vault asks nobody, and the
+        record says that a person looked, not that the note is correct. The
+        rest of the note stays as it is. Recording a review is not a change of
+        content, so ``generated`` is not stamped, and no ``log.md`` or
+        ``index.md`` is updated.
+
+        Args:
+            path: Vault-relative path of the reviewed note.
+            etag: The ``etag`` of the text the person reviewed, as
+                :meth:`ReaderFacet.read` returned it for the whole note. A
+                section read has none.
+            reviewer: Who reviewed it, without the ``human:`` prefix.
+
+        Returns:
+            The actor recorded and how many entries the note now has.
+
+        Raises:
+            ConcurrentModificationError: If the note is no longer the text
+                *etag* names; nothing is written.
+            InvalidRequestError: If *etag* or *reviewer* is empty, or *path* has
+                a ``..`` segment, is closed to clients, does not name a note or
+                names an ``index.md`` the server generates.
+            DocumentNotFoundError: If there is no such note.
+            DocumentUnreadableError: If the note cannot be read or its
+                frontmatter does not parse.
+            NoteTooLargeError: If it is larger than the note read limit.
+            ReadOnlyError: If the vault is read-only.
+            SubmodulePathError: If the note is in a git submodule or nested
+                repository.
+        """
+        if not reviewer.strip():
+            raise InvalidRequestError("reviewer must name the person who reviewed")
+        if not etag:
+            raise InvalidRequestError(
+                "etag must come from a read of the whole note that was reviewed"
+            )
+        path = self._admit(path)
+        note = self._doc_mgr.read(path)
+        if note is None:
+            raise DocumentNotFoundError.note(path)
+        if note.etag != etag:
+            raise ConcurrentModificationError(
+                path, expected=etag, actual=note.etag or ""
+            )
+        content = append_okf_verification(
+            note.content, subject=reviewer, now=_dt.datetime.now(_dt.UTC)
+        )
+        # A write or delete since the read must fail the review, not be undone.
+        with okf_write_suppressed():
+            self.write(path, content, if_match=note.etag)
+        return OkfReviewResult(
+            path=path,
+            verifier=f"{_HUMAN_ACTOR_PREFIX}{reviewer}",
+            verified_count=len(verified_entries(note.frontmatter)) + 1,
+        )
 
     def okf_convert_links(self, *, folder: str | None = None) -> OkfConvertResult:
         """Rewrite resolvable wikilinks as root-absolute markdown links (#963).

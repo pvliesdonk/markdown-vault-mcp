@@ -12,7 +12,6 @@ import base64
 import contextlib
 import logging
 from dataclasses import asdict
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, TypeVar
 
 if TYPE_CHECKING:
@@ -34,11 +33,10 @@ from mcp.types import (
 )
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
-from markdown_vault_core import change_author
+from markdown_vault_core import ReplaceRequest, StalePlanError, change_author
 from markdown_vault_core._okf_write import (
     OkfWriteIntent,
     okf_write_intent,
-    okf_write_suppressed,
     package_version,
     resolve_human_subject,
     resolve_verify_subject,
@@ -49,12 +47,6 @@ from markdown_vault_core.exceptions import (
     EditConflictError,
     FolderMoveInterruptedError,
     InvalidRequestError,
-)
-from markdown_vault_core.managers.text_replace import ReplaceRequest, StalePlanError
-from markdown_vault_core.okf import (
-    _HUMAN_ACTOR_PREFIX,
-    append_okf_verification,
-    verified_entries,
 )
 from markdown_vault_core.utils import is_note
 from markdown_vault_core.utils.text import decode_utf8
@@ -1338,20 +1330,13 @@ def register(mcp: FastMCP) -> None:
         note = await asyncio.to_thread(vault.reader.read, path)
         if note is None:
             raise DocumentNotFoundError.note(path)
-        verified_count = len(verified_entries(note.frontmatter)) + 1
-        new_text = append_okf_verification(
-            note.content, subject=subject, now=datetime.now(UTC)
-        )
-        # Verification attests to a specific set of bytes, so the read-modify-
-        # write must be atomic: pass the read's etag as if_match so a concurrent
-        # write/edit/delete in the window fails the attestation instead of
-        # silently clobbering it or resurrecting a deleted note (#964). Suppress
-        # the enricher: a verification is not a generation, so `generated` stays.
         try:
-            with okf_write_suppressed():
-                await asyncio.to_thread(
-                    vault.writer.write, path, new_text, if_match=note.etag
-                )
+            review = await asyncio.to_thread(
+                vault.writer.okf_record_review,
+                path,
+                etag=note.etag,
+                reviewer=subject,
+            )
         except ConcurrentModificationError as exc:
             raise ToolError(
                 f"Note {path!r} changed while it was being verified, so nothing "
@@ -1361,8 +1346,8 @@ def register(mcp: FastMCP) -> None:
         return attach_remote_health(
             vault,
             {
-                "path": note.path,
-                "verifier": f"{_HUMAN_ACTOR_PREFIX}{subject}",
-                "verified_count": verified_count,
+                "path": review.path,
+                "verifier": review.verifier,
+                "verified_count": review.verified_count,
             },
         )

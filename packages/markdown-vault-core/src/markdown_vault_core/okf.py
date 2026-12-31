@@ -1485,6 +1485,22 @@ class OkfLogResult:
     dates: int
 
 
+@dataclass(frozen=True)
+class OkfReviewResult:
+    """Result of recording that a person reviewed a note (#3200).
+
+    Attributes:
+        path: Vault-relative path of the reviewed note.
+        verifier: The actor recorded, ``human:<reviewer>``.
+        verified_count: Entries in the note's ``verified`` list, the new one
+            and older ones that no longer count included.
+    """
+
+    path: str
+    verifier: str
+    verified_count: int
+
+
 def convert_wikilinks_to_markdown(content: str, outlinks: Any) -> tuple[str, int, int]:
     """Rewrite resolvable wikilinks in *content* as root-absolute md links.
 
@@ -1908,7 +1924,7 @@ def apply_okf_write_stamp(
     file, and a reader compares each event's ``at`` with ``generated.at`` to
     decide which are current (#2405). It is taken from *stored*, never from
     *text*, so a write neither erases recorded reviews nor adds one of its
-    own; ``okf_verify`` is the only path that records a review. Inside
+    own; ``okf_record_review`` is the only path that records a review. Inside
     ``generated`` only ``by`` and ``at`` change: keys the server does not
     know keep their values and slots (OKF 0.3 §4.1, #2484). ``sources``
     and every other field are untouched.
@@ -1964,8 +1980,8 @@ def apply_okf_write_stamp(
 def append_okf_verification(text: str, *, subject: str, now: _dt.datetime) -> str:
     """Append a ``human:<subject>`` entry to a note's ``verified`` list.
 
-    The ``okf_verify`` tool's core transform (design §6): records an attributable
-    human attestation, promoting the note's trust tier to ``human-reviewed``
+    The core transform of ``WriterFacet.okf_record_review`` (design §6): records
+    an attributable human attestation, promoting the note's trust tier to ``human-reviewed``
     when the entry is current (OKF 0.3 §5.3; not when ``generated`` is
     present without a usable ``at``, see :func:`derive_trust_tier`).
     Only ``verified`` is rewritten; every other line of the block and the

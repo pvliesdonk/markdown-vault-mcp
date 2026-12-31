@@ -104,6 +104,7 @@ if TYPE_CHECKING:
         OkfIndexResult,
         OkfLogResult,
         OkfRetrievalPolicy,
+        OkfReviewResult,
     )
     from markdown_vault_core.providers import (
         EmbeddingProviderSettings,
@@ -269,6 +270,7 @@ __all__ = [
     "OkfLogRepairResult",
     "OkfLogResult",
     "OkfRetrievalPolicy",
+    "OkfReviewResult",
     "OllamaProvider",
     "OpenAIProvider",
     "OutlinkInfo",
@@ -413,6 +415,7 @@ _DEFINED_IN = {
     "OkfLogRepairResult": "_okf_log_repair",
     "OkfLogResult": "okf",
     "OkfRetrievalPolicy": "okf",
+    "OkfReviewResult": "okf",
     "OllamaProvider": "providers",
     "OpenAIProvider": "providers",
     "OutlinkInfo": "types",

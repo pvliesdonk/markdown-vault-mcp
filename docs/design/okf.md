@@ -814,13 +814,18 @@ Tool tags following switches: #1412.
   and `append` already hold that text), and the stamp sets `verified` to
   the stored value exactly, or removes the key when the stored note has
   none, does not parse, is not UTF-8 or does not exist yet. A content write
-  therefore cannot add, alter or drop a review, and `okf_verify`, behind
-  its `OKF_VERIFY` gate, stays the only path that records one. Taking the
+  therefore cannot add, alter or drop a review. `Vault.writer.okf_record_review`
+  is the only path that records one, and `okf_verify`, behind its
+  `OKF_VERIFY` gate, is the only MCP tool that calls it. Taking the
   text's value instead would let any caller of `write` forge a
   `human-reviewed` event. Before #2405 the layer removed `verified` on every
   stamped write, so client-supplied events never landed then either.
 - **`okf_verify` tool** (general write policy, attribution per `OKF_VERIFY`; #2380): appends `{by: human:<subject>, at}` (`at` a UTC instant, #1372) to `verified`,
   promoting the note's tier. `destructiveHint=False`, `idempotentHint=False`.
+  The append is the library's `okf_record_review(path, etag=, reviewer=)`
+  (#3200), which takes the etag of the reviewed text and refuses when the
+  note is no longer that text. Whether a person reviewed it, and who, is the
+  caller's to establish: the gate below is the server's.
 
   The authenticated subject is *whose token* is in play, not evidence that a
   human reviewed the note. In an agentic session the model wields the human's

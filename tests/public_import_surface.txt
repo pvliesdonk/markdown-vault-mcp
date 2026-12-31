@@ -376,6 +376,10 @@ OkfLogResult.path: str
 OkfLogResult.revisions: int
 OkfRetrievalPolicy
 OkfRetrievalPolicy.index_excluded: OkfFinding = OkfFinding(count=0, examples=())
+OkfReviewResult
+OkfReviewResult.path: str
+OkfReviewResult.verified_count: int
+OkfReviewResult.verifier: str
 OllamaProvider(EmbeddingProvider)
 OllamaProvider.__init__(host: str, model: str, *, cpu_only: bool = False, timeout: float = 30.0) -> None
 OllamaProvider.context_length: int | None
@@ -704,6 +708,7 @@ WriterFacet.okf_apply_log_repair(path: str, *, etag: str) -> OkfLogRepairResult
 WriterFacet.okf_convert_links(*, folder: str | None = None) -> OkfConvertResult
 WriterFacet.okf_generate_index(*, folder: str = '') -> OkfIndexResult
 WriterFacet.okf_preview_log_repair(path: str) -> OkfLogRepairPreview
+WriterFacet.okf_record_review(path: str, *, etag: str | None, reviewer: str) -> OkfReviewResult
 WriterFacet.okf_seed_log(*, folder: str = '') -> OkfLogResult
 WriterFacet.preview_replace(request: ReplaceRequest) -> ReplacePreview
 WriterFacet.refuse_generated_listing(path: str, argument: str = 'path') -> None

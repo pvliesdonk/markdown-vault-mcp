@@ -19,6 +19,7 @@ from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.shared.exceptions import MCPError
 
 import markdown_vault_mcp._tools.writer as writer_mod
+from markdown_vault_core import WriterFacet
 from markdown_vault_core._okf_write import package_version, tool_actor
 from markdown_vault_core.hashing import compute_etag
 from markdown_vault_core.scanner import parse_frontmatter
@@ -238,17 +239,16 @@ class TestOkfVerifyTrustAuth:
     async def test_aborts_on_concurrent_modification(
         self, trust_auth_env: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # okf_verify reads then writes with if_match=note.etag. The transform
-        # runs between the two, so another writer's change made there must
-        # refuse the attestation rather than be overwritten by it.
+        # Another writer changes the note between okf_verify's read and the
+        # review: the refusal must tell the model what to call next.
         raced = "---\ntitle: Raced\n---\n# Raced\n"
-        real_append = writer_mod.append_okf_verification
+        real_record = WriterFacet.okf_record_review
 
-        def racing_append(text: str, *, subject: str, now: Any) -> str:
+        def racing_record(writer: WriterFacet, path: str, **kwargs: Any) -> Any:
             (trust_auth_env / _NOTE).write_text(raced, encoding="utf-8")
-            return real_append(text, subject=subject, now=now)
+            return real_record(writer, path, **kwargs)
 
-        monkeypatch.setattr(writer_mod, "append_okf_verification", racing_append)
+        monkeypatch.setattr(WriterFacet, "okf_record_review", racing_record)
         with pytest.raises(ToolError, match="changed while it was being verified"):
             await _call("okf_verify", {"path": _NOTE})
         assert (trust_auth_env / _NOTE).read_text(encoding="utf-8") == raced
