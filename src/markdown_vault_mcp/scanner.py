@@ -986,8 +986,9 @@ def strip_frontmatter_block(text: str) -> str:
     handlers, the same first-line anchoring (a block after a blank line, or
     later in the body, is body text), and the same reading of an unterminated
     block, or of one that holds text, as no frontmatter at all. A block that
-    does not parse is cut off like any other. Unlike :func:`frontmatter.parse` the body is not stripped, so a first
-    line that is an indented code block keeps its indentation.
+    does not parse is cut off like any other. Unlike
+    :func:`frontmatter.parse` the body is not stripped, so a first line that
+    is an indented code block keeps its indentation.
 
     The newlines separating the block from the body are dropped — they are the
     delimiter's, not the body's, and ``frontmatter.dumps`` re-inserts them on

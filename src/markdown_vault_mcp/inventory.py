@@ -175,7 +175,8 @@ class NoteFrontmatter:
             own text included (``scanner.LeadingBlock``).
         metadata: The parsed keys; empty unless *state* is ``ok``.
         body: The text after the block (the whole text when there is
-            none, or when it holds text), within the bound; empty unless *state* is ``ok``.
+            none, or when it holds text), within the bound; empty unless
+            *state* is ``ok``.
     """
 
     state: FrontmatterState
@@ -274,10 +275,10 @@ def read_frontmatter(head: str | None) -> NoteFrontmatter:
     """Read a note's frontmatter from the start of its text, as the audit does.
 
     A block opens on the first line only, and an unclosed one or one that
-    holds text is no frontmatter (``scanner.leading_block``). A block still open where the
-    bounded read stopped cannot be told from an unclosed one, so it is
-    unreadable, as is a note the store could not read. The text is parsed
-    once; a caller that needs the keys or the body reads them here.
+    holds text is no frontmatter (``scanner.leading_block``). A block still
+    open where the bounded read stopped cannot be told from an unclosed one,
+    so it is unreadable, as is a note the store could not read. A caller that
+    needs the keys or the body reads them here.
 
     Args:
         head: The start of the note's text as the store's bounded read
