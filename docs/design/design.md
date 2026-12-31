@@ -3351,7 +3351,8 @@ CREATE TABLE IF NOT EXISTS documents (
     modified_at REAL NOT NULL,        -- file mtime
     citations_derived INTEGER NOT NULL DEFAULT 0, -- producer semantics for citation rows
     skip_category TEXT,               -- NULL = live; else a SKIP_CATEGORIES value
-    skip_detail TEXT NOT NULL DEFAULT ''
+    skip_detail TEXT NOT NULL DEFAULT '',
+    frontmatter_error TEXT            -- why the block could not be read (#3257)
 );
 
 -- Reader view: every direct-documents reader goes through this, so
@@ -5394,7 +5395,10 @@ live under `stores/`.
     then the first H1 the bounded read holds, then the file stem), or by its
     stem when `malformed` or `unreadable`, carries `content_chars` 0, takes
     `modified_at` from the store and, when `not_indexed`, the frontmatter of
-    the bounded read. An indexed note is `searchable`.
+    the bounded read. An indexed note is `searchable`, unless its row says
+    why its frontmatter could not be read (`documents.frontmatter_error`,
+    #3257): then it is `malformed`, with the title and `content_chars` the
+    index holds.
   - A walk that was not `complete` leaves the notes the index holds and the
     walk did not reach `unavailable`, listed from their index rows when the
     store `serves` the path, instead of dropping them as absent (storage
@@ -5404,7 +5408,10 @@ live under `stores/`.
     and `{"type": null}` included, so the untyped selector reaches notes
     the index has not admitted yet (#1421). A `malformed` or `unreadable`
     note matches no filter, as an attachment matches none: its frontmatter
-    is unknown, and empty frontmatter would match `{"type": null}`.
+    is unknown, and empty frontmatter would match `{"type": null}`. The same
+    holds for `search` over a row with a `frontmatter_error`, for that row
+    listed as `unavailable`, and for `okf_stats`, which counts it under no
+    type, status, trust tier or staleness.
   - Attachments come from the same listing, so the templates folder's
     attachments are not listed either. Notes come first, then attachments,
     each in path order. The contract has no paging, as before.

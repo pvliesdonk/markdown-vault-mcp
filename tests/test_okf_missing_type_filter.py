@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
 
@@ -9,14 +10,20 @@ import pytest
 from fastmcp import Client
 
 from markdown_vault_mcp.exceptions import InvalidRequestError
+from markdown_vault_mcp.fts_index import FTSIndex
+from markdown_vault_mcp.scanner import parse_note_content
+from markdown_vault_mcp.types import ListedNote
 from tests.conftest import _parse_tool_data, wait_for_mcp_writer_drain
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.okf import stub_detector
-from tests.fixtures.search_manager import ranked_vectors, search_manager
+from tests.fixtures.search_manager import content_store, ranked_vectors, search_manager
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
+
+    from markdown_vault_mcp.managers.search import SearchManager
 
 
 @pytest.mark.medium
@@ -184,3 +191,70 @@ def test_okf_stats_counts_the_notes_the_filter_selects() -> None:
     stats = search_manager(_UNTYPED_BUNDLE, okf_detector=stub_detector()).okf_stats()
     assert stats is not None
     assert stats["untyped_count"] == len(_UNTYPED_MEMBERS)
+
+
+@pytest.fixture
+def unread_index() -> Iterator[FTSIndex]:
+    """An index of two notes, one with frontmatter it could not read (#3257)."""
+    index = FTSIndex(":memory:")
+    for path, error in (("bad.md", "line 2: bad"), ("plain.md", None)):
+        note = parse_note_content(b"Zebra", path, 0.0)
+        index.upsert_note(replace(note, frontmatter_error=error))
+    yield index
+    index.close()
+
+
+def _unread_manager(index: FTSIndex, *, complete: bool = True) -> SearchManager:
+    files = {"bad.md": "Zebra", "plain.md": "Zebra"} if complete else {}
+    return search_manager(
+        {},
+        fts=index,
+        content=content_store(files, complete=complete),
+        okf_detector=stub_detector(),
+        vectors=ranked_vectors([("bad.md", 0.9), ("plain.md", 0.8)]),
+    )
+
+
+@pytest.mark.small
+@pytest.mark.parametrize("surface", ["list", "lost", "keyword", "semantic", "hybrid"])
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {"type": None},
+        {"status": "stable"},
+        {"stale": "false"},
+        {"trust_tier": "unverified"},
+    ],
+    ids=lambda filters: next(iter(filters)),
+)
+def test_unread_frontmatter_matches_no_default(
+    unread_index: FTSIndex, surface: str, filters: dict[str, str | None]
+) -> None:
+    """``lost`` lists the rows of a folder the store could not read."""
+    manager = _unread_manager(unread_index, complete=surface != "lost")
+    rows: list[Any] = (
+        manager.list(filters=filters)
+        if surface in ("list", "lost")
+        else manager.search("zebra", mode=surface, limit=50, filters=filters)
+    )
+    assert [row.path for row in rows] == ["plain.md"]
+
+
+@pytest.mark.small
+def test_unread_frontmatter_is_listed_as_malformed(unread_index: FTSIndex) -> None:
+    listed = _unread_manager(unread_index).list()
+    assert [(row.path, row.state) for row in listed if isinstance(row, ListedNote)] == [
+        ("bad.md", "malformed"),
+        ("plain.md", "searchable"),
+    ]
+
+
+@pytest.mark.small
+def test_unread_frontmatter_is_in_no_okf_count(unread_index: FTSIndex) -> None:
+    stats = _unread_manager(unread_index).okf_stats()
+    assert stats is not None
+    assert (stats["untyped_count"], stats["status"], stats["trust"]) == (
+        1,
+        {"stable": 1},
+        {"unverified": 1},
+    )
