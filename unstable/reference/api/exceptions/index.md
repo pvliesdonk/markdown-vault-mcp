@@ -68,7 +68,7 @@ An attachment that is not there.
 
 A folder that is not there.
 
-## `DocumentUnreadableError(path, reason)`
+## `DocumentUnreadableError(path, reason, *, lfs_pointer=False)`
 
 Bases: `MarkdownMCPError`
 
@@ -78,9 +78,10 @@ The file is there, so this is not "not found": the bytes are not valid UTF-8, th
 
 Attributes:
 
-| Name   | Type | Description                                     |
-| ------ | ---- | ----------------------------------------------- |
-| `path` |      | The vault-relative path that could not be read. |
+| Name          | Type | Description                                                                                                          |
+| ------------- | ---- | -------------------------------------------------------------------------------------------------------------------- |
+| `path`        |      | The vault-relative path that could not be read.                                                                      |
+| `lfs_pointer` |      | Whether the revision asked for holds a Git LFS pointer in place of the note's text. Nothing is chained in that case. |
 
 ## `DocumentExistsError`
 

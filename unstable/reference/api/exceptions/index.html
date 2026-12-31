@@ -3603,7 +3603,7 @@ that finds the right path (#1639).</p>
 
 
 <h2 id="markdown_vault_mcp.exceptions.DocumentUnreadableError" class="doc doc-heading">
-              <code class="highlight language-python"><span class="n">DocumentUnreadableError</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">reason</span><span class="p">)</span></code>
+              <code class="highlight language-python"><span class="n">DocumentUnreadableError</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">reason</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">lfs_pointer</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span></code>
 
 <a href="#markdown_vault_mcp.exceptions.DocumentUnreadableError" class="headerlink" title="Permanent link">&para;</a></h2>
 
@@ -3639,6 +3639,17 @@ that revision is not valid UTF-8 or is a Git LFS pointer. Not a
             <td>
               <div class="doc-md-description">
                 <p>The vault-relative path that could not be read.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="markdown_vault_mcp.exceptions.DocumentUnreadableError.lfs_pointer">lfs_pointer</span></code></td>
+            <td>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Whether the revision asked for holds a Git LFS pointer in
+place of the note's text. Nothing is chained in that case.</p>
               </div>
             </td>
           </tr>
