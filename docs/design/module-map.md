@@ -35,7 +35,7 @@ packages/markdown-vault-core/src/markdown_vault_core/
     search.py          -- SearchManager: keyword/semantic/hybrid search, list, context, stats
     index.py           -- IndexManager: build_index, reindex, dirty-path FTS refresh; delegates embeddings to the composed EmbeddingsManager (#1157)
     embeddings.py      -- EmbeddingsManager: vector lifecycle — cold build, convergence, inline embed, deferred flush, status (#1157); internal collaborator, not re-exported
-    embedding_import.py -- import_embeddings: `embeddings import` from another store — source resolution (DSN from the environment only), the refusals in order, the dry-run count, ImportReport/ImportRefused (#1505)
+    embedding_import.py -- import_embeddings: `embeddings import` from another store — builds and closes its own vault; source resolution, the refusals in order, the dry-run count, EmbeddingSource/EmbeddingImportReport/EmbeddingImportRefused (#1505, #3200)
     document.py        -- DocumentManager: note CRUD, backlinks, delete/rename/move orchestration; artifact CRUD delegated to ArtifactStore (#1235)
     artifacts.py       -- ArtifactStore: validate/size/read/read_bytes/write/unlink/move for non-.md artifacts over the file layer and the manager's shared lock + notifier (#1235); internal collaborator, not re-exported
     _write_notifier.py -- WriteNotifier: single owner of write-callback dispatch shape incl. the old_path opt-in probe (#894, #1235) and the written-bytes one (#2726)

@@ -19,7 +19,7 @@ The names on this page are the library's supported surface. Removing or renaming
 |---|---|---|
 | The vault | `Vault`, `VaultSettings`, `ReaderFacet`, `WriterFacet`, `GraphFacet`, `IndexFacet`, `SummarizeFacet`, `change_author` | [Vault](vault.md), [Facets](facets.md) |
 | Version control | `GitWriteSettings`, `GitWriteStrategy`, `PullResult`, `PushResult`, `SyncHealth` | [Git integration](git.md) |
-| Embeddings and summaries | `EmbeddingProviderSettings`, `get_embedding_provider`, `OpenAIProvider`, `VoyageProvider`, `OllamaProvider`, `FastEmbedProvider`, `SummarizerSettings`, `get_summarizer` | [Embedding providers](providers.md), [Facets](facets.md#summarizefacet) |
+| Embeddings and summaries | `EmbeddingProviderSettings`, `get_embedding_provider`, `OpenAIProvider`, `VoyageProvider`, `OllamaProvider`, `FastEmbedProvider`, `import_embeddings`, `EmbeddingSource`, `EmbeddingImportReport`, `SummarizerSettings`, `get_summarizer` | [Embedding providers](providers.md), [Vault](vault.md#moving-embeddings-to-another-store), [Facets](facets.md#summarizefacet) |
 | Notes and attachments | `NoteContent`, `NoteInfo`, `DocumentMeta`, `RevisionContent`, `FileEtag`, `TocEntry`, `SubtreeToc`, `SubtreeNote`, `AttachmentContent`, `AttachmentInfo`, `ContentEntry` | [Types](types.md) |
 | Search and links | `SearchResult`, `SectionHit`, `GroupedResult`, `NoteContext`, `BacklinkInfo`, `OutlinkInfo`, `BrokenLinkInfo`, `MostLinkedNote`, `GraphView`, `GraphNode`, `GraphEdge` | [Types](types.md) |
 | Exact queries and paths | `NoteQuery`, `NoteQueryPage`, `NoteQueryItem`, `NoteSection`, `NoteCount`, `NoteGrouping`, `NoteAggregate`, `NoteBucket`, `PathQuery`, `PathSearchResult` | [Types](types.md) |
@@ -27,7 +27,7 @@ The names on this page are the library's supported surface. Removing or renaming
 | Replacing text | `ReplaceRequest`, `ReplacePreview`, `PlannedNote`, `NoteRefusal`, `ReplaceResult`, `NoteOutcome`, `StalePlanError` | [Facets](facets.md#replacing-text-across-notes) |
 | Index and state | `IndexStats`, `ReindexResult`, `SkippedFile`, `VaultStats`, `HistoryEntry`, `RevisionDiff` | [Types](types.md) |
 | Summaries, citations and OKF | `SummaryResult`, `SummarySource`, `SummarySkip`, `CitationReport`, `Citation`, `OkfAuditReport`, `OkfFinding`, `OkfRetrievalPolicy`, `OkfConvertResult`, `OkfIndexResult`, `OkfLogResult`, `FolderNavigation`, `NavigationEntry` | [Types](types.md) |
-| Exceptions | `ConcurrentModificationError`, `ConfigurationError`, `DocumentExistsError`, `DocumentNotFoundError`, `DocumentUnreadableError`, `EditConflictError`, `EmbeddingsNotConfiguredError`, `EmbeddingsNotPublishedError`, `EmbeddingsRebuildFailedError`, `ExactQueriesNotSupportedError`, `FolderMoveInterruptedError`, `IndexUnavailableError`, `InvalidRequestError`, `MarkdownMCPError`, `NoHistoryError`, `NoteTooLargeError`, `ReadOnlyError`, `StoreBusyError`, `StoreCorruptError`, `StoreIncompatibleError`, `StoreNotConfiguredError`, `StoreOpenError`, `StoreUnavailableError`, `StoreUnsupportedSchemaError`, `SubmodulePathError`, `SummarizeTimeoutError`, `VaultUnavailableError` | [Exceptions](exceptions.md) |
+| Exceptions | `ConcurrentModificationError`, `ConfigurationError`, `DocumentExistsError`, `DocumentNotFoundError`, `DocumentUnreadableError`, `EditConflictError`, `EmbeddingImportRefused`, `EmbeddingsNotConfiguredError`, `EmbeddingsNotPublishedError`, `EmbeddingsRebuildFailedError`, `ExactQueriesNotSupportedError`, `FolderMoveInterruptedError`, `IndexUnavailableError`, `InvalidRequestError`, `MarkdownMCPError`, `NoHistoryError`, `NoteTooLargeError`, `ReadOnlyError`, `StoreBusyError`, `StoreCorruptError`, `StoreIncompatibleError`, `StoreNotConfiguredError`, `StoreOpenError`, `StoreUnavailableError`, `StoreUnsupportedSchemaError`, `SubmodulePathError`, `SummarizeTimeoutError`, `VaultUnavailableError` | [Exceptions](exceptions.md) |
 
 ## Type aliases
 
@@ -37,6 +37,8 @@ For annotations in your own code. Most name a fixed set of words.
 |---|---|
 | `ContentKind` | `ContentEntry.kind` |
 | `EmbedInput` | `VaultSettings.embed_input` |
+| `EmbeddingImportRefusal` | `EmbeddingImportRefused.reason` |
+| `EmbeddingSourceKind` | `EmbeddingSource.kind` |
 | `IndexUnavailableReason` | the reason of an `IndexUnavailableError` |
 | `NoteStatus` | `NoteOutcome.status` |
 | `PathCoverage` | `PathSearchResult` |

@@ -111,7 +111,6 @@ def test_a_bare_invocation_shows_the_help_and_fails() -> None:
     [
         ("index", "admin index"),
         ("reindex", "admin reindex"),
-        ("embeddings import --from numpy", "admin embeddings import"),
     ],
 )
 def test_an_old_name_runs_the_command_and_names_the_new_form(

@@ -74,6 +74,14 @@ if TYPE_CHECKING:
     from markdown_vault_core.indexing.head_reconciler import (
         ReconcileOutcome,
     )
+    from markdown_vault_core.managers.embedding_import import (
+        EmbeddingImportRefusal,
+        EmbeddingImportRefused,
+        EmbeddingImportReport,
+        EmbeddingSource,
+        EmbeddingSourceKind,
+        import_embeddings,
+    )
     from markdown_vault_core.managers.text_replace import (
         NoteOutcome,
         NoteRefusal,
@@ -200,7 +208,12 @@ __all__ = [
     "EditConflictError",
     "EditResult",
     "EmbedInput",
+    "EmbeddingImportRefusal",
+    "EmbeddingImportRefused",
+    "EmbeddingImportReport",
     "EmbeddingProviderSettings",
+    "EmbeddingSource",
+    "EmbeddingSourceKind",
     "EmbeddingsNotConfiguredError",
     "EmbeddingsNotPublishedError",
     "EmbeddingsRebuildFailedError",
@@ -309,8 +322,10 @@ __all__ = [
     "change_author",
     "get_embedding_provider",
     "get_summarizer",
+    "import_embeddings",
 ]
 
+_EMBEDDING_IMPORT = "managers.embedding_import"
 _TEXT_REPLACE = "managers.text_replace"
 
 # The module that defines each name, for the lookup below. The imports above
@@ -334,7 +349,12 @@ _DEFINED_IN = {
     "EditConflictError": "exceptions",
     "EditResult": "types",
     "EmbedInput": "embed_text",
+    "EmbeddingImportRefusal": _EMBEDDING_IMPORT,
+    "EmbeddingImportRefused": _EMBEDDING_IMPORT,
+    "EmbeddingImportReport": _EMBEDDING_IMPORT,
     "EmbeddingProviderSettings": "providers",
+    "EmbeddingSource": _EMBEDDING_IMPORT,
+    "EmbeddingSourceKind": _EMBEDDING_IMPORT,
     "EmbeddingsNotConfiguredError": "exceptions",
     "EmbeddingsNotPublishedError": "exceptions",
     "EmbeddingsRebuildFailedError": "exceptions",
@@ -443,6 +463,7 @@ _DEFINED_IN = {
     "change_author": "_identity",
     "get_embedding_provider": "providers",
     "get_summarizer": "summarizer",
+    "import_embeddings": _EMBEDDING_IMPORT,
 }
 
 

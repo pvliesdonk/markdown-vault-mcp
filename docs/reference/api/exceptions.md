@@ -73,6 +73,8 @@ outside the vault or a heading the document does not have. It is also a
 
 ::: markdown_vault_core.EmbeddingsRebuildFailedError
 
+::: markdown_vault_core.EmbeddingImportRefused
+
 ::: markdown_vault_core.NoHistoryError
 <!-- vale on -->
 

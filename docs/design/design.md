@@ -6227,8 +6227,17 @@ when deleting them is safe. Until then the vectors exist twice, about
 import --from numpy|sqlite|postgres [--from-path BASE] [--from-schema
 SCHEMA] [--from-dsn-env VAR] [--dry-run]` (`cli.py`, a Typer group;
 `managers/embedding_import.py`) imports into the configured store from
-another one, and is the explicit switch of choice C.
+another one, and is the explicit switch of choice C. The command calls the
+library's public `import_embeddings()` (#3200).
 
+- **Its own vault.** The function builds the vault it imports into and closes
+  it; it is not an operation of an open `Vault`. It writes the store on the
+  caller's thread, which is safe only while nothing else writes (the storage
+  north star's "Writers"), and the writer locks keep out another process, not
+  a second vault in this one. It takes what that vault is built from,
+  `chunk_strategy` included: the index it brings up to date is the caller's,
+  and another strategy would leave it with chunks of two kinds. An index
+  another process writes is refused as `busy`, like the store.
 - **Source.** A numpy or SQLite source is found at `--from-path`, default
   the configured embeddings base (none with a PostgreSQL store configured,
   so it must be named). At a numpy base the donor is the numpy store when
@@ -6236,7 +6245,7 @@ another one, and is the explicit switch of choice C.
   through `NumpySidecarBackend(legacy_only=True)`. The command reads a
   PostgreSQL source's DSN from the environment variable `--from-dsn-env`
   names (default: the configured DSN), never from the command line, and
-  passes it as `ImportSource.dsn`; the library reads no environment. An unset
+  passes it as `EmbeddingSource.dsn`; the library reads no environment. An unset
   variable is passed as a blank DSN, which is refused rather than taken for
   the configured one. A DSN never reaches output, a `repr` or a log; its backend is built like the configured one
   (`vault._postgres_backend`). A source is named `<backend>:<location>`.
@@ -6249,11 +6258,10 @@ another one, and is the explicit switch of choice C.
   their writer lock's path, so `emb`, `emb.npy` and `emb.sqlite3` are one
   base, #819). A built-in destination's writer lock (`stores/_writer_lock.py`)
   is then taken for the whole import, so a running server refuses
-  it before anything is written (building the vault opens `index.db`, as
-  every command does), and the source is opened as a donor, refusing an
-  unknown or other identity, an empty or an unreadable source. The keyword
-  index is brought up to date (`build_index`, `reindex`) inside
-  `EmbeddingsManager.vectors_deferred()`, so no vector store is opened,
+  it before anything is written (building the vault opens `index.db`), and
+  the source is opened as a donor, refusing an unknown or other identity, an
+  empty or an unreadable source. The keyword index is brought up to date
+  (`build_index`, `reindex`) inside `EmbeddingsManager.vectors_deferred()`, so no vector store is opened,
   embedded into or purged (`store_for_purge` returns `None`); a vault that
   then holds no chunks, or whose folder that update found empty
   (`IndexManager.vault_root_empty`: the index kept its notes), is
@@ -6284,8 +6292,8 @@ another one, and is the explicit switch of choice C.
   `embeddings_import_previewed` or `embeddings_import_completed` (with
   `refused_rows` and `failed_batches`), beside the build's
   `embeddings_donor_used`.
-- **Refusals.** `ImportRefused` says what is wrong and carries a `reason`;
-  the command adds the option, variable or command that fixes it
+- **Refusals.** `EmbeddingImportRefused` says what is wrong and carries a
+  `reason`; the command adds the option, variable or command that fixes it
   (`cli._IMPORT_REMEDIES`), prints one `ERROR:` line and exits with status 1.
   The library logs each once at WARNING `embeddings_import_refused
   reason=%s`: `no_provider`, `in_memory`, `same_store`, `busy` ("stop the
