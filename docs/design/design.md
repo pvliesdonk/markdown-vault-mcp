@@ -6906,11 +6906,10 @@ the index reconcile. It runs after every pull that ran, whatever its
 outcome, as the tick's does, and not after a pull that raised or one that
 answered ``pull_disabled`` or ``no_history``. It pushes nothing when no push
 is pending, when pushing is off, or when the vault keeps no history. The
-delivery's answer is the pull's alone: the retry's outcome goes to the log
+retry's outcome goes to the log
 (``git_push_succeeded`` at INFO, ``git_push_failed`` at DEBUG as for the
-tick) and to sync health, never to the HTTP status, because the
-delivery did its work and a non-200 would record it as failed. The retry is not
-part of
+tick) and to sync health; the host has had its answer by then (#3238). The
+retry is not part of
 ``Syncer.force_pull``, so ``sync_now(direction="pull")`` still only pulls.
 
 **The visibility passes run in one order, and the operator's lists run
@@ -8766,9 +8765,9 @@ reads no file.
     vault keeps no history. Neither is
     evidence of an outage: the sync-health tracker ignores both, and neither
     entry point records anything there, takes the lock or logs. A disabled
-    pull still answers `pull_disabled` first. The webhook answers a
-    `no_history` pull with 200 and logs `webhook_no_history` at WARNING, as
-    it does for a disabled pull: a retry would change nothing.
+    pull still answers `pull_disabled` first. The webhook logs a
+    `no_history` pull as `webhook_no_history` at WARNING, and does nothing
+    after it, as for a disabled pull.
   - `current_revision` raises `NoHistoryError`
     (`exceptions.py`): the vault is at no revision. It keeps returning
     `str`, so the `Syncer` protocol is unchanged. `Vault.current_revision` returns `None` for it and logs nothing;
@@ -8777,8 +8776,7 @@ reads no file.
   - A served vault reaches the webhook case with `GIT_TOKEN` set, no
     `GIT_REPO_URL`, and a folder in no repository: config assembly enables
     pulling for a token alone. Such a delivery used to answer
-    `503 {"error": "pull failed"}` with a traceback at ERROR, and the host
-    retried it every time.
+    `503 {"error": "pull failed"}` with a traceback at ERROR.
 - **The push scheduler and stored content.** `PushScheduler.do_push` and
   `push_if_unpushed` ask the engine of the root the bootstrap found, and
   `flush` leaves the question to `do_push`; `_lfs_pull` asks the same way.
@@ -9022,7 +9020,7 @@ predicts from history alone, for a fast-forward as for a divergence. The
 refusal opens the sync-health condition a refused divergence opens, so a
 deployment on a detached checkout that fast-forwarded on every tick now
 reports the health reason `not_combined` from the first tick after the remote
-moves, and a webhook delivery answers 503, until a branch is checked out.
+moves, and a webhook delivery's pull is refused, until a branch is checked out.
 This change is breaking for an
 operator (decided on #2515): history
 after such a pull has a merge revision, a remote that requires linear
@@ -9155,20 +9153,18 @@ that is not a git repository at all. `force_pull` now returns
 outcome is terminal by construction: retrying cannot change it without
 reconfiguring the deployment.
 
-The webhook handler treats it as such, answering 200 so the host does not
-record a failure on every push, and logs a
+The webhook handler treats it as such: it does nothing after the pull and logs a
 warning naming the misconfiguration; `register_webhook_routes` logs the same
 warning once at startup, when any webhook credential is set with neither
 `GIT_REPO_URL` nor `GIT_TOKEN` — a route that mounts and answers, with nothing
 to pull, which is a different inertness from the transport that mounts no route
-at all (#1263, below). The handler also wraps `force_pull` so no
-exception escapes as an unhandled 500 — its documented outcome set is
-401 / 200 / 503. The
+at all (#1263, below). The handler also wraps `force_pull`, so an
+exception is logged with the delivery's id instead of surfacing as the web
+server's own unhandled error. The
 `sync_now` tool cannot reach any of this: `_require_managed` refuses
 outside managed mode, and managed mode always has `enable_pull=True`. A
 library consumer's `Vault(git_strategy=None)` reaches the same branch: its
-store has pulling off, so the handler answers
-`200 {"ok": true, "message": "pull disabled"}` and logs
+store has pulling off, so the handler logs
 `webhook_pull_disabled` at WARNING. The handler's former `pull_result is None`
 branch, its `"no git strategy"` body and its `webhook_no_git_strategy` line
 are gone (#2504): `Vault.force_pull` always returns a `PullResult`.
@@ -9178,13 +9174,28 @@ process holds) answers a push with `503 {"error": "vault not initialised"}`, as
 one still starting does. The reason names a folder, so the answer leaves it
 out; the server logs it once, at startup, and not again per delivery (#3076).
 
-A 503 does not bring the delivery back: neither GitHub nor GitLab sends a
-failed one again on its own (#3209,
-[reference](reference/webhook-delivery-failures.md)). It marks the delivery as
-failed in the host's list, where a person can send it again. The vault catches
+**A push is answered before it is acted on (#3238).** A valid push to a server
+with a vault gets `202 {"ok": true, "message": "accepted"}`, and the pull, the
+index reconcile and the push retry run after that answer is sent, as a Starlette
+background task. Both hosts stop waiting after 10 seconds, and a reindex waits
+behind whatever holds the index writer, so an answer that waited for the work
+came too late on a large vault. GitLab.com also counts failures and switches off
+a webhook that keeps failing, which a pull that failed for a lasting reason
+brought about ([reference](reference/webhook-delivery-failures.md)).
+
+The cost, accepted by the owner on #3238: the host's list, and a test delivery,
+show a success also when the pull then fails. The outcome is in the log
+(`webhook_push_processed`, `webhook_force_pull_not_applied`,
+`webhook_force_pull_raised`), and in sync health for a pull that could not
+integrate. The remaining answers are 401 for a bad credential, 200 for a ping or
+an event that is no push, and 503 for a server without a vault.
+
+Neither host sends a failed delivery again on its own (#3209), and neither
+learns of a failed pull. The vault catches
 up at the next push, or at the next periodic pull or server start unless
-`GIT_PULL_INTERVAL_S=0` turns both pulls off. GitLab.com also counts failures
-towards pausing the webhook (#3238).
+`GIT_PULL_INTERVAL_S=0` turns both pulls off. There is no queue: a server that
+stops during the work loses it, after the same grace as any request
+(`SHUTDOWN_GRACE_S`), and catches up in the same ways.
 
 ### The index follows HEAD, not pull events (#1532)
 

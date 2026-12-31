@@ -1,8 +1,8 @@
 """Push-event webhook handlers for GitHub (#530) and GitLab (#1178).
 
 Both hosts notify the same thing — "the remote moved" — and the response is
-identical: ``force_pull``, a reconcile of the index with HEAD (#1532), then a
-retry of any push a write left pending (#2506). Only the envelope
+identical: the answer, then ``force_pull``, a reconcile of the index with HEAD
+(#1532), and a retry of any push a write left pending (#2506). Only the envelope
 differs, so :class:`WebhookProvider` holds the per-host parts (how a delivery
 authenticates, which header names the event and the delivery id) and
 :func:`make_webhook_handler` holds the one shared body.
@@ -32,8 +32,9 @@ Integration points
   singleton set by the lifespan factory, since these handlers run outside
   FastMCP's ``Depends(get_vault)`` injection.
 
-Neither host sends a failed delivery again on its own. What each does after a
-non-2xx answer, with sources:
+A push is answered before the pull starts (#3238): both hosts stop waiting
+after 10 seconds, and GitLab.com switches off a webhook that keeps failing.
+Neither sends a failed delivery again on its own. Sources:
 ``docs/design/reference/webhook-delivery-failures.md``.
 """
 
@@ -49,6 +50,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from starlette.background import BackgroundTask
 from starlette.responses import JSONResponse
 
 from markdown_vault_mcp.domain import get_vault_singleton
@@ -417,8 +419,8 @@ def _reconcile_after_pull(vault: Any, provider_name: str) -> None:
     asking whether this pull moved it, so a reindex an earlier delivery or
     pull-loop tick lost is retried here.
 
-    Failure is logged at ERROR and not re-raised so callers can answer for
-    the pull alone: the commits did arrive, and the next reconcile makes up
+    Failure is logged at ERROR and not re-raised, so the retry of a pending
+    push still runs: the commits did arrive, and the next reconcile makes up
     for the lost reindex without another delivery.
 
     Args:
@@ -444,9 +446,8 @@ def _retry_pending_push(vault: Any, provider_name: str) -> None:
     push the remote rejected as behind otherwise waits for the next write.
     The store logs the attempt and reports it to sync health.
 
-    Nothing here changes the delivery's answer.  A push the remote refuses
-    is not the delivery's failure, and a non-200 would make the host record
-    it as one; an unexpected error is logged at ERROR and dropped.
+    An unexpected error is logged at ERROR and dropped: the host already has
+    its answer, and the pull's own outcome is still to be logged.
 
     Args:
         vault: Live :class:`~markdown_vault_mcp.vault.Vault`.
@@ -462,16 +463,15 @@ def _retry_pending_push(vault: Any, provider_name: str) -> None:
         )
 
 
-async def _process_push(vault: Any, name: str, delivery_id: str) -> JSONResponse:
-    """Pull, reconcile the index with HEAD, and map the outcome to a status.
+async def _process_push(vault: Any, name: str, delivery_id: str) -> None:
+    """Pull, reconcile the index with HEAD, and log the outcome.
 
-    Split out of the handler so the request-shaped concerns (authenticate,
-    classify the event) stay separate from the git-shaped ones, and so each
-    stays inside the project's complexity budget.
+    Runs after the host has its answer (#3238), so the log is where the
+    outcome shows.
 
     ``force_pull`` runs regardless of ``is_queryable()``: it is a pure git
-    operation with no FTS or vector-index dependency, and a delivery turned
-    away while a large vault builds its first index would not come back.  The
+    operation with no FTS or vector-index dependency, and a delivery dropped
+    while a large vault builds its first index would not come back.  The
     reconcile that follows defers on an unbuilt index; the boot reindex or a
     later reconcile covers the pulled tree.
 
@@ -481,55 +481,48 @@ async def _process_push(vault: Any, name: str, delivery_id: str) -> JSONResponse
 
     Every settled pull is also followed by a retry of a push a write left
     pending (:func:`_retry_pending_push`), whatever the pull's outcome, as
-    every tick of the periodic pull is.  The answer is the pull's alone.
+    every tick of the periodic pull is.
 
     Args:
         vault: Live :class:`~markdown_vault_mcp.vault.Vault`.
         name: Provider name, used as the log prefix.
         delivery_id: The host's delivery id, for log correlation.
-
-    Returns:
-        200 when the delivery is settled — pulled, or nothing to pull; 503
-        when the vault may still be behind, so the host lists it as failed.
     """
     try:
         pull_result = await asyncio.to_thread(vault.force_pull)
     except Exception:
-        # The handler's contract is 401 / 200 / 503; an exception escaping
-        # here would surface as an unhandled 500 with a traceback (#1128).
-        # The vault may still be behind, so 503 rather than 200.
+        # Logged here because an exception that escapes surfaces as the
+        # server's own unhandled error, without the delivery id (#1128).
         logger.error(
             "webhook_force_pull_raised kind=%s delivery_id=%s",
             name,
             delivery_id,
             exc_info=True,
         )
-        return JSONResponse({"error": "pull failed"}, status_code=503)
+        return
 
     if pull_result.outcome == PULL_OUTCOME_PULL_DISABLED:
         # A webhook credential set on a deployment with no managed remote
         # (#1128), or a vault a library caller built without a store
-        # (#2504). Nothing was fetched and nothing can be: answer 200 so the
-        # host does not record a failure on every push. Set
+        # (#2504). Nothing was fetched and nothing can be. Set
         # MARKDOWN_VAULT_MCP_GIT_REPO_URL (or unset the webhook credentials)
         # to fix.
         logger.warning(
             "webhook_pull_disabled kind=%s delivery_id=%s", name, delivery_id
         )
-        return JSONResponse({"ok": True, "message": "pull disabled"})
+        return
 
     if pull_result.outcome == PULL_OUTCOME_NO_HISTORY:
         # A webhook credential and a token on a vault that keeps no history
-        # (#2748). There is nothing to receive, now or later: answer 200 so
-        # the host does not record a failure.
+        # (#2748). There is nothing to receive, now or later.
         logger.warning("webhook_no_history kind=%s delivery_id=%s", name, delivery_id)
-        return JSONResponse({"ok": True, "message": "no history"})
+        return
 
     await asyncio.to_thread(_reconcile_after_pull, vault, name)
     await asyncio.to_thread(_retry_pending_push, vault, name)
 
     if not pull_result.applied:
-        # The host lists the delivery as failed and does not send it again.
+        # The host lists the delivery as handled and does not send it again.
         # The next periodic pull or push tries again, or a person redelivers.
         logger.warning(
             "webhook_force_pull_not_applied kind=%s reason=%s delivery_id=%s",
@@ -537,23 +530,13 @@ async def _process_push(vault: Any, name: str, delivery_id: str) -> JSONResponse
             pull_result.outcome,
             delivery_id,
         )
-        return JSONResponse(
-            {"error": "pull not applied", "reason": pull_result.outcome},
-            status_code=503,
-        )
+        return
 
     logger.info(
         "webhook_push_processed kind=%s commits_pulled=%s delivery_id=%s",
         name,
         pull_result.revisions_received,
         delivery_id,
-    )
-    return JSONResponse(
-        {
-            "ok": True,
-            "applied": pull_result.applied,
-            "commits_pulled": pull_result.revisions_received,
-        }
     )
 
 
@@ -569,8 +552,9 @@ def make_webhook_handler(provider: WebhookProvider) -> Callable[[Request], Any]:
     - Returns 503 when the server has no vault: it has not yet initialised,
       or it started without one (#3076). The host then does not record the
       delivery as handled. The server logged the reason at startup.
-    - Hands push events to :func:`_process_push`, which owns the pull, the
-      conditional reindex, and the remaining status mapping.
+    - Returns 202 for a push event, and runs :func:`_process_push` once that
+      answer is sent: the pull, the conditional reindex and the push retry.
+      How they went is in the log, never in the answer (#3238).
 
     Args:
         provider: The host's envelope, from :func:`github_provider` or
@@ -620,7 +604,11 @@ def make_webhook_handler(provider: WebhookProvider) -> Callable[[Request], Any]:
             )
             return JSONResponse({"error": "vault not initialised"}, status_code=503)
 
-        return await _process_push(vault, name, delivery_id)
+        return JSONResponse(
+            {"ok": True, "message": "accepted"},
+            status_code=202,
+            background=BackgroundTask(_process_push, vault, name, delivery_id),
+        )
 
     return handle
 
@@ -677,7 +665,7 @@ def register_webhook_routes(mcp: Any, config: Any, transport: str) -> None:
         return
 
     if not config.git.synchronises:
-        # The routes still mount and answer 200, but every delivery is a
+        # The routes still mount and accept a push, but every delivery is a
         # no-op: this deployment has no managed remote to pull from.  Say so
         # at startup rather than leaving the operator to infer it from
         # per-delivery logs (#1128). Set GIT_REPO_URL to enable sync, or

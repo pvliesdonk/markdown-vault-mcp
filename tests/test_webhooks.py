@@ -49,6 +49,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
     from pathlib import Path
 
+    from starlette.types import Send
+
     from markdown_vault_mcp.git import PullOutcome
 
 _LOGGER = "markdown_vault_mcp._webhooks"
@@ -284,17 +286,29 @@ class TestTheKeyInASigningToken:
 # ---------------------------------------------------------------------------
 
 
+async def _ignore(_message: object) -> None:
+    """Take what a response sends to the host."""
+
+
 async def _answer(
-    provider: WebhookProvider, headers: Mapping[str, str], body: bytes = PUSH_BODY
+    provider: WebhookProvider,
+    headers: Mapping[str, str],
+    body: bytes = PUSH_BODY,
+    *,
+    on_send: Send | None = None,
 ) -> tuple[int, Any]:
-    """Return the status and the JSON *provider*'s handler answers a POST with."""
+    """Return the status and the JSON *provider*'s handler answers a POST with.
+
+    Whatever the handler left for after the answer has run by then, too.
+    """
 
     async def receive() -> dict[str, Any]:
         return {"type": "http.request", "body": body, "more_body": False}
 
     wire = [(k.lower().encode(), v.encode("latin-1")) for k, v in headers.items()]
-    request = Request({"type": "http", "method": "POST", "headers": wire}, receive)
-    response = await make_webhook_handler(provider)(request)
+    scope = {"type": "http", "method": "POST", "headers": wire}
+    response = await make_webhook_handler(provider)(Request(scope, receive))
+    await response(scope, receive, on_send or _ignore)
     return response.status_code, json.loads(response.body)
 
 
@@ -382,6 +396,10 @@ class TestADeliveryToAServerWithoutAVault:
         assert answer == (503, {"error": "vault not initialised"})
 
 
+#: What every push to a server with a vault is answered with.
+_ACCEPTED = (202, {"ok": True, "message": "accepted"})
+
+
 def _pulled(outcome: PullOutcome, *, applied: bool, received: int = 0) -> PullResult:
     return PullResult(
         applied=applied,
@@ -414,13 +432,32 @@ def _whole_delivery(kind: str) -> list[tuple[str, dict[str, Any]]]:
 
 @pytest.mark.medium  # The handler runs the pull in a worker thread.
 class TestAPushReachesTheVault:
-    """A pull, then the index, then a pending push; the answer is the pull's."""
+    """The answer, then a pull, the index, and a pending push (#3238)."""
+
+    async def test_the_host_has_its_answer_before_the_pull_starts(
+        self, serve: Callable[[Vault], None]
+    ) -> None:
+        """A host stops waiting after 10 seconds; GitLab.com counts that a failure."""
+        order: list[str] = []
+        vault = _vault(_pulled("advanced", applied=True, received=1))
+        pulled = vault.force_pull.return_value
+        vault.force_pull.side_effect = lambda: order.append("pull") or pulled
+        serve(vault)
+
+        async def on_send(message: Any) -> None:
+            if message["type"] == "http.response.body":
+                assert not message.get("more_body")
+                order.append("answer")
+
+        await _answer(github_provider(GITHUB_SECRET), github_headers(), on_send=on_send)
+
+        assert order == ["answer", "pull"]
 
     @pytest.mark.parametrize(
         ("outcome", "received"),
         [("advanced", 2), ("merged", 1), ("conflicts_kept", 1), ("up_to_date", 0)],
     )
-    async def test_a_pull_that_worked_is_answered_200(
+    async def test_a_pull_that_worked_is_logged(
         self,
         serve: Callable[[Vault], None],
         caplog: pytest.LogCaptureFixture,
@@ -434,10 +471,7 @@ class TestAPushReachesTheVault:
         with caplog.at_level(logging.INFO, logger=_LOGGER):
             answer = await _answer(github_provider(GITHUB_SECRET), github_headers())
 
-        assert answer == (
-            200,
-            {"ok": True, "applied": True, "commits_pulled": received},
-        )
+        assert answer == _ACCEPTED
         assert _calls(vault) == _whole_delivery("github_webhook")
         assert _logged(caplog) == [
             (
@@ -455,7 +489,7 @@ class TestAPushReachesTheVault:
 
         answer = await _answer(gitlab_provider(_SIGNING_TOKEN, None), _gitlab_headers())
 
-        assert answer == (200, {"ok": True, "applied": True, "commits_pulled": 1})
+        assert answer == _ACCEPTED
         assert _calls(vault) == _whole_delivery("gitlab_webhook")
 
     @pytest.mark.parametrize(
@@ -468,7 +502,7 @@ class TestAPushReachesTheVault:
             "no_remote",
         ],
     )
-    async def test_a_pull_that_failed_is_answered_503(
+    async def test_a_pull_that_failed_is_accepted_and_logged(
         self,
         serve: Callable[[Vault], None],
         caplog: pytest.LogCaptureFixture,
@@ -481,7 +515,7 @@ class TestAPushReachesTheVault:
         with caplog.at_level(logging.INFO, logger=_LOGGER):
             answer = await _answer(github_provider(GITHUB_SECRET), github_headers())
 
-        assert answer == (503, {"error": "pull not applied", "reason": outcome})
+        assert answer == _ACCEPTED
         assert _calls(vault) == _whole_delivery("github_webhook")
         assert _logged(caplog) == [
             (
@@ -492,34 +526,33 @@ class TestAPushReachesTheVault:
         ]
 
     @pytest.mark.parametrize(
-        ("outcome", "message", "event"),
+        ("outcome", "event"),
         [
-            ("pull_disabled", "pull disabled", "webhook_pull_disabled"),
-            ("no_history", "no history", "webhook_no_history"),
+            ("pull_disabled", "webhook_pull_disabled"),
+            ("no_history", "webhook_no_history"),
         ],
     )
-    async def test_a_vault_with_nothing_to_pull_from_settles_the_delivery(
+    async def test_a_vault_with_nothing_to_pull_from_is_named_in_the_log(
         self,
         serve: Callable[[Vault], None],
         caplog: pytest.LogCaptureFixture,
         outcome: PullOutcome,
-        message: str,
         event: str,
     ) -> None:
-        """Another pull changes nothing here, so it is not a failure (#1128)."""
+        """Nothing was pulled, so nothing follows the pull (#1128)."""
         vault = _vault(_pulled(outcome, applied=False))
         serve(vault)
 
         with caplog.at_level(logging.INFO, logger=_LOGGER):
             answer = await _answer(github_provider(GITHUB_SECRET), github_headers())
 
-        assert answer == (200, {"ok": True, "message": message})
+        assert answer == _ACCEPTED
         assert _calls(vault) == [("force_pull", {})]
         assert _logged(caplog) == [
             ("WARNING", f"{event} kind=github_webhook delivery_id=delivery-1")
         ]
 
-    async def test_a_pull_that_raises_is_answered_503(
+    async def test_a_pull_that_raises_is_accepted_and_logged(
         self, serve: Callable[[Vault], None], caplog: pytest.LogCaptureFixture
     ) -> None:
         vault = _vault(_pulled("up_to_date", applied=True))
@@ -529,7 +562,7 @@ class TestAPushReachesTheVault:
         with caplog.at_level(logging.INFO, logger=_LOGGER):
             answer = await _answer(github_provider(GITHUB_SECRET), github_headers())
 
-        assert answer == (503, {"error": "pull failed"})
+        assert answer == _ACCEPTED
         assert _calls(vault) == [("force_pull", {})]
         assert _logged(caplog) == [
             (
@@ -553,7 +586,7 @@ class TestAPushReachesTheVault:
             pytest.param(_pulled("not_combined", applied=False), id="not-pulled"),
         ],
     )
-    async def test_a_later_step_that_raises_changes_neither_answer_nor_steps(
+    async def test_a_later_step_that_raises_does_not_stop_the_next(
         self,
         serve: Callable[[Vault], None],
         caplog: pytest.LogCaptureFixture,
@@ -563,15 +596,12 @@ class TestAPushReachesTheVault:
     ) -> None:
         vault = _vault(pulled)
         serve(vault)
-        untroubled = await _answer(github_provider(GITHUB_SECRET), github_headers())
-        vault.reset_mock()
-        caplog.clear()
         getattr(vault, step).side_effect = RuntimeError("the step broke")
 
         with caplog.at_level(logging.ERROR, logger=_LOGGER):
             answer = await _answer(github_provider(GITHUB_SECRET), github_headers())
 
-        assert answer == untroubled
+        assert answer == _ACCEPTED
         assert _calls(vault) == _whole_delivery("github_webhook")
         assert _logged(caplog) == [("ERROR", f"{event} kind=github_webhook")]
         assert caplog.records[0].exc_info
