@@ -1442,8 +1442,7 @@ class TestOkfAudit:
         none = OkfFinding(count=0, examples=())
         sentinel = OkfFinding(1, ("index.md",))
         # The positional signature up to missing_recommended. #2427 removed
-        # misplaced_okf_version from it; the report is not public library
-        # interface (tests/public_import_surface.txt).
+        # misplaced_okf_version from it, before the report was a supported name.
         legacy = (
             "auto",
             "0.2",

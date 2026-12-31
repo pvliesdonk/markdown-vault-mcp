@@ -10,11 +10,14 @@ The `providers` module defines an abstract base class for embedding providers an
 The installed package carries its type annotations through a PEP 561 marker.
 Type checkers can check subclasses of `EmbeddingProvider` against the installed
 library without adding the source checkout to their search path.
+Using a built-in provider is supported. Writing one of your own is not yet
+([#2011](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2011)): what
+the vault asks of an `EmbeddingProvider` can change in any release.
 
 ## Quick Start
 
 ```python { .fragment }
-from markdown_vault_core.providers import (
+from markdown_vault_core import (
     EmbeddingProviderSettings,
     get_embedding_provider,
 )
@@ -72,15 +75,15 @@ which the vector sidecar records next to the provider and model names.
 <!-- vale off -->
 ::: markdown_vault_core.providers.EmbeddingProvider
 
-::: markdown_vault_core.providers.OllamaProvider
+::: markdown_vault_core.OllamaProvider
 
-::: markdown_vault_core.providers.OpenAIProvider
+::: markdown_vault_core.OpenAIProvider
 
-::: markdown_vault_core.providers.VoyageProvider
+::: markdown_vault_core.VoyageProvider
 
-::: markdown_vault_core.providers.FastEmbedProvider
+::: markdown_vault_core.FastEmbedProvider
 
-::: markdown_vault_core.providers.EmbeddingProviderSettings
+::: markdown_vault_core.EmbeddingProviderSettings
 
-::: markdown_vault_core.providers.get_embedding_provider
+::: markdown_vault_core.get_embedding_provider
 <!-- vale on -->

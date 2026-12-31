@@ -5,6 +5,8 @@ kind: reference
 
 # Storage
 
+Nothing on this page is among the [supported names](supported-names.md). Implementing or opening a store of your own is not supported yet ([#2011](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2011)), and these protocols can change in any release. To choose between the built-in stores, set `embedding_store` on `VaultSettings`.
+
 Every store the vault uses is opened by a named backend and closed by whoever opened it. The protocols are importable from `markdown_vault_core.interfaces`, the value types from `markdown_vault_core.types`, the backends from their modules under `markdown_vault_core.stores`.
 
 ```python { .fragment }
@@ -77,7 +79,7 @@ attachment, and whether its walk read every folder.
 
 ::: markdown_vault_core.types.ContentListing
 
-::: markdown_vault_core.types.ContentEntry
+::: markdown_vault_core.ContentEntry
 <!-- vale on -->
 
 ## Exact keyword queries
@@ -87,7 +89,7 @@ semantic retrieval or a top-k approximation. Its page size bounds output;
 counts and aggregates always describe the full filtered population.
 
 ```python { .fragment }
-from markdown_vault_core.query_types import NoteGrouping, NoteQuery
+from markdown_vault_core import NoteGrouping, NoteQuery
 
 request = NoteQuery(query="release", scope="body", folder="projects", limit=20)
 page = index.query_documents(request)
@@ -139,4 +141,20 @@ objects retain their types and values; this applies to both reader paths.
 
 <!-- vale off -->
 ::: markdown_vault_core.interfaces.IteratesChunks
+<!-- vale on -->
+
+## Values the protocols exchange
+
+What a keyword index is given and returns, and what a build passes on.
+
+<!-- vale off -->
+::: markdown_vault_core.types.ParsedNote
+
+::: markdown_vault_core.types.Chunk
+
+::: markdown_vault_core.types.LinkInfo
+
+::: markdown_vault_core.types.FTSResult
+
+::: markdown_vault_core.types.ChangeSet
 <!-- vale on -->

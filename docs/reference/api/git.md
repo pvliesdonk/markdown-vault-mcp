@@ -14,8 +14,12 @@ The `git` module provides:
 
 ```python { .fragment }
 from pathlib import Path
-from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
-from markdown_vault_core.vault import Vault, VaultSettings
+from markdown_vault_core import (
+    GitWriteSettings,
+    GitWriteStrategy,
+    Vault,
+    VaultSettings,
+)
 
 strategy = GitWriteStrategy(
     GitWriteSettings(token="ghp_your_token", push_delay_s=30),
@@ -41,7 +45,7 @@ strategy.close()
 
 ```python { .fragment }
 from pathlib import Path
-from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core import GitWriteSettings, GitWriteStrategy
 
 settings = GitWriteSettings(token="ghp_your_token", push_delay_s=30)
 strategy = GitWriteStrategy(settings, repo_path=Path("/path/to/vault"))
@@ -206,17 +210,29 @@ The older startup warning about missing `git config user.email` is removed. The 
 ## API Reference
 
 <!-- vale off -->
-::: markdown_vault_core.git.GitWriteSettings
+::: markdown_vault_core.GitWriteSettings
 
-::: markdown_vault_core.git.GitWriteStrategy
+::: markdown_vault_core.GitWriteStrategy
+    options:
+      members: [flush, close]
+
+::: markdown_vault_core.PullResult
+
+::: markdown_vault_core.PushResult
+
+::: markdown_vault_core.SyncHealth
 <!-- vale on -->
 
-`GitWriteStrategy` declares every flag of the store protocol below as true.
+A program constructs a `GitWriteStrategy`, hands it to a `Vault` and closes it. Its other methods are what the vault calls on its store; use the vault's own operations instead.
+
+Writing a subclass is not supported yet. `GitWriteStrategy` declares every flag of the store protocol below as true.
 Its `accepts_written_bytes` is computed: a subclass that overrides
 `on_write_batch` or `__call__` does not inherit it. Accept the
 `written_bytes` keyword in both, then set `accepts_written_bytes = True`.
 
 ## Implementing a store
+
+Implementing a store outside this repository is not supported yet ([#2011](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2011)). The protocol below can change in any release.
 
 A store is an object that satisfies the `VersionedStore` protocol of
 `markdown_vault_core.git`. Its write half is `Versioner`, and that half

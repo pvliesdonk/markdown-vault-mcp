@@ -58,7 +58,7 @@ Project-owned skills follow the same shape: a directory under `.agents/skills/` 
 Mark a commit `!` in its title only when it breaks one of two surfaces for a user of the last stable release. `!` is the only marker: never open a line of a pull-request body with `BREAKING CHANGE:`, because the squash commit carries the body and knope reads that line, and everything after it, into the changelog (`scripts/check_pr_body.py` refuses it). Breaking surfaces:
 
 - Operator surface: an environment variable, config file, CLI flag, deployment layout, or on-disk state format a human must change to upgrade.
-- Public library interface: anything importable from `markdown_vault_core` that a downstream Python consumer uses.
+- Public library interface: the names in `markdown_vault_core.__all__` with their members, as `tests/public_import_surface.txt` records them, and what they do. Any other importable path is internal. Up to v8.x the interface was anything importable that a downstream consumer used: assess a change against v8.x by that rule.
 
 A change to the MCP surface (the tools, resources and prompts a client discovers over the protocol: their names, parameters, schemas and payload shapes, and adding or removing any of them) is not breaking on its own, because the client re-discovers the surface on connect. It is breaking when a component keeps its shape but its previous behaviour is no longer reachable; an additive or dual-mode change is not.
 

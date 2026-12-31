@@ -1,12 +1,674 @@
-# Public import surface of the `markdown_vault_mcp` package root — one name
-# per line, sorted.  `#` lines and blank lines are ignored.
+# The library's supported surface: every name in `markdown_vault_core.__all__`
+# with its members. Read by tests/test_import_surface.py. Regenerate with:
 #
-# Project-owned (seeded once by the template, never re-rendered), consumed by
-# the template-owned tests/test_import_surface.py.  Regenerate with:
+#     uv run python -m tests.test_import_surface --update
 #
-#     uv run python tests/test_import_surface.py --update
-#
-# Removing a name from this file is a breaking change to the public library
-# interface: the commit that does it must be marked breaking (`feat!:` /
-# `fix!:`) per the versioning policy
-# (pvliesdonk/fastmcp-server-template#342).
+# Removing or changing a line is a breaking change to the public library
+# interface when the last stable release has that line (AGENTS.md, "Breaking
+# Changes and the `!` Marker"). Adding one is not.
+AttachmentContent
+AttachmentContent.content_base64: str
+AttachmentContent.etag: str | None = None
+AttachmentContent.mime_type: str | None
+AttachmentContent.modified_at: float
+AttachmentContent.path: str
+AttachmentContent.size_bytes: int
+AttachmentInfo
+AttachmentInfo.folder: str
+AttachmentInfo.kind: str = 'attachment'
+AttachmentInfo.mime_type: str | None
+AttachmentInfo.modified_at: float
+AttachmentInfo.path: str
+AttachmentInfo.size_bytes: int
+BacklinkInfo
+BacklinkInfo.fragment: str | None = None
+BacklinkInfo.link_text: str
+BacklinkInfo.link_type: Literal['markdown', 'wikilink', 'reference']
+BacklinkInfo.raw_target: str = ''
+BacklinkInfo.source_path: str
+BacklinkInfo.source_title: str
+BrokenLinkInfo
+BrokenLinkInfo.fragment: str | None = None
+BrokenLinkInfo.link_text: str
+BrokenLinkInfo.link_type: Literal['markdown', 'wikilink', 'reference']
+BrokenLinkInfo.raw_target: str = ''
+BrokenLinkInfo.source_path: str
+BrokenLinkInfo.source_title: str
+BrokenLinkInfo.target_path: str
+Citation
+Citation.id: str
+Citation.occurrences: int
+Citation.source_indices: list[int]
+Citation.status: Literal['matched', 'unmatched', 'ambiguous']
+CitationReport
+CitationReport.citations: list[Citation]
+CitationReport.duplicate_ids: list[str]
+CitationReport.path: str
+CitationReport.returned_text_sha256: str
+CitationReport.scope: str = <text>
+CitationReport.source_issues: list[str]
+CitationReport.sources: Any
+CitationReport.syntax: str = 'commonmark-literal-footnote-markers-v1'
+CitationReport.unkeyed_source_indices: list[int]
+ConcurrentModificationError(MarkdownMCPError)
+ConfigurationError
+ContentEntry
+ContentEntry.kind: ContentKind
+ContentEntry.modified_at: float | None = None
+ContentEntry.path: str
+ContentEntry.size: int | None
+ContentEntry.version: RevisionToken | None = None
+ContentKind = 'note' | 'attachment'
+DeleteResult
+DeleteResult.path: str
+DocumentExistsError(MarkdownMCPError)
+DocumentMeta
+DocumentMeta.folder: str
+DocumentMeta.frontmatter: dict[str, Any]
+DocumentMeta.path: str
+DocumentMeta.title: str
+DocumentNotFoundError(InvalidRequestError)
+DocumentNotFoundError.attachment(path: str) -> DocumentNotFoundError
+DocumentNotFoundError.folder(path: str) -> DocumentNotFoundError
+DocumentNotFoundError.note(path: str) -> DocumentNotFoundError
+DocumentUnreadableError(MarkdownMCPError)
+EditConflictError(MarkdownMCPError)
+EditResult
+EditResult.match_type: str = 'exact'
+EditResult.missing_required_fields: list[str] | None = None
+EditResult.path: str
+EditResult.replacements: int
+EditResult.unresolved_links: list[str] | None = None
+EmbedInput = 'body' | 'context' | 'context+fields'
+EmbeddingProviderSettings
+EmbeddingProviderSettings.fastembed_cache_dir: str | None = None
+EmbeddingProviderSettings.fastembed_model: str = 'BAAI/bge-small-en-v1.5'
+EmbeddingProviderSettings.ollama_cpu_only: bool = False
+EmbeddingProviderSettings.ollama_host: str = 'http://localhost:11434'
+EmbeddingProviderSettings.ollama_model: str = 'nomic-embed-text'
+EmbeddingProviderSettings.openai_api_key: str | None = None
+EmbeddingProviderSettings.openai_base_url: str = 'https://api.openai.com/v1'
+EmbeddingProviderSettings.openai_model: str = 'text-embedding-3-small'
+EmbeddingProviderSettings.provider: str | None = None
+EmbeddingProviderSettings.timeout: float = 30.0
+EmbeddingProviderSettings.voyage_api_key: str | None = None
+EmbeddingProviderSettings.voyage_model: str = 'voyage-4'
+EmbeddingsNotConfiguredError(InvalidRequestError)
+EmbeddingsNotPublishedError(MarkdownMCPError, RuntimeError)
+EmbeddingsRebuildFailedError(MarkdownMCPError, RuntimeError)
+ExactQueriesNotSupportedError(InvalidRequestError)
+FastEmbedProvider(EmbeddingProvider)
+FastEmbedProvider.__init__(model_name: str = 'BAAI/bge-small-en-v1.5', cache_dir: str | None = None) -> None
+FastEmbedProvider.context_length: int | None
+FastEmbedProvider.dimension: int
+FastEmbedProvider.embed(texts: list[str]) -> list[list[float]]
+FastEmbedProvider.embed_query(texts: list[str]) -> list[list[float]]
+FastEmbedProvider.model_name: str
+FastEmbedProvider.provider_name: str
+FastEmbedProvider.provider_variant: str
+FileEtag
+FileEtag.etag: str
+FileEtag.modified_at: float
+FileEtag.path: str
+FileEtag.size_bytes: int
+FolderMoveInterruptedError(MarkdownMCPError, OSError)
+FolderNavigation
+FolderNavigation.content: str
+FolderNavigation.entries: tuple[NavigationEntry, ...] = ()
+FolderNavigation.folder: str
+FolderNavigation.source: Literal['authored', 'synthesized']
+GitWriteSettings
+GitWriteSettings.commit_email: str | None = None
+GitWriteSettings.commit_name: str | None = None
+GitWriteSettings.enable_pull: bool = True
+GitWriteSettings.enable_push: bool = True
+GitWriteSettings.git_lfs: bool = True
+GitWriteSettings.managed: bool = False
+GitWriteSettings.push_delay_s: float = 30.0
+GitWriteSettings.repo_url: str | None = None
+GitWriteSettings.token: str | None = None
+GitWriteSettings.username: str = 'x-access-token'
+GitWriteStrategy
+GitWriteStrategy.__init__(settings: GitWriteSettings | None = None, *, repo_path: Path | None = None) -> None
+GitWriteStrategy.close() -> None
+GitWriteStrategy.flush() -> None
+GraphEdge
+GraphEdge.link_type: Literal['markdown', 'wikilink', 'reference', 'semantic']
+GraphEdge.source: str
+GraphEdge.target: str
+GraphFacet
+GraphFacet.get_backlinks(path: str, *, limit: int | None = None) -> list[BacklinkInfo]
+GraphFacet.get_broken_links(*, folder: str | None = None) -> list[BrokenLinkInfo]
+GraphFacet.get_connection_path(source: str, target: str, max_depth: int = 10) -> list[str] | None
+GraphFacet.get_hub_graph(*, limit: int = 20) -> GraphView
+GraphFacet.get_most_linked(*, limit: int = 10) -> list[MostLinkedNote]
+GraphFacet.get_neighborhood(path: str, *, depth: int = 1, include_semantic: bool = False, max_nodes: int = 200) -> GraphView
+GraphFacet.get_orphan_notes() -> list[NoteInfo]
+GraphFacet.get_outlinks(path: str, *, limit: int | None = None) -> list[OutlinkInfo]
+GraphNode
+GraphNode.backlink_count: int
+GraphNode.folder: str
+GraphNode.group: str
+GraphNode.id: str
+GraphNode.label: str
+GraphNode.note_type: str | None = None
+GraphView
+GraphView.edges: list[GraphEdge]
+GraphView.nodes: list[GraphNode]
+GraphView.truncated: bool = False
+GroupedResult
+GroupedResult.folder: str
+GroupedResult.frontmatter: dict[str, Any]
+GroupedResult.path: str
+GroupedResult.score: float
+GroupedResult.search_type: Literal['keyword', 'semantic', 'hybrid']
+GroupedResult.sections: list[SectionHit]
+GroupedResult.title: str
+HistoryEntry
+HistoryEntry.author: str
+HistoryEntry.message: str
+HistoryEntry.paths_changed: list[str]
+HistoryEntry.revision: str
+HistoryEntry.timestamp: str
+IndexFacet
+IndexFacet.build_embeddings(*, force: bool = False) -> int
+IndexFacet.build_embeddings_async(*, force: bool = False) -> Future[int]
+IndexFacet.build_index(*, force: bool = False) -> IndexStats
+IndexFacet.build_index_async(*, force: bool = False) -> Future[IndexStats]
+IndexFacet.embeddings_status() -> dict[str, Any]
+IndexFacet.get_index_status() -> dict[str, Any]
+IndexFacet.is_drained() -> bool
+IndexFacet.is_queryable() -> bool
+IndexFacet.reindex() -> ReindexResult
+IndexFacet.reindex_async() -> Future[ReindexResult]
+IndexFacet.should_use_background_build() -> bool
+IndexFacet.skipped_files() -> list[SkippedFile]
+IndexFacet.start_background_build_index() -> None
+IndexFacet.use_existing_index() -> None
+IndexFacet.wait_for_drain(timeout: float | None = None) -> bool
+IndexFacet.wait_until_queryable(timeout: float | None = None) -> None
+IndexFacet.write_generation() -> int
+IndexStats
+IndexStats.chunks_indexed: int
+IndexStats.documents_indexed: int
+IndexStats.skipped: int
+IndexStats.vault_root_empty: bool = False
+IndexStats.walk_complete: bool = True
+IndexUnavailableError(MarkdownMCPError)
+IndexUnavailableReason = 'never_built' | 'build_failed' | 'timeout' | 'broken' | 'busy'
+InvalidRequestError(MarkdownMCPError, ValueError)
+MarkdownMCPError
+MostLinkedNote
+MostLinkedNote.backlink_count: int
+MostLinkedNote.folder: str
+MostLinkedNote.path: str
+MostLinkedNote.title: str
+MoveFolderResult
+MoveFolderResult.failed_links: list[str] = <factory>
+MoveFolderResult.files_moved: int
+MoveFolderResult.new_dir: str
+MoveFolderResult.old_dir: str
+MoveFolderResult.updated_links: int = 0
+NavigationEntry
+NavigationEntry.description: str | None
+NavigationEntry.kind: Literal['note', 'folder']
+NavigationEntry.path: str
+NavigationEntry.title: str
+NoHistoryError(MarkdownMCPError)
+NoteAggregate
+NoteAggregate.buckets: list[NoteBucket]
+NoteAggregate.missing: int
+NoteAggregate.total: int
+NoteAggregate.truncated: bool
+NoteBucket(dict)
+NoteBucket.count: int
+NoteBucket.key: str | None
+NoteContent
+NoteContent.content: str
+NoteContent.etag: str | None = None
+NoteContent.folder: str
+NoteContent.frontmatter: dict[str, Any]
+NoteContent.modified_at: float
+NoteContent.path: str
+NoteContent.title: str
+NoteContext
+NoteContext.backlinks: list[BacklinkInfo]
+NoteContext.folder: str
+NoteContext.folder_notes: list[str]
+NoteContext.frontmatter: dict[str, Any]
+NoteContext.modified_at: float
+NoteContext.outlinks: list[OutlinkInfo]
+NoteContext.path: str
+NoteContext.similar: list[GroupedResult]
+NoteContext.tags: dict[str, list[str]]
+NoteContext.title: str
+NoteCount
+NoteCount.total: int
+NoteGrouping
+NoteGrouping.by: Literal['folder', 'tag', 'month']
+NoteGrouping.field: str = 'tags'
+NoteGrouping.limit: int = 50
+NoteInfo
+NoteInfo.content_chars: int = 0
+NoteInfo.folder: str
+NoteInfo.frontmatter: dict[str, Any]
+NoteInfo.kind: str = 'note'
+NoteInfo.modified_at: float
+NoteInfo.path: str
+NoteInfo.title: str
+NoteOutcome
+NoteOutcome.path: str
+NoteOutcome.reason: str | None = None
+NoteOutcome.status: NoteStatus
+NoteQuery
+NoteQuery.chunks_per_file: int = 2
+NoteQuery.filters: Mapping[str, str] = <factory>
+NoteQuery.folder: str | None = None
+NoteQuery.limit: int = 20
+NoteQuery.modified_after: str | None = None
+NoteQuery.modified_before: str | None = None
+NoteQuery.offset: int = 0
+NoteQuery.order: QueryOrder = 'auto'
+NoteQuery.path: str | None = None
+NoteQuery.pattern: str | None = None
+NoteQuery.pattern_mode: PatternMode = 'glob'
+NoteQuery.query: str = ''
+NoteQuery.scope: QueryScope = 'all'
+NoteQuery.snippet_words: int = 200
+NoteQueryItem(dict)
+NoteQueryItem.folder: str
+NoteQueryItem.frontmatter: dict[str, Any]
+NoteQueryItem.modified_at: float
+NoteQueryItem.path: str
+NoteQueryItem.score: float | None
+NoteQueryItem.sections: NotRequired[list[NoteSection]]
+NoteQueryItem.title: str
+NoteQueryPage
+NoteQueryPage.items: list[NoteQueryItem]
+NoteQueryPage.limit: int
+NoteQueryPage.offset: int
+NoteQueryPage.total: int
+NoteQueryPage.truncated: bool
+NoteRefusal
+NoteRefusal.path: str
+NoteRefusal.reason: str
+NoteSection(dict)
+NoteSection.content: str
+NoteSection.heading: str | None
+NoteSection.score: float
+NoteStatus = 'applied' | 'skipped' | 'refused'
+NoteTooLargeError(InvalidRequestError)
+OkfAuditReport
+OkfAuditReport.active: bool
+OkfAuditReport.complete: bool = True
+OkfAuditReport.conformant_notes: int
+OkfAuditReport.declared_version: str | None
+OkfAuditReport.evidence_unavailable: OkfFinding = OkfFinding(count=0, examples=())
+OkfAuditReport.index_frontmatter: OkfFinding = OkfFinding(count=0, examples=())
+OkfAuditReport.log_frontmatter: OkfFinding = OkfFinding(count=0, examples=())
+OkfAuditReport.log_heading_shape: OkfFinding
+OkfAuditReport.malformed_freshness: OkfFinding = OkfFinding(count=0, examples=())
+OkfAuditReport.malformed_generated: OkfFinding = OkfFinding(count=0, examples=())
+OkfAuditReport.malformed_review: OkfFinding = OkfFinding(count=0, examples=())
+OkfAuditReport.malformed_sources: OkfFinding = OkfFinding(count=0, examples=())
+OkfAuditReport.missing_freshness: OkfFinding = OkfFinding(count=0, examples=())
+OkfAuditReport.missing_recommended: OkfFinding
+OkfAuditReport.missing_type: OkfFinding
+OkfAuditReport.mode: str
+OkfAuditReport.nested_bundle_roots: OkfFinding = OkfFinding(count=0, examples=())
+OkfAuditReport.retrieval_policy: OkfRetrievalPolicy = <text>
+OkfAuditReport.root_index_missing: bool
+OkfAuditReport.total_notes: int
+OkfAuditReport.unknown_status: OkfFinding
+OkfAuditReport.unparseable_frontmatter: OkfFinding
+OkfAuditReport.wikilink_files: OkfFinding
+OkfConvertResult
+OkfConvertResult.files_changed: int
+OkfConvertResult.links_converted: int
+OkfConvertResult.links_skipped: int
+OkfConvertResult.notes_scanned: int
+OkfFinding
+OkfFinding.count: int
+OkfFinding.examples: tuple[str, ...]
+OkfIndexResult
+OkfIndexResult.created: tuple[str, ...] = ()
+OkfIndexResult.entries: int
+OkfIndexResult.frontmatter_preserved: bool
+OkfIndexResult.path: str
+OkfLogResult
+OkfLogResult.dates: int
+OkfLogResult.path: str
+OkfLogResult.revisions: int
+OkfRetrievalPolicy
+OkfRetrievalPolicy.index_excluded: OkfFinding = OkfFinding(count=0, examples=())
+OllamaProvider(EmbeddingProvider)
+OllamaProvider.__init__(host: str, model: str, *, cpu_only: bool = False, timeout: float = 30.0) -> None
+OllamaProvider.context_length: int | None
+OllamaProvider.dimension: int
+OllamaProvider.embed(texts: list[str]) -> list[list[float]]
+OllamaProvider.embed_query(texts: list[str]) -> list[list[float]]
+OllamaProvider.model_name: str
+OllamaProvider.provider_name: str
+OllamaProvider.provider_variant: str
+OpenAIProvider(EmbeddingProvider)
+OpenAIProvider.__init__(api_key: str, *, base_url: str = 'https://api.openai.com/v1', model: str = 'text-embedding-3-small', timeout: float = 30.0) -> None
+OpenAIProvider.context_length: int | None
+OpenAIProvider.dimension: int
+OpenAIProvider.embed(texts: list[str]) -> list[list[float]]
+OpenAIProvider.embed_query(texts: list[str]) -> list[list[float]]
+OpenAIProvider.model_name: str
+OpenAIProvider.provider_name: str
+OpenAIProvider.provider_variant: str
+OutlinkInfo
+OutlinkInfo.exists: bool = False
+OutlinkInfo.fragment: str | None = None
+OutlinkInfo.link_text: str
+OutlinkInfo.link_type: Literal['markdown', 'wikilink', 'reference']
+OutlinkInfo.raw_target: str = ''
+OutlinkInfo.target_path: str
+PathCoverage = 'complete' | 'limited' | 'not_run'
+PathQuery
+PathQuery.filters: Mapping[str, str] = <factory>
+PathQuery.folder: str | None = None
+PathQuery.fuzzy: bool = False
+PathQuery.limit: int = 100
+PathQuery.query: str
+PathReason = 'candidate_limit' | 'time_limit' | 'fuzzy_disabled' | 'ineligible_query'
+PathSearchResult
+PathSearchResult.coverage: PathCoverage
+PathSearchResult.items: list[NoteQueryItem]
+PathSearchResult.reasons: list[PathReason]
+PathSearchResult.truncated: bool
+PatternMode = 'glob' | 'prefix' | 'substring'
+PlannedNote
+PlannedNote.diff: str | None
+PlannedNote.diff_truncated: bool = False
+PlannedNote.path: str
+PlannedNote.replacements: int
+PullOutcome = 'up_to_date' | 'advanced' | 'merged' | 'conflicts_kept' | 'blocked_by_unrecorded_changes' | 'not_combined' | 'unrelated_history' | 'remote_unreachable' | 'no_remote' | 'no_history' | 'pull_disabled' | 'would_advance' | 'would_merge'
+PullResult
+PullResult.applied: bool
+PullResult.conflict_files: tuple[str, ...] = ()
+PullResult.head_unchanged_failure(revision_before: str, outcome: PullOutcome) -> PullResult
+PullResult.outcome: PullOutcome
+PullResult.revision_after: str
+PullResult.revision_before: str
+PullResult.revisions_received: int
+PushOutcome = 'published' | 'nothing_to_publish' | 'remote_has_newer' | 'failed' | 'no_remote' | 'no_history' | 'not_previewable'
+PushResult
+PushResult.applied: bool
+PushResult.hint: str | None = None
+PushResult.outcome: PushOutcome
+PushResult.remote_revision_after: str
+PushResult.remote_revision_before: str
+PushResult.revisions_published: int
+QueryOrder = 'auto' | 'path' | 'folded_path'
+QueryScope = 'all' | 'metadata' | 'body'
+ReadOnlyError(MarkdownMCPError)
+ReaderFacet
+ReaderFacet.aggregate_documents(spec: NoteQuery, grouping: NoteGrouping) -> NoteAggregate
+ReaderFacet.attachment_size(path: str) -> int
+ReaderFacet.count_documents_matching(spec: NoteQuery) -> NoteCount
+ReaderFacet.find_citing_notes(resource: str) -> dict[str, Any]
+ReaderFacet.get_context(path: str, *, similar_limit: int = 5, link_limit: int = 10) -> NoteContext
+ReaderFacet.get_diff(path: str, since_revision: str | None = None, since_timestamp: str | None = None, per_revision: bool = False, limit: int | None = None) -> str | list[RevisionDiff]
+ReaderFacet.get_history(path: str | None = None, since: str | None = None, until: str | None = None, limit: int = 20) -> list[HistoryEntry]
+ReaderFacet.get_metadata(path: str) -> DocumentMeta | None
+ReaderFacet.get_recent(*, limit: int = 20, folder: str | None = None) -> list[NoteInfo]
+ReaderFacet.get_similar(path: str, *, limit: int = 10, chunks_per_file: int | None = None, folder: str | None = None, filters: dict[str, str] | None = None) -> list[GroupedResult]
+ReaderFacet.get_toc(path: str, *, max_level: int | None = None, max_notes: int = 200) -> list[TocEntry] | SubtreeToc
+ReaderFacet.inspect_citations(path: str) -> CitationReport
+ReaderFacet.list_documents(*, folder: str | None = None, pattern: str | None = None, include_attachments: bool = False, filters: Mapping[str, str | None] | None = None) -> list[NoteInfo | AttachmentInfo]
+ReaderFacet.list_folders() -> list[str]
+ReaderFacet.list_served_content(*, folder: str | None = None) -> tuple[ContentEntry, ...] | None
+ReaderFacet.list_tags(field: str = 'tags') -> list[str]
+ReaderFacet.okf_navigation(folder: str = '') -> FolderNavigation
+ReaderFacet.okf_stats() -> dict[str, Any] | None
+ReaderFacet.okf_validate() -> OkfAuditReport
+ReaderFacet.query_documents(spec: NoteQuery) -> NoteQueryPage
+ReaderFacet.read(path: str, *, section: str | None = None) -> NoteContent | None
+ReaderFacet.read_attachment(path: str) -> AttachmentContent
+ReaderFacet.read_attachment_bytes(path: str) -> bytes
+ReaderFacet.read_etag(path: str) -> FileEtag
+ReaderFacet.read_revision(path: str, revision: str, *, section: str | None = None) -> RevisionContent
+ReaderFacet.search(query: str, *, limit: int = 10, mode: Literal['keyword', 'semantic', 'hybrid'] | None = None, filters: Mapping[str, str | None] | None = None, folder: str | None = None, chunks_per_file: int | None = None, snippet_words: int | None = None) -> list[GroupedResult]
+ReaderFacet.search_paths(request: PathQuery) -> PathSearchResult
+ReaderFacet.stats() -> VaultStats
+ReconcileOutcome = 'current' | 'reindexed' | 'deferred' | 'failed'
+ReindexResult
+ReindexResult.added: int
+ReindexResult.deleted: int
+ReindexResult.modified: int
+ReindexResult.skipped: int = 0
+ReindexResult.unchanged: int
+ReindexResult.vault_root_empty: bool = False
+ReindexResult.walk_complete: bool = True
+RenameResult
+RenameResult.hint: str | None = None
+RenameResult.link_rewrites_since_etag: int | None = None
+RenameResult.new_path: str
+RenameResult.old_path: str
+RenameResult.updated_links: int = 0
+ReplacePreview
+ReplacePreview.notes: list[PlannedNote]
+ReplacePreview.plan: str
+ReplacePreview.refused: list[NoteRefusal]
+ReplacePreview.replacements: int
+ReplacePreview.scanned: int
+ReplaceRequest
+ReplaceRequest.folders: tuple[str, ...] = ()
+ReplaceRequest.paths: tuple[str, ...] = ()
+ReplaceRequest.pattern: str
+ReplaceRequest.regex: bool = False
+ReplaceRequest.replacement: str = ''
+ReplaceResult
+ReplaceResult.applied: int
+ReplaceResult.missing: int
+ReplaceResult.notes: list[NoteOutcome]
+ReplaceResult.refused: int
+ReplaceResult.skipped: int
+RevisionContent
+RevisionContent.content: str
+RevisionContent.historical_path: str
+RevisionContent.path: str
+RevisionContent.revision: str
+RevisionDiff
+RevisionDiff.diff: str
+RevisionDiff.message: str
+RevisionDiff.revision: str
+RevisionDiff.timestamp: str
+RevisionToken = str
+SearchResult
+SearchResult.content: str
+SearchResult.folder: str
+SearchResult.frontmatter: dict[str, Any]
+SearchResult.heading: str | None
+SearchResult.path: str
+SearchResult.score: float
+SearchResult.search_type: Literal['keyword', 'semantic', 'hybrid']
+SearchResult.title: str
+SectionHit
+SectionHit.content: str
+SectionHit.heading: str | None
+SectionHit.score: float
+SkippedFile
+SkippedFile.category: str
+SkippedFile.detail: str
+SkippedFile.path: str
+StalePlanError(InvalidRequestError)
+StoreBusyError(StoreUnavailableError)
+StoreCorruptError(StoreOpenError)
+StoreIncompatibleError(StoreOpenError)
+StoreNotConfiguredError(StoreOpenError)
+StoreOpenError(MarkdownMCPError)
+StoreUnavailableError(StoreOpenError)
+StoreUnsupportedSchemaError(StoreOpenError)
+SubmodulePathError(InvalidRequestError)
+SubmodulePathError.holds(argument: str, path: str, submodule: str) -> SubmodulePathError
+SubmodulePathError.inside(argument: str, path: str, submodule: str) -> SubmodulePathError
+SubmodulePathError.into(argument: str, path: str, submodule: str, landing: str) -> SubmodulePathError
+SubtreeNote
+SubtreeNote.content_chars: int = 0
+SubtreeNote.headings: list[TocEntry]
+SubtreeNote.path: str
+SubtreeNote.title: str
+SubtreeToc
+SubtreeToc.notes: list[SubtreeNote]
+SubtreeToc.path: str
+SubtreeToc.truncated: bool
+SummarizeFacet
+SummarizeFacet.summarize(paths: list[str], *, focus: str | None = None, mode: str = 'synthesis', max_notes: int | None = None) -> SummaryResult
+SummarizeTimeoutError(InvalidRequestError, RuntimeError)
+SummarizerSettings
+SummarizerSettings.max_tokens: int = 8192
+SummarizerSettings.names_backend() -> bool
+SummarizerSettings.openai_api_key: str | None = None
+SummarizerSettings.openai_base_url: str | None = None
+SummarizerSettings.openai_model: str = 'gpt-5-mini'
+SummarizerSettings.provider: str | None = None
+SummarizerSettings.timeout: float = 120.0
+SummaryResult
+SummaryResult.hint: str | None = None
+SummaryResult.mode: str
+SummaryResult.notes_included: int = 0
+SummaryResult.notes_limit: int = 0
+SummaryResult.notes_omitted: int = 0
+SummaryResult.skipped: list[SummarySkip] = <factory>
+SummaryResult.sources: list[SummarySource]
+SummaryResult.summary: str
+SummaryResult.truncated: bool
+SummarySkip
+SummarySkip.path: str
+SummarySkip.reason: SummarySkipReason
+SummarySkipReason = 'not_found' | 'invalid_path' | 'over_read_limit' | 'unreadable'
+SummarySource
+SummarySource.path: str
+SummarySource.title: str
+SyncHealth
+SyncHealth.as_payload() -> dict[str, str]
+SyncHealth.reason: str
+SyncHealth.since: datetime
+SyncHealth.state: str
+TocEntry
+TocEntry.heading: str
+TocEntry.level: int
+Vault
+Vault.__init__(*, source_dir: Path, settings: VaultSettings | None = None, embedding_provider: EmbeddingProvider | None = None, summarizer: Summarizer | None = None, git_strategy: VersionedStore | None = None, on_write: WriteCallback | None = None, chunk_strategy: str | ChunkStrategy = 'heading', vector_store: EmbeddingStore | None = None, vector_backend: VectorBackend | None = None) -> None
+Vault.adopt_boot_reindex(pending: Future[Any], head: str | None) -> None
+Vault.close() -> None
+Vault.current_revision(*, strict: bool = False) -> str | None
+Vault.exclude_patterns: list[str] | None
+Vault.force_pull(*, dry_run: bool = False) -> PullResult
+Vault.force_push(*, dry_run: bool = False) -> PushResult
+Vault.graph: GraphFacet
+Vault.index: IndexFacet
+Vault.is_managed: bool
+Vault.mark_index_reconciled(head: str | None) -> None
+Vault.okf_capabilities(state: OkfState | None = None) -> dict[str, Any]
+Vault.okf_stats_report() -> dict[str, Any]
+Vault.okf_write_state(*, active: bool) -> tuple[bool, bool]
+Vault.pause_writes() -> Iterator[None]
+Vault.reader: ReaderFacet
+Vault.reconcile_index_with_revision(*, source: str) -> ReconcileOutcome
+Vault.retry_pending_push() -> None
+Vault.source_dir: Path
+Vault.start() -> None
+Vault.stop() -> None
+Vault.summarizer: SummarizeFacet
+Vault.sync_from_remote_before_index() -> None
+Vault.sync_health() -> SyncHealth | None
+Vault.writer: WriterFacet
+VaultSettings
+VaultSettings.attachment_extensions: Sequence[str] | None = None
+VaultSettings.chunk_overlap_words: int = 0
+VaultSettings.chunks_per_file: int = 2
+VaultSettings.conventions_file: str | None = '.conventions.md'
+VaultSettings.default_search_mode: str = 'auto'
+VaultSettings.effective_embeddings_path() -> Path | None
+VaultSettings.effective_exclude_patterns() -> Sequence[str] | None
+VaultSettings.effective_indexed_fields() -> list[str]
+VaultSettings.effective_state_path(source_dir: Path) -> Path | None
+VaultSettings.embed_context: bool = False
+VaultSettings.embed_input: EmbedInput | None = None
+VaultSettings.embedding_batch_size: int = 4
+VaultSettings.embedding_postgres_dsn: str | None = None
+VaultSettings.embedding_postgres_pool_size: int = 4
+VaultSettings.embedding_postgres_schema: str | None = None
+VaultSettings.embedding_postgres_statement_timeout_s: float = 30.0
+VaultSettings.embedding_search: str = ''
+VaultSettings.embedding_search_workspace_bytes: int = 1048576
+VaultSettings.embedding_store: str = 'sqlite'
+VaultSettings.embeddings_path: Path | None = None
+VaultSettings.exclude_patterns: Sequence[str] | None = None
+VaultSettings.folder_weights: dict[str, float] | None = None
+VaultSettings.fts_weights: dict[str, float] | None = None
+VaultSettings.git_pull_interval_s: int = 0
+VaultSettings.index_path: Path | None = None
+VaultSettings.indexed_frontmatter_fields: Sequence[str] | None = None
+VaultSettings.length_downweight_alpha: float = 0.25
+VaultSettings.max_chunk_chars: int | None = None
+VaultSettings.max_chunk_chars_override: int | None = None
+VaultSettings.max_chunk_words: int = 400
+VaultSettings.max_note_read_bytes: int = 262144
+VaultSettings.no_access_patterns: Sequence[str] | None = None
+VaultSettings.okf_generated_indexes: Sequence[str] | None = None
+VaultSettings.okf_maintain_index: bool = False
+VaultSettings.okf_maintain_log: bool = False
+VaultSettings.okf_mode: str = 'auto'
+VaultSettings.okf_write: bool = False
+VaultSettings.owns_index_files: bool = True
+VaultSettings.read_only: bool = True
+VaultSettings.required_frontmatter: Sequence[str] | None = None
+VaultSettings.searchable_frontmatter_fields: Sequence[str] | None = None
+VaultSettings.snippet_words: int = 200
+VaultSettings.state_path: Path | None = None
+VaultSettings.summarize_max_input_chars: int = 200000
+VaultSettings.summarize_max_notes: int = 50
+VaultSettings.templates_folder: str | None = None
+VaultSettings.title_field: str = 'title'
+VaultSettings.write_protect_existing: bool = False
+VaultStats
+VaultStats.attachment_extensions: list[str] = <factory>
+VaultStats.broken_link_count: int = 0
+VaultStats.chunk_count: int
+VaultStats.document_count: int
+VaultStats.folder_count: int
+VaultStats.indexed_frontmatter_fields: list[str] = <factory>
+VaultStats.link_count: int = 0
+VaultStats.orphan_count: int = 0
+VaultStats.semantic_search_available: bool
+VaultUnavailableError(MarkdownMCPError)
+VoyageProvider(EmbeddingProvider)
+VoyageProvider.__init__(api_key: str, *, model: str = 'voyage-4', timeout: float = 30.0) -> None
+VoyageProvider.context_length: int | None
+VoyageProvider.dimension: int
+VoyageProvider.embed(texts: list[str]) -> list[list[float]]
+VoyageProvider.embed_query(texts: list[str]) -> list[list[float]]
+VoyageProvider.model_name: str
+VoyageProvider.provider_name: str
+VoyageProvider.provider_variant: str
+WriteCallback = Callable[[Path, str, Literal['write', 'edit', 'delete', 'rename']], None]
+WriteOperation = 'write' | 'edit' | 'delete' | 'rename'
+WriteResult
+WriteResult.created: bool
+WriteResult.missing_required_fields: list[str] | None = None
+WriteResult.path: str
+WriteResult.previous_revision: str | None = None
+WriteResult.unresolved_links: list[str] | None = None
+WriterFacet
+WriterFacet.append(path: str, content: str, if_match: str | None = None, *, create_if_missing: bool = False, report_unresolved_links: bool = False) -> WriteResult
+WriterFacet.apply_replace(request: ReplaceRequest, plan: str) -> ReplaceResult
+WriterFacet.check_target(path: str, argument: str = 'path') -> str
+WriterFacet.delete(path: str, if_match: str | None = None) -> DeleteResult
+WriterFacet.edit(path: str, old_text: str | None = None, new_text: str = '', if_match: str | None = None, line_start: int | None = None, line_end: int | None = None, *, report_unresolved_links: bool = False) -> EditResult
+WriterFacet.move_folder(old_dir: str, new_dir: str) -> MoveFolderResult
+WriterFacet.okf_convert_links(*, folder: str | None = None) -> OkfConvertResult
+WriterFacet.okf_generate_index(*, folder: str = '') -> OkfIndexResult
+WriterFacet.okf_seed_log(*, folder: str = '') -> OkfLogResult
+WriterFacet.preview_replace(request: ReplaceRequest) -> ReplacePreview
+WriterFacet.refuse_generated_listing(path: str, argument: str = 'path') -> None
+WriterFacet.rename(old_path: str, new_path: str, if_match: str | None = None, *, update_links: bool = False, tolerate_link_rewrites: bool = False) -> RenameResult
+WriterFacet.write(path: str, content: str, frontmatter: dict[str, Any] | None = None, if_match: str | None = None, *, report_unresolved_links: bool = False) -> WriteResult
+WriterFacet.write_attachment(path: str, content: bytes, if_match: str | None = None) -> WriteResult
+get_embedding_provider(settings: EmbeddingProviderSettings | None = None) -> EmbeddingProvider
+get_summarizer(settings: SummarizerSettings) -> Summarizer

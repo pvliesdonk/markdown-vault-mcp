@@ -8,7 +8,7 @@ pip install "markdown-vault-core"
 
 ```python
 from pathlib import Path
-from markdown_vault_core.vault import Vault
+from markdown_vault_core import Vault
 
 vault = Vault(source_dir=Path("/path/to/vault"))
 vault.index.build_index()
@@ -20,4 +20,5 @@ vault.close()
 Extras add search by meaning (`embeddings`, `embeddings-api`), summaries (`summarize`) and embeddings in PostgreSQL (`postgres`); `all` installs every one.
 
 - [The Vault API](https://pvliesdonk.github.io/markdown-vault-mcp/latest/reference/api/vault/)
+- [Supported names](https://pvliesdonk.github.io/markdown-vault-mcp/latest/reference/api/supported-names/): what a program can rely on, all imported from `markdown_vault_core`
 - [Moving from markdown-vault-mcp 8.x](https://pvliesdonk.github.io/markdown-vault-mcp/latest/reference/api/moving-from-8/)

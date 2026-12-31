@@ -119,7 +119,7 @@ markdown-vault-mcp serve &
 Or programmatically:
 
 ```python { .fragment }
-from markdown_vault_core.vault import Vault
+from markdown_vault_core import Vault
 
 vault = Vault(source_dir="/path/to/vault")
 vault.writer.write(

@@ -18,7 +18,7 @@ from markdown_vault_mcp.config_sections._assembly import (
     to_vault_instances,
     to_vault_settings,
 )
-from markdown_vault_core.vault import Vault
+from markdown_vault_core import Vault
 
 os.environ["MARKDOWN_VAULT_MCP_SOURCE_DIR"] = "/path/to/vault"
 config = ProjectConfig.from_env()

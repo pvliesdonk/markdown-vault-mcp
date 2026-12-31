@@ -4506,16 +4506,37 @@ move, because stored data would stop matching it: the state folder
 `markdown-vault-mcp`, the conflict headers `x-markdown-vault-mcp-conflict-*`,
 and PostgreSQL's `application_name`.
 
+### The library's supported names (#1436)
+
+`markdown_vault_core.__all__` is the supported surface the
+[library north star](library-north-star.md) asks for. It started from the names
+the API reference documented (account holder, 30 December 2026), and holds
+every type and exception a supported operation takes, returns or raises. The
+root imports a name's module when the name is first used (PEP 562), because
+importing the package has to stay light (next section). For type checkers it
+has the same imports under `TYPE_CHECKING`.
+
+What stays off the list:
+
+- the backend protocols, and types that only those protocols exchange, such as
+  `ParsedNote` (#2011);
+- the members that hand out an internal object, such as `Vault.path_policy`.
+  `UNSUPPORTED_MEMBERS` in `tests/fixtures/library_surface.py` names each with
+  the issue that decides on it.
+
+`tests/test_import_surface.py` compares the surface, down to parameters,
+fields, defaults and allowed values, with `tests/public_import_surface.txt`. It
+also checks that a supported signature names no unsupported type without a
+recorded reason, and that every name is documented. The server's package has no
+such list: it is an application, not a library.
+
 ### `__init__.py`: Minimal Package Root (#665, #903)
 
-The package root is the bare template skeleton — a module docstring and
-``__version__`` — with no imports and no re-exports (it conforms to the
-``fastmcp-server-template`` skeleton, #903). Library consumers import from the
-defining submodule, e.g. ``from markdown_vault_core.vault import Vault`` and
-``from markdown_vault_mcp.config import ProjectConfig``; the root no longer
-re-exports these names. (Before #903 the root re-exported them lazily via a
-PEP 562 ``__getattr__`` map; that machinery existed only to keep the rich root
-import-light and was removed with it.)
+The server's package root holds a module docstring and ``__version__``, with
+no imports and no re-exports. The library's root re-exports the supported
+names, and importing it loads none of them until one is used. (#903 had removed
+such a map, when no name at the root was supported; #1436 brought it back for
+the library.)
 
 Rationale: an eager root pulled the full dependency tree (``config`` ->
 ``fastmcp_pvl_core`` -> ``beartype``; ``frontmatter`` -> PyYAML) into *any*
@@ -4524,7 +4545,7 @@ with ``importlib.util.find_spec`` inside a sys.modules-restoring context, so
 those dependencies were imported and then purged while their process-global
 side effects (beartype's claw entry in ``sys.path_hooks``, PyYAML's cached
 single-phase-init C extension) survived, breaking every subsequent import in
-the process. A bare root stays import-light by construction: it may not
+the process. So neither root may
 import (directly or transitively) ``fastmcp_pvl_core``, ``beartype``,
 ``frontmatter``, or ``yaml``. Regression tests live in
 ``tests/test_package_imports.py``.
@@ -9889,7 +9910,7 @@ marked `small` or `medium` fails collection (#2796).
 
 ### Interfaces
 
-- The package's export surface is strict: it is guarded by
+- The library's export surface is strict: it is guarded by
   `tests/public_import_surface.txt`, and the
   [library north star](library-north-star.md) says what belongs in it.
 - Internal units are tested too, including modules with a leading

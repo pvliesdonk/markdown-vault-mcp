@@ -212,6 +212,7 @@ nav:
       - Command line: reference/cli.md
       # PROJECT-NAV-REFERENCE-START — resources, CLI, API reference (docs/reference/api/); kept across copier update
       - Python API:
+          - Supported names: reference/api/supported-names.md
           - Vault: reference/api/vault.md
           - Facets: reference/api/facets.md
           - Storage: reference/api/storage.md
