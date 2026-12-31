@@ -199,7 +199,11 @@ def register(mcp: FastMCP) -> None:
             given), frontmatter (dict:
             empty {} when section= is provided; call read(path) without
             section= to get the full document's frontmatter),
-            modified_at (Unix timestamp), etag (SHA-256 hex str or null).
+            modified_at (Unix timestamp), etag (SHA-256 hex str or null), and
+            frontmatter_error (str or null): why the note's frontmatter block
+            could not be read, such as `"line 2: mapping values are not allowed
+            in this context"`. content then still holds the whole file, block
+            included, frontmatter is empty, and there is no 'okf' dict.
             On an active OKF bundle, whole-document reads also carry
             an 'okf' dict (type, status, stale, trust_tier for recorded review
             metadata, freshness, review, review_applicability, recorded, the
@@ -243,9 +247,9 @@ def register(mcp: FastMCP) -> None:
                 refused rather than answered with the other note's content).
                 With `include_content=False`: if `section` or `revision` is
                 also given.
-            DocumentUnreadableError: If the file cannot be read or decoded, its
-                frontmatter does not parse, or it is stored in Git LFS at that
-                revision.
+            DocumentUnreadableError: If the file cannot be read or decoded, it
+                is stored in Git LFS at that revision, or section= is given and
+                the note's frontmatter does not parse.
         """
         return await asyncio.to_thread(
             read_payload,

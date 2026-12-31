@@ -296,6 +296,11 @@ class NoteContent:
             and any byte-order mark included; pass it as ``if_match`` to
             guard a write. It hashes the bytes on disk, not ``content``,
             which is decoded text. Empty for a section read.
+        frontmatter_error: Why the frontmatter block could not be read, on one
+            line, such as ``"line 2: mapping values are not allowed in this
+            context"``; ``frontmatter`` is then empty although the file has a
+            block. ``None`` for every other note and for a section read
+            (#3253).
     """
 
     path: str
@@ -305,6 +310,7 @@ class NoteContent:
     frontmatter: dict[str, Any]
     modified_at: float
     etag: str | None = None
+    frontmatter_error: str | None = None
 
 
 @dataclass

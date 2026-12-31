@@ -26,6 +26,7 @@ from markdown_vault_mcp._okf_write import okf_write_suppressed
 from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.okf import ReservedFrontmatterPolicy
 from markdown_vault_mcp.scanner import parse_frontmatter
+from markdown_vault_mcp.types import NoteContent
 from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import wait_for_writer_drain
 
@@ -70,6 +71,8 @@ class _FakeDoc:
         self.raise_on_write = False
         #: Stands in for an existing log.md: ``(body, frontmatter)`` or None.
         self.existing: tuple[str, dict[str, Any]] | None = None
+        #: Why the block of ``existing`` could not be read, as ``read`` says.
+        self.frontmatter_error: str | None = None
 
     def in_submodule(self, _path: str) -> bool:
         "Return false for a document manager without a git guard."
@@ -91,7 +94,15 @@ class _FakeDoc:
             return None
         body, metadata = self.existing
         raw = fm.dumps(fm.Post(body, **metadata)) if metadata else body
-        return type("N", (), {"content": raw, "frontmatter": metadata})()
+        return NoteContent(
+            path=_path,
+            title="Log",
+            folder="",
+            content=raw,
+            frontmatter=metadata,
+            modified_at=1.0,
+            frontmatter_error=self.frontmatter_error,
+        )
 
     def write(self, path: str, content: str, *, allow_overwrite: bool) -> None:
         assert allow_overwrite
@@ -287,6 +298,14 @@ class TestMaintainedLogFrontmatter:
         doc.existing = ("---\n# keep me\n---\n# Log\n", {})
         m.maintain("note.md", "write")
         assert doc.writes[0][1].startswith("---\n# keep me\n---\n# Log\n\n## ")
+
+    def test_a_block_that_does_not_parse_leaves_the_log_alone(self) -> None:
+        """#3253: read returns it as text; the append would cut it off."""
+        m, doc, _ = _maintainer()
+        doc.existing = ("---\ntitle: [open\n---\n# Log\n", {})
+        doc.frontmatter_error = "line 3: bad"
+        m.maintain("note.md", "write")
+        assert doc.writes == []
 
 
 # ---------------------------------------------------------------------------

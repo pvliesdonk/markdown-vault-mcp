@@ -43,6 +43,7 @@ from markdown_vault_mcp.exceptions import (
     InvalidRequestError,
     VaultUnavailableError,
 )
+from markdown_vault_mcp.managers.document import require_frontmatter
 from markdown_vault_mcp.okf import (
     OKF_LOG_TITLE,
     OKF_ROOT_INDEX_TITLE,
@@ -153,7 +154,7 @@ class OkfMigrationManager:
                 outlinks = self._link_mgr.get_outlinks(note.path)
                 if not any(link.link_type == "wikilink" for link in outlinks):
                     continue
-                note_content = self._doc_mgr.read(note.path)
+                note_content = require_frontmatter(self._doc_mgr.read(note.path))
                 if note_content is None:  # pragma: no cover - deleted mid-scan
                     continue
                 new_content, n_conv, n_skip = convert_wikilinks_to_markdown(
@@ -300,7 +301,7 @@ class OkfMigrationManager:
             created += [child.path, *child.created]
 
         index_path = f"{folder}/index.md" if folder else "index.md"
-        existing = self._doc_mgr.read(index_path)
+        existing = require_frontmatter(self._doc_mgr.read(index_path))
         existing_fm = existing.frontmatter if existing is not None else None
         preserved = bool(existing_fm) or (
             existing is not None and has_comments_only(existing.content)

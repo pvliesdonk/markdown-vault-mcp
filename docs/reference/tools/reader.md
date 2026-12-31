@@ -116,7 +116,11 @@ file including frontmatter, or the section text when section= is
 given), frontmatter (dict:
 empty {} when section= is provided; call read(path) without
 section= to get the full document's frontmatter),
-`modified_at` (Unix timestamp), etag (SHA-256 hex str or null).
+`modified_at` (Unix timestamp), etag (SHA-256 hex str or null), and
+`frontmatter_error` (str or null): why the note's frontmatter block
+could not be read, such as `"line 2: mapping values are not allowed
+in this context"`. content then still holds the whole file, block
+included, frontmatter is empty, and there is no 'okf' dict.
 On an active OKF bundle, whole-document reads also carry
 an 'okf' dict (type, status, stale, `trust_tier` for recorded review
 metadata, freshness, review, `review_applicability`, recorded, the
@@ -149,7 +153,7 @@ no 'okf' block for the same reason.
 **Outcomes and errors**
 
 - ValueError: If no file exists at the given path, the extension is not in the attachment allowlist, the file exceeds `MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB`, or the requested section heading is not found. A whole note over the size limit this server returns in one read (`MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES`) is refused; read it by `section`. With `revision`: if the vault keeps no history or the revision is unusable; if the path is an attachment; or if the history does not show the note existing at that revision (a name later reused by a different note is refused rather than answered with the other note's content). With `include_content=False`: if `section` or `revision` is also given.
-- DocumentUnreadableError: If the file cannot be read or decoded, its frontmatter does not parse, or it is stored in Git LFS at that revision.
+- DocumentUnreadableError: If the file cannot be read or decoded, it is stored in Git LFS at that revision, or section= is given and the note's frontmatter does not parse.
 
 <!-- DOMAIN-EXAMPLE-read-START -->
 Read a note:
@@ -168,11 +172,14 @@ returns
   "content": "---\ntitle: My Note\ntags: [journal]\n---\n\nThe note body.\n",
   "frontmatter": {"title": "My Note", "tags": ["journal"]},
   "modified_at": 1791052994.65,
-  "etag": "1f196a744076635e77bc55e674dcdd69a29d9d32614c516a51ced986a51aaebe"
+  "etag": "1f196a744076635e77bc55e674dcdd69a29d9d32614c516a51ced986a51aaebe",
+  "frontmatter_error": null
 }
 ```
 
 `content` is the raw file, frontmatter included. Pass `etag` as `if_match` to `write`, `edit`, `delete` or `rename` to change the note you read.
+
+When the server cannot read the note's frontmatter, `frontmatter_error` says why and `frontmatter` is empty. `content` still has the whole file. Correct the block with `edit`, and the next read has its properties.
 
 Get a file's etag without its body, for a note or an attachment of any size:
 
