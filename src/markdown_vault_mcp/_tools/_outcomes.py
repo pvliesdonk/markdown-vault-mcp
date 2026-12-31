@@ -16,7 +16,11 @@ tool under ``_tool_boundary.tool_boundary``:
   fine and to retry later, at WARNING (#1505);
 - a model change whose rebuild published nothing
   (``EmbeddingsRebuildFailedError``) tells it search by meaning is
-  unavailable for now and to retry later, at WARNING (#1946).
+  unavailable for now and to retry later, at WARNING (#1946);
+- a note whose content cannot be read as it stands, because its frontmatter
+  does not parse, it is not UTF-8, or the revision asked for holds a Git LFS
+  pointer (``DocumentUnreadableError``), tells it that calling again will not
+  help, at ERROR (#3224).
 
 :func:`maps_library_outcomes` lets a test check that every tool carries it.
 
@@ -31,11 +35,13 @@ import inspect
 import logging
 from typing import TYPE_CHECKING, Any, TypeVar
 
+import yaml
 from fastmcp.exceptions import ToolError
 
 from markdown_vault_mcp.exceptions import (
     ConcurrentModificationError,
     DocumentExistsError,
+    DocumentUnreadableError,
     EditConflictError,
     EmbeddingsNotPublishedError,
     EmbeddingsRebuildFailedError,
@@ -66,6 +72,34 @@ _CHANGE_THE_REQUEST = (
 _TRANSIENT_INDEX = frozenset({"busy", "timeout"})
 
 
+def _unreadable_content(exc: DocumentUnreadableError) -> ToolError | None:
+    """Return the ``ToolError`` for content that no retry makes readable (#3224).
+
+    Args:
+        exc: The signal, with what stopped the read as its cause, or marked
+            as a Git LFS pointer.
+
+    Returns:
+        The ``ToolError``, or ``None`` for any other cause: a file system that
+        refused the read may answer the next one, so ``tool_boundary``'s advice
+        to retry later is right there.
+    """
+    if isinstance(exc.__cause__, yaml.YAMLError):
+        problem = "its frontmatter does not parse"
+    elif isinstance(exc.__cause__, UnicodeDecodeError):
+        problem = "its text is not valid UTF-8"
+    elif exc.lfs_pointer:
+        problem = "that revision holds a Git LFS pointer in place of its text"
+    else:
+        return None
+    logger.error("document_unreadable path=%s", exc.path, exc_info=exc)
+    return ToolError(
+        f"{exc.path!r} exists, but {problem}, so the server cannot read it and "
+        "calling again will not help. Tell the user what is wrong with it.",
+        log_level=logging.ERROR,
+    )
+
+
 def outcome_error(exc: Exception) -> ToolError | None:
     """Return the ``ToolError`` a library signal maps to, or ``None``.
 
@@ -85,6 +119,8 @@ def outcome_error(exc: Exception) -> ToolError | None:
         )
     if isinstance(exc, _CHANGE_THE_REQUEST):
         return ToolError(str(exc), log_level=logging.INFO)
+    if isinstance(exc, DocumentUnreadableError):
+        return _unreadable_content(exc)
     if isinstance(exc, VaultUnavailableError):
         # The volume, or an unreadable folder, may come back by itself; the
         # message tells the model to retry later or tell the user (#1791,

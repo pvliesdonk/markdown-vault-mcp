@@ -1547,7 +1547,16 @@ boundary itself. `library_outcomes` raises each "change the request" and
 "retry shortly" `ToolError` at WARNING, as it does a `VaultUnavailableError`
 (an empty vault folder while the index holds notes, #1791, or a folder the
 store could not read in full under a generated listing, #1442), whose
-message tells the model to retry later or tell the user. Everything else reaches the boundary,
+message tells the model to retry later or tell the user. A
+`DocumentUnreadableError` caused by the note's content, frontmatter that does
+not parse, bytes that are not UTF-8 or a Git LFS pointer at a revision, becomes a `ToolError` at ERROR that
+names the problem and says that calling again will not help, and is logged as
+`document_unreadable` with the traceback (#3224). It is still the server
+failing: only the advice differs, because the content stays as it is until
+someone repairs it, and a revision never changes. As for every fault,
+FastMCP and the request-logging middleware (`tool_call_failed`) each add an
+ERROR line without a traceback. Everything else, a read the file system refused included,
+reaches the boundary,
 which logs it once as `tool_failed` at ERROR with the traceback and tells the
 model the request was fine. A tool that refuses on its own raises a library
 signal (`read`'s missing note is `DocumentNotFoundError`) or an INFO
@@ -1583,7 +1592,7 @@ operator learns why the note was left out.
 | `SummarizeTimeoutError` | `summarize()` | The summarization backend outran its per-request budget; the caller can ask for less. A subclass of `InvalidRequestError` and of `RuntimeError`, the type a timeout had before (#1608) |
 | `NoteTooLargeError` | `read()` | A whole-note read is over `max_note_read_bytes`; the caller can read by section. A subclass of `InvalidRequestError`, with its own type so `summarize()` can report the skip's reason (#1637) |
 | `None` return | `read()` | No file at the path: it escapes `source_dir`, does not exist, or is not a regular file |
-| `DocumentUnreadableError` | `read()`, revision reads | The file exists but cannot be read: a failed stat or read, invalid UTF-8, or frontmatter that does not parse. At a revision: invalid UTF-8, or a Git LFS pointer in place of the note. The cause is chained (#1608) |
+| `DocumentUnreadableError` | `read()`, revision reads | The file exists but cannot be read: a failed stat or read, invalid UTF-8, or frontmatter that does not parse. At a revision: invalid UTF-8, or a Git LFS pointer in place of the note, marked `lfs_pointer`. Any other cause is chained (#1608) |
 | `IndexUnavailableError` | Queries and mutations that need the FTS index | The index was never built or its build failed (`reason` `never_built`, `build_failed`), or waiting for a build timed out (`timeout`). The tool layer adds `busy` and `broken` for SQLite errors |
 | `StoreIncompatibleError`, `StoreCorruptError` | `search()` (semantic/hybrid mode), `get_similar()` | The stored vectors were embedded with another provider, model, variant, text format or dimension, or are corrupt, and the vault was built with `owns_index_files=False` or handed the store (`vector_store=`), so they are left as they are instead of rebuilt; only the CLI `search` builds one so. The store's own open outcome, raised as it is (#1734, #1778). Not a `ValueError`: `get_context()` and the graph view catch `StoreOpenError` explicitly to leave their similar notes and semantic edges out instead of failing |
 
