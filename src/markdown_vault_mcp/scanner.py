@@ -847,6 +847,15 @@ class LeadingBlock:
     source: str
     after: str
 
+    @property
+    def holds_only_comments(self) -> bool:
+        """Whether the block has no value but does have text, so comments.
+
+        No property says what stands there, so a tool that writes the note
+        back from its properties has to keep the block itself (#3071).
+        """
+        return self.kind == "empty" and bool(self.source.strip())
+
 
 def leading_block(text: str) -> LeadingBlock | None:
     """Read the delimited block *text* opens with, whatever it holds.

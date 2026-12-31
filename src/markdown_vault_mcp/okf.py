@@ -1572,19 +1572,24 @@ def compose_regenerated_reserved(
             exist or cannot be read.
         frontmatter: The mapping the regenerated file must carry, from
             :meth:`ReservedFrontmatterPolicy.build`, or ``None`` for a
-            body-only file.
+            body-only file. A stored block that holds only comments is
+            kept for such a file too (#3071).
         body: The regenerated body.
 
     Returns:
         The full text to write.
     """
-    if frontmatter is None:
-        return body
-    if stored is not None:
-        kept = _keep_stored_block(stored, frontmatter, body)
+    if stored is not None and (frontmatter is not None or _has_comments_only(stored)):
+        kept = _keep_stored_block(stored, frontmatter or {}, body)
         if kept is not None:
             return kept
-    return dump_note(body, frontmatter)
+    return body if frontmatter is None else dump_note(body, frontmatter)
+
+
+def _has_comments_only(stored: str) -> bool:
+    """Whether *stored* opens with a block that holds comments and no key."""
+    block = leading_block(stored)
+    return block is not None and block.holds_only_comments
 
 
 def _keep_stored_block(

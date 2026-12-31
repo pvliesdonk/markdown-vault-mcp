@@ -875,6 +875,24 @@ class TestComposeRegeneratedReserved:
         )
 
     @pytest.mark.parametrize(
+        ("frontmatter", "head"),
+        [
+            (None, "---\n# keep me\n---\n"),
+            ({"title": "Index"}, "---\n# keep me\ntitle: Index\n---\n"),
+        ],
+        ids=["no-field", "added-field"],
+    )
+    def test_a_block_with_only_comments_is_kept(
+        self, frontmatter: dict[str, str] | None, head: str
+    ) -> None:
+        """#3071: tools keep the comments when they write the file back."""
+        from markdown_vault_mcp.okf import compose_regenerated_reserved
+
+        stored = "---\n# keep me\n---\n# Old\n"
+        out = compose_regenerated_reserved(stored, frontmatter, self.BODY)
+        assert out == head + self.BODY
+
+    @pytest.mark.parametrize(
         "stored",
         [
             None,
