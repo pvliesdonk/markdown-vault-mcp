@@ -11,7 +11,7 @@ The `.deb` and `.rpm` on the [releases page](https://github.com/pvliesdonk/markd
 
 | Path | What it is | Owner |
 |---|---|---|
-| `/opt/markdown-vault-mcp/venv` | The server, installed from PyPI at the package's own version (a release candidate installs the wheel attached to its GitHub release) | root |
+| `/opt/markdown-vault-mcp/venv` | The server, installed from PyPI at the package's own version (a release candidate installs the wheels attached to its GitHub release) | root |
 | `/usr/lib/systemd/system/markdown-vault-mcp.service` | The unit | root |
 | `/etc/markdown-vault-mcp/env.example` | Every variable, commented out, generated from the server's configuration surface; replaced by an upgrade | root |
 | `/etc/markdown-vault-mcp/env` | Your configuration, copied from `env.example` on first install, readable by root only (`600`), never touched by an upgrade | root |

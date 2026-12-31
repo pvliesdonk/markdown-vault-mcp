@@ -460,7 +460,7 @@ jobs:
           verbose: true
 
   publish-pypi:
-    needs: [build, release]
+    needs: [build, release, publish-pypi-core]
     # Every release, rc included.  PyPI versions are immutable and unordered,
     # so a backport patch from an old release/X.Y publishes too: installers
     # pinned below a newer major are exactly who a backport serves.

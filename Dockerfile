@@ -52,11 +52,13 @@ ARG DEBUG=false
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
     --mount=type=bind,source=uv.lock,target=uv.lock \
-    uv sync --frozen --no-install-project --no-dev --extra all \
+    --mount=type=bind,source=packages/markdown-vault-core/pyproject.toml,target=packages/markdown-vault-core/pyproject.toml \
+    uv sync --frozen --no-install-workspace --no-dev --extra all \
         $( case "$DEBUG" in [Tt][Rr][Uu][Ee]|1|[Yy][Ee][Ss]|[Oo][Nn]) echo "--extra debug" ;; esac )
 
 # Copy source and install project.
 COPY pyproject.toml uv.lock README.md /app/
+COPY packages/ /app/packages/
 COPY src/ /app/src/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --extra all \

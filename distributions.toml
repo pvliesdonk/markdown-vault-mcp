@@ -27,7 +27,7 @@ artifacts = []
 [[distribution]]
 name = "markdown-vault-mcp"
 project = "pyproject.toml"
-depends-on = []
+depends-on = ["markdown-vault-core"]
 manifests = [
   "server.json",
   ".claude-plugin/plugin/.claude-plugin/plugin.json",

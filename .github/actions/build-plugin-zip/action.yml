@@ -1,18 +1,19 @@
 name: Build plugin zip
 description: >
   Pack the Claude Code plugin directory into a self-contained .zip release
-  asset.  The project's own wheel is vendored into wheels/ and the plugin's
-  .mcp.json is repinned to launch it from ${CLAUDE_PLUGIN_ROOT}, so the zip
-  carries its own code instead of pointing at a PyPI version.  That is what
+  asset.  The project's own wheels, one for each distribution in
+  distributions.toml, are vendored into wheels/ and the plugin's .mcp.json is
+  repinned to launch from them in ${CLAUDE_PLUGIN_ROOT}, so the zip carries
+  its own code instead of pointing at a PyPI version.  That is what
   lets an rc or an edge build be installed and tested: `claude --plugin-url
   <zip>` loads it for one session with no marketplace entry and no install
   record.  Shared by build-release.yml (a release and its
   rehearsal) and unstable.yml, so edge cannot drift from what a real
   release executes.
 
-  Only the wheel is vendored.  Its dependencies still resolve from PyPI at
+  Nothing else is vendored.  Third-party dependencies still resolve from PyPI at
   launch, which keeps the zip small and platform-agnostic — the project's
-  own wheel is pure Python, while the dependency tree reaches compiled
+  own wheels are pure Python, while the dependency tree reaches compiled
   wheels through pydantic-core and could not ship in one cross-platform
   archive.
 
@@ -58,12 +59,14 @@ runs:
       with:
         version: "0.14"
 
-    - name: Build the wheel to vendor
+    - name: Build the wheels to vendor
       if: steps.detect.outputs.present == 'true'
       shell: bash
-      run: uv build --wheel --out-dir build/plugin-wheel
+      run: |
+        python3 scripts/distributions.py projects | xargs -n1 dirname |
+          xargs -n1 uv build --wheel --out-dir build/plugin-wheels
 
-    - name: Stage the plugin and vendor the wheel
+    - name: Stage the plugin and vendor the wheels
       if: steps.detect.outputs.present == 'true'
       shell: bash
       env:
@@ -75,7 +78,7 @@ runs:
         # verbatim so a project that added skills/, agents/ or hooks/ inside
         # it ships them too.
         cp -a .claude-plugin/plugin/. build/plugin/
-        cp build/plugin-wheel/*.whl build/plugin/wheels/
+        cp build/plugin-wheels/*.whl build/plugin/wheels/
         python3 .github/actions/build-plugin-zip/vendor.py build/plugin "$VERSION"
 
     - name: Pack

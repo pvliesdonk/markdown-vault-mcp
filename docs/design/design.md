@@ -9637,7 +9637,8 @@ four steps, each waiting for the one before:
    those jobs with `distributions.toml`. One job for all would use the
    publish action twice, which it does not support, and GitHub does not
    guarantee the order of a matrix.
-   `publish-pypi-core` uploads the library and `publish-pypi` the server. Both
+   `publish-pypi-core` uploads the library, and `publish-pypi` then the server,
+   which requires the library at exactly its own version. Both
    stay in `release.yml` itself, because PyPI does not accept
    a [reusable workflow](https://docs.pypi.org/trusted-publishers/troubleshooting/)
    as a trusted publisher.
@@ -9673,7 +9674,7 @@ What the build checks:
 | --- | --- |
 | Wheel and `sdist` | `twine check` with the version the pinned PyPI publisher bundles (`scripts/check_publishable.sh`, which CI runs too); the wheels are installed with the locked dependencies and the command started, in a job that hands over no files |
 | Desktop bundle | The `build-mcpb` composite renders the version into the manifest, validates, packs and inspects the bundle; `packaging/pre-release-checks.sh` asserts the plugin manifests and the vault screen |
-| Plugin zip | The `build-plugin-zip` composite vendors the wheel and verifies the packed zip |
+| Plugin zip | The `build-plugin-zip` composite vendors the wheel of every distribution and verifies that the packed zip launches from them |
 | Linux packages | Name, service unit and the version in the post-install script are read from the package. They are not installed: the script installs a version that is not published yet |
 | Docker image | Built for both platforms into one OCI archive, and each platform's image is started |
 | Documentation | `mkdocs build --strict`; hands over no files |

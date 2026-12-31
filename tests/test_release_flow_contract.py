@@ -2895,8 +2895,11 @@ def test_github_assets_attach_to_prereleases_too() -> None:
     postinstall = (REPO_ROOT / "packaging" / "scripts" / "postinstall.sh").read_text(
         encoding="utf-8"
     )
+    for distribution in load(REPO_ROOT / "distributions.toml"):
+        wheel = f"{distribution.name.replace('-', '_')}-${{canonical}}-py3-none-any.whl"
+        assert f"${{release}}/{wheel}" in postinstall
     assert "*-rc.*" in postinstall and "releases/download" in postinstall, (
-        "an rc package's postinstall must install the wheel from the"
+        "an rc package's postinstall must install the wheels from the"
         " version's own GitHub release: the .deb/.rpm candidate then"
         " installs from the same immutable per-version channel it shipped"
         " in, independently of whether that rc's PyPI publish landed"

@@ -40,16 +40,19 @@ EXTRAS="[all]"
 if [ -n "$PKG_VERSION" ]; then
     case "$PKG_VERSION" in
         *-rc.*)
-            # Install the wheel attached to this version's own GitHub
-            # release. rc wheels do reach PyPI, but the .deb/.rpm shipped
-            # in that release then installs from the same immutable
-            # per-version channel it came from, so a candidate package
-            # stays installable independently of its PyPI publish. The
-            # wheel filename carries the PEP 440 canonical spelling
-            # (-rc.N -> rcN).
+            # Install the wheels attached to this version's own GitHub
+            # release: the server's and the library's, which the server
+            # requires at exactly its own version. rc wheels do reach PyPI,
+            # but the .deb/.rpm shipped in that release then installs from
+            # the same immutable per-version channel it came from, so a
+            # candidate package stays installable independently of its PyPI
+            # publish. The wheel filename carries the PEP 440 canonical
+            # spelling (-rc.N -> rcN).
             canonical="$(printf '%s' "$PKG_VERSION" | sed 's/-rc\./rc/')"
+            release="https://github.com/pvliesdonk/markdown-vault-mcp/releases/download/v${PKG_VERSION}"
             "${VENV_DIR}/bin/pip" install --quiet \
-                "markdown-vault-mcp${EXTRAS} @ https://github.com/pvliesdonk/markdown-vault-mcp/releases/download/v${PKG_VERSION}/markdown_vault_mcp-${canonical}-py3-none-any.whl"
+                "markdown-vault-core @ ${release}/markdown_vault_core-${canonical}-py3-none-any.whl" \
+                "markdown-vault-mcp${EXTRAS} @ ${release}/markdown_vault_mcp-${canonical}-py3-none-any.whl"
             ;;
         *)
             "${VENV_DIR}/bin/pip" install --quiet "markdown-vault-mcp${EXTRAS}==${PKG_VERSION}"

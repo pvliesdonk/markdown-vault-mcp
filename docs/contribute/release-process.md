@@ -54,8 +54,9 @@ explains it.
    design). `publish-docs` runs last, for every stable release: it waits
    for PyPI, Docker and the GitHub assets, so the site moves to the new
    version only once people can install it.
-   `publish-claude-plugin` waits for PyPI, and `publish-registry` for PyPI
-   and Docker.
+   `publish-pypi` waits for `publish-pypi-core`, because the server
+   requires the library at the same version. `publish-claude-plugin`
+   waits for PyPI, and `publish-registry` for PyPI and Docker.
 6. **If the release was cut from a `release/X.Y` branch**, expect the
    automated pull request that ports the release back to `main`, and
    merge it with a merge commit. See
@@ -149,11 +150,11 @@ came up with `/plugin`, or from the shell:
 claude --plugin-url <url> plugin details markdown-vault-mcp
 ```
 
-The zip carries its own wheel and launches it from `${CLAUDE_PLUGIN_ROOT}`,
-so it works at versions no index serves: every candidate, and the `edge`
-build, whose constant `0.0.0-dev` could never be published. Its
-dependencies still resolve normally at launch, so the machine needs network
-access the first time the server starts.
+The zip carries the server's and the library's wheels and launches from them
+in `${CLAUDE_PLUGIN_ROOT}`, so it works at versions no index serves: every
+candidate, and the `edge` build, whose constant `0.0.0-dev` could never be
+published. Third-party dependencies still resolve normally at launch, so the
+machine needs network access the first time the server starts.
 
 The marketplace entry is the other half of the channel and works
 differently: it is a thin pointer that installs `markdown-vault-mcp` from PyPI,

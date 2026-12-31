@@ -82,6 +82,9 @@ dependencies = [
     # imports it directly; no floor, fastmcp owns the version.
     "httpx2",
     # PROJECT-DEPS-START — add domain dependencies below; kept across copier update
+    # The vault library, released with this package at the same version. The
+    # release moves the pin (scripts/stamp_manifests.py).
+    "markdown-vault-core==8.0.0",
     # fetch tells the remote site's HTTP errors apart from a server fault (#1608).
     "httpx>=0.25",
     "python-frontmatter>=1.0",
@@ -197,6 +200,9 @@ build-backend = "hatchling.build"
 # The distributions of this repository share one uv.lock and one environment.
 [tool.uv.workspace]
 members = ["packages/*"]
+
+[tool.uv.sources]
+markdown-vault-core = { workspace = true }
 
 [tool.uv]
 # PROJECT-UV-START — project-owned uv settings; kept across copier update.  The
