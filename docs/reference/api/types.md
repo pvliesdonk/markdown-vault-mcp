@@ -132,6 +132,10 @@ Both types name a revision in `revision`, the value `reader.read_revision()` and
 
 ::: markdown_vault_core.OkfLogResult
 
+::: markdown_vault_core.OkfLogRepairPreview
+
+::: markdown_vault_core.OkfLogRepairResult
+
 ::: markdown_vault_core.FolderNavigation
 
 ::: markdown_vault_core.NavigationEntry

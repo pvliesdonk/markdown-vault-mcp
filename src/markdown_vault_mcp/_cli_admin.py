@@ -19,7 +19,7 @@ from markdown_vault_mcp.config import _ENV_PREFIX
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from markdown_vault_core._okf_log_repair import LogRepairPreview
+    from markdown_vault_core import OkfLogRepairPreview
 
 
 def register_admin_commands(
@@ -97,7 +97,7 @@ def repair_log(
     since identical blocks can be written on purpose. Applying keeps the
     complete original as log.md.frontmatter-repair.bak beside the log.
     """
-    from markdown_vault_core.exceptions import MarkdownMCPError
+    from markdown_vault_core import MarkdownMCPError
 
     try:
         if apply is None:
@@ -109,7 +109,7 @@ def repair_log(
         raise typer.Exit(1) from exc
 
 
-def _preview(path: str, source_dir: str | None) -> LogRepairPreview:
+def _preview(path: str, source_dir: str | None) -> OkfLogRepairPreview:
     """Build a vault that writes nothing and preview the repair of *path*.
 
     The index stays in memory and Git settings are ignored, so a preview runs
@@ -124,7 +124,7 @@ def _preview(path: str, source_dir: str | None) -> LogRepairPreview:
         built.close()
 
 
-def _print_preview(preview: LogRepairPreview, source_dir: str | None) -> None:
+def _print_preview(preview: OkfLogRepairPreview, source_dir: str | None) -> None:
     """Print the exact removal and the command that applies it, quoted to paste."""
     import shlex
 
@@ -155,8 +155,10 @@ def _apply(path: str, source_dir: str | None, etag: str) -> None:
         typer.Exit: With code 1 when the log changed since the preview, or the
             repair stopped part-way.
     """
-    from markdown_vault_core._okf_log_repair import LogRepairInterrupted
-    from markdown_vault_core.exceptions import ConcurrentModificationError
+    from markdown_vault_core import (
+        ConcurrentModificationError,
+        OkfLogRepairInterruptedError,
+    )
     from markdown_vault_mcp.cli import _build_owning_vault
 
     built = _build_owning_vault("admin repair-log", source_dir)
@@ -169,7 +171,7 @@ def _apply(path: str, source_dir: str | None, etag: str) -> None:
             err=True,
         )
         raise typer.Exit(1) from exc
-    except LogRepairInterrupted as exc:
+    except OkfLogRepairInterruptedError as exc:
         typer.echo(f"ERROR: {exc} Cause: {exc.__cause__}", err=True)
         raise typer.Exit(1) from exc
     finally:

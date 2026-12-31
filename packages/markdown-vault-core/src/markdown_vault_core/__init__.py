@@ -18,6 +18,11 @@ if TYPE_CHECKING:
     from markdown_vault_core._identity import (
         change_author,
     )
+    from markdown_vault_core._okf_log_repair import (
+        OkfLogRepairInterruptedError,
+        OkfLogRepairPreview,
+        OkfLogRepairResult,
+    )
     from markdown_vault_core.citations import (
         Citation,
         CitationReport,
@@ -259,6 +264,9 @@ __all__ = [
     "OkfConvertResult",
     "OkfFinding",
     "OkfIndexResult",
+    "OkfLogRepairInterruptedError",
+    "OkfLogRepairPreview",
+    "OkfLogRepairResult",
     "OkfLogResult",
     "OkfRetrievalPolicy",
     "OllamaProvider",
@@ -400,6 +408,9 @@ _DEFINED_IN = {
     "OkfConvertResult": "okf",
     "OkfFinding": "okf",
     "OkfIndexResult": "okf",
+    "OkfLogRepairInterruptedError": "_okf_log_repair",
+    "OkfLogRepairPreview": "_okf_log_repair",
+    "OkfLogRepairResult": "_okf_log_repair",
     "OkfLogResult": "okf",
     "OkfRetrievalPolicy": "okf",
     "OllamaProvider": "providers",

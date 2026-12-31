@@ -355,7 +355,8 @@ stamp is added. On systems that enforce Unix file modes, only the account
 that ran the command can read the recovery file. It is not indexed as a note.
 In a Git-backed vault both files are committed like any other write. Keep the
 recovery file until you have checked the result. The same preview and apply
-are available to library callers as `Vault.writer.okf_preview_log_repair` and
+are [available to library callers](../reference/api/facets.md#repairing-an-okf-log)
+as `Vault.writer.okf_preview_log_repair` and
 `Vault.writer.okf_apply_log_repair`. Both return a frozen dataclass. In 8.x
 they returned `pydantic` models: replace `result.model_dump()` with
 `dataclasses.asdict(result)`.

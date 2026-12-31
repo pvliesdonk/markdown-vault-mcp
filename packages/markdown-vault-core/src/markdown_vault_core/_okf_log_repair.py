@@ -17,6 +17,7 @@ from markdown_vault_core._yaml12 import load_yaml
 from markdown_vault_core.exceptions import (
     ConcurrentModificationError,
     InvalidRequestError,
+    MarkdownMCPError,
 )
 from markdown_vault_core.hashing import compute_etag
 
@@ -32,8 +33,22 @@ _REVIEW = (
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class LogRepairPreview:
-    """Read-only candidate evidence for an operator to review."""
+class OkfLogRepairPreview:
+    """What repairing a log would remove, for a person to review (#1403).
+
+    Attributes:
+        path: Vault-relative path of the log.
+        etag: The etag of the log as it was read. Applying the repair takes it.
+        status: ``"review_required"`` when there is something to remove, else
+            ``"no_candidate"``; the fields below then keep their defaults.
+        explanation: What to look at before applying, or why there is nothing
+            to remove.
+        new_etag: The etag the repaired log would have.
+        removal_start: Offset of the first byte to remove.
+        removal_end: Offset just past the last byte to remove.
+        removed_blocks: How many repeated frontmatter blocks that is.
+        removal_text: The exact text to remove.
+    """
 
     path: str
     etag: str
@@ -47,8 +62,16 @@ class LogRepairPreview:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class LogRepairResult:
-    """Completed splice and the location of its retained complete original."""
+class OkfLogRepairResult:
+    """What a repair did, and where the original log is kept.
+
+    Attributes:
+        path: Vault-relative path of the log.
+        etag: The etag of the repaired log.
+        recovery_path: Vault-relative path of the complete original.
+        original_etag: The etag the log had before.
+        removed_blocks: How many repeated frontmatter blocks were removed.
+    """
 
     path: str
     etag: str
@@ -57,8 +80,17 @@ class LogRepairResult:
     removed_blocks: int
 
 
-class LogRepairInterrupted(RuntimeError):
-    """A repair stopped after attempting retention; inspection precedes retry."""
+class OkfLogRepairInterruptedError(MarkdownMCPError, RuntimeError):
+    """Raised when the repair of a log stops part-way.
+
+    Nothing is rolled back. Inspect the log and the copy of the original
+    before trying again. The original error is the ``__cause__``.
+
+    Attributes:
+        recovery_path: Vault-relative path of the copy of the original, which
+            may be complete, partial or absent.
+        target_may_have_changed: Whether the log itself may have changed.
+    """
 
     def __init__(self, recovery_path: str, *, target_may_have_changed: bool) -> None:
         """Describe the retained evidence without claiming rollback.
@@ -101,7 +133,7 @@ def _unit_length(data: bytes) -> int:
     return match.end() if isinstance(mapping, dict) else 0
 
 
-def preview_log_repair(path: str, original: bytes) -> LogRepairPreview:
+def preview_log_repair(path: str, original: bytes) -> OkfLogRepairPreview:
     """Propose removing only an immediate run of identical historical units.
 
     Args:
@@ -112,7 +144,7 @@ def preview_log_repair(path: str, original: bytes) -> LogRepairPreview:
         Candidate evidence to review, or an explanation that there is none.
     """
     etag = compute_etag(original)
-    absent = LogRepairPreview(
+    absent = OkfLogRepairPreview(
         path=path,
         etag=etag,
         explanation="No supported adjacent duplicate run. Keep the file unchanged; "
@@ -132,7 +164,7 @@ def preview_log_repair(path: str, original: bytes) -> LogRepairPreview:
         return absent
     removal = original[start:end]
     new_etag = compute_etag(original[:start] + original[end:])
-    return LogRepairPreview(
+    return OkfLogRepairPreview(
         path=path,
         etag=etag,
         status="review_required",
@@ -145,7 +177,7 @@ def preview_log_repair(path: str, original: bytes) -> LogRepairPreview:
     )
 
 
-def require_reviewed(preview: LogRepairPreview, reviewed_etag: str) -> None:
+def require_reviewed(preview: OkfLogRepairPreview, reviewed_etag: str) -> None:
     """Require that the operator reviewed this exact proposal.
 
     The proposal is a pure function of the path and the snapshot bytes, so the

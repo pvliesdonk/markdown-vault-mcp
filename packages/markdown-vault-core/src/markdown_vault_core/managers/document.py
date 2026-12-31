@@ -30,9 +30,9 @@ from markdown_vault_core._commit_scope import (
 )
 from markdown_vault_core._okf_log_repair import (
     LogRepairCollision,
-    LogRepairInterrupted,
-    LogRepairPreview,
-    LogRepairResult,
+    OkfLogRepairInterruptedError,
+    OkfLogRepairPreview,
+    OkfLogRepairResult,
     preview_log_repair,
     require_reviewed,
     retain_original,
@@ -523,7 +523,7 @@ class DocumentManager:
             raise DocumentUnreadableError(path, str(exc)) from exc
         return abs_path, original
 
-    def okf_preview_log_repair(self, path: str) -> LogRepairPreview:
+    def okf_preview_log_repair(self, path: str) -> OkfLogRepairPreview:
         """Preview one legacy log repair without changing files.
 
         Args:
@@ -536,7 +536,7 @@ class DocumentManager:
             _, original = self._log_repair_snapshot(path)
             return preview_log_repair(path, original)
 
-    def okf_apply_log_repair(self, path: str, *, etag: str) -> LogRepairResult:
+    def okf_apply_log_repair(self, path: str, *, etag: str) -> OkfLogRepairResult:
         """Apply a reviewed splice after retaining the complete original.
 
         Args:
@@ -550,7 +550,7 @@ class DocumentManager:
             ConcurrentModificationError: The log changed since that preview.
             InvalidRequestError: No candidate remains, or the recovery path
                 is occupied.
-            LogRepairInterrupted: Retention or a later step failed; inspect before retry.
+            OkfLogRepairInterruptedError: Retention or a later step failed; inspect before retry.
         """
         self.ensure_writable()
         with self.write_scope():
@@ -578,10 +578,10 @@ class DocumentManager:
             except LogRepairCollision:
                 raise
             except Exception as exc:
-                raise LogRepairInterrupted(
+                raise OkfLogRepairInterruptedError(
                     recovery_path, target_may_have_changed=target_attempted
                 ) from exc
-            return LogRepairResult(
+            return OkfLogRepairResult(
                 path=path,
                 etag=compute_etag(repaired),
                 recovery_path=recovery_path,

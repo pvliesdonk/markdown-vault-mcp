@@ -54,6 +54,8 @@ outside the vault or a heading the document does not have. It is also a
 ::: markdown_vault_core.ConcurrentModificationError
 
 ::: markdown_vault_core.FolderMoveInterruptedError
+
+::: markdown_vault_core.OkfLogRepairInterruptedError
 <!-- vale on -->
 
 ## Access Errors

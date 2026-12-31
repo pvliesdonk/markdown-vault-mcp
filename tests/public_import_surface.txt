@@ -353,6 +353,23 @@ OkfIndexResult.created: tuple[str, ...] = ()
 OkfIndexResult.entries: int
 OkfIndexResult.frontmatter_preserved: bool
 OkfIndexResult.path: str
+OkfLogRepairInterruptedError(MarkdownMCPError, RuntimeError)
+OkfLogRepairPreview
+OkfLogRepairPreview.etag: str
+OkfLogRepairPreview.explanation: str
+OkfLogRepairPreview.new_etag: str | None = None
+OkfLogRepairPreview.path: str
+OkfLogRepairPreview.removal_end: int = 0
+OkfLogRepairPreview.removal_start: int = 0
+OkfLogRepairPreview.removal_text: str = ''
+OkfLogRepairPreview.removed_blocks: int = 0
+OkfLogRepairPreview.status: Literal['no_candidate', 'review_required'] = 'no_candidate'
+OkfLogRepairResult
+OkfLogRepairResult.etag: str
+OkfLogRepairResult.original_etag: str
+OkfLogRepairResult.path: str
+OkfLogRepairResult.recovery_path: str
+OkfLogRepairResult.removed_blocks: int
 OkfLogResult
 OkfLogResult.dates: int
 OkfLogResult.path: str
@@ -683,8 +700,10 @@ WriterFacet.check_target(path: str, argument: str = 'path') -> str
 WriterFacet.delete(path: str, if_match: str | None = None) -> DeleteResult
 WriterFacet.edit(path: str, old_text: str | None = None, new_text: str = '', if_match: str | None = None, line_start: int | None = None, line_end: int | None = None, *, report_unresolved_links: bool = False) -> EditResult
 WriterFacet.move_folder(old_dir: str, new_dir: str) -> MoveFolderResult
+WriterFacet.okf_apply_log_repair(path: str, *, etag: str) -> OkfLogRepairResult
 WriterFacet.okf_convert_links(*, folder: str | None = None) -> OkfConvertResult
 WriterFacet.okf_generate_index(*, folder: str = '') -> OkfIndexResult
+WriterFacet.okf_preview_log_repair(path: str) -> OkfLogRepairPreview
 WriterFacet.okf_seed_log(*, folder: str = '') -> OkfLogResult
 WriterFacet.preview_replace(request: ReplaceRequest) -> ReplacePreview
 WriterFacet.refuse_generated_listing(path: str, argument: str = 'path') -> None

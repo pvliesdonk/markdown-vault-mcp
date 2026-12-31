@@ -1064,7 +1064,9 @@ through the deliberate operation below.
 The repair is an operator command, `markdown-vault-mcp admin repair-log`, over
 library methods on `Vault.writer`. It is not an MCP tool: a one-off historical
 repair does not earn permanent tool surface, and the review it needs is a
-person reading the exact bytes, which a CLI run provides directly.
+person reading the exact bytes, which a CLI run provides directly. The methods
+and the types they return and raise are on the library's supported list
+(#3200), so another program can offer the same review.
 
 `okf_preview_log_repair(path)` reads one bounded raw UTF-8 snapshot of a
 vault-relative `log.md`. It recognizes an opening YAML mapping delimited by

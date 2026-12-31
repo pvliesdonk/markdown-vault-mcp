@@ -12,10 +12,10 @@ from typing import TYPE_CHECKING
 import pytest
 from typer.testing import CliRunner
 
-from markdown_vault_core._okf_log_repair import (
-    LogRepairInterrupted,
-    LogRepairPreview,
-    LogRepairResult,
+from markdown_vault_core import (
+    OkfLogRepairInterruptedError,
+    OkfLogRepairPreview,
+    OkfLogRepairResult,
 )
 from markdown_vault_core.exceptions import (
     ConcurrentModificationError,
@@ -43,9 +43,9 @@ def _repair(*args: str) -> Result:
     return CliRunner().invoke(app, ["admin", "repair-log", *args])
 
 
-def _candidate(blocks: int = 2) -> LogRepairPreview:
+def _candidate(blocks: int = 2) -> OkfLogRepairPreview:
     """A preview that proposes to remove *blocks* blocks."""
-    return LogRepairPreview(
+    return OkfLogRepairPreview(
         path=_LOG,
         etag="e1",
         status="review_required",
@@ -108,8 +108,8 @@ class TestThePreview:
     def test_a_log_without_a_repeat_needs_no_repair(
         self, built_vault: BuiltVault
     ) -> None:
-        built_vault.vault.writer.okf_preview_log_repair.return_value = LogRepairPreview(
-            path=_LOG, etag="e1", explanation="No repeat."
+        built_vault.vault.writer.okf_preview_log_repair.return_value = (
+            OkfLogRepairPreview(path=_LOG, etag="e1", explanation="No repeat.")
         )
         result = _repair(_LOG)
         assert result.exit_code == 0, result.output
@@ -123,7 +123,7 @@ class TestTheRepair:
         self, built_vault: BuiltVault, blocks: int, said: str
     ) -> None:
         apply = built_vault.vault.writer.okf_apply_log_repair
-        apply.return_value = LogRepairResult(
+        apply.return_value = OkfLogRepairResult(
             path=_LOG,
             etag="e2",
             recovery_path=f"guides/{_BACKUP}",
@@ -156,7 +156,7 @@ class TestTheRepair:
     def test_a_repair_that_stopped_halfway_says_why(
         self, built_vault: BuiltVault
     ) -> None:
-        stopped = LogRepairInterrupted(
+        stopped = OkfLogRepairInterruptedError(
             f"guides/{_BACKUP}", target_may_have_changed=True
         )
         stopped.__cause__ = OSError("disk full")

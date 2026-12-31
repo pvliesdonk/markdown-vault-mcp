@@ -17,8 +17,6 @@ UNSUPPORTED_MEMBERS = {
     "Vault.conventions": "#2020",
     "Vault.okf": "#2020",
     "Vault.path_policy": "#2020",
-    "WriterFacet.okf_apply_log_repair": "#3200",
-    "WriterFacet.okf_preview_log_repair": "#3200",
 }
 
 #: Supported classes of which only some members are supported: the rest is the
