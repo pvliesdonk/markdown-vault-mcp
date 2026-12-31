@@ -307,9 +307,48 @@ async def test_the_preview_gets_the_note(stub_tools: StubTools) -> None:
         "title": "B",
         "frontmatter": {"k": "v"},
         "content": "---\nk: v\n---\ntext",
+        "body": "text",
         "modified_at": 2.5,
     }
     assert reader.mock_calls == [call.read("n/b.md")]
+
+
+@pytest.mark.parametrize(
+    ("content", "body"),
+    [
+        pytest.param("---\n- a\n---\nB\n", "---\n- a\n---\nB\n", id="a list (#3071)"),
+        pytest.param("---\nHi\n---\nB\n", "---\nHi\n---\nB\n", id="a sentence (#3071)"),
+        pytest.param("---\n---\nB\n", "B\n", id="nothing"),
+        pytest.param("\ufeff---\r\nx: 1\r\n---\r\nB", "B", id="properties, CRLF"),
+        pytest.param("--- \nx: 1\n---\nB", "--- \nx: 1\n---\nB", id="no block"),
+    ],
+)
+async def test_the_preview_draws_what_is_not_frontmatter(
+    stub_tools: StubTools, content: str, body: str
+) -> None:
+    stub_tools.vault.reader.read.return_value = NoteContent(
+        "b.md", "B", "", content, {}, 2.5
+    )
+    answer = await _answer(stub_tools, "vault_read", path="b.md")
+    assert answer["body"] == body
+    assert "unread_frontmatter" not in answer
+
+
+async def test_the_preview_gets_an_unreadable_block_apart(
+    stub_tools: StubTools,
+) -> None:
+    """With the reason, so the page can show both above the text (#3223)."""
+    block = "---\ntitle: a: b\n---\n"
+    stub_tools.vault.reader.read.return_value = NoteContent(
+        "b.md", "b", "", f"{block}\nB\n", {}, 2.5, frontmatter_error="line 2: no"
+    )
+    answer = await _answer(stub_tools, "vault_read", path="b.md")
+    assert answer["body"] == "B\n"
+    assert answer["unread_frontmatter"] == {
+        "reason": "line 2: no",
+        "source": "---\ntitle: a: b\n---",
+    }
+    assert answer["content"] == f"{block}\nB\n"
 
 
 async def test_the_preview_of_a_missing_note_is_null(stub_tools: StubTools) -> None:

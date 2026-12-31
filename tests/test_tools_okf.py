@@ -147,7 +147,7 @@ def _structured(result: Any) -> dict[str, Any]:
 
 
 _MIGRATION_TOOLS = {"okf_convert_links", "okf_generate_index", "okf_seed_log"}
-_APP_READ_KEYS = {"path", "title", "frontmatter", "content", "modified_at"}
+_APP_READ_KEYS = {"path", "title", "frontmatter", "content", "body", "modified_at"}
 _APP_CONTEXT_KEYS = {
     "path",
     "title",
