@@ -1982,8 +1982,9 @@ def append_okf_verification(text: str, *, subject: str, now: _dt.datetime) -> st
 
     The core transform of ``WriterFacet.okf_record_review`` (design §6): records
     an attributable human attestation, promoting the note's trust tier to
-    ``human-reviewed`` when the entry is current (OKF 0.3 §5.3; not when ``generated`` is
-    present without a usable ``at``, see :func:`derive_trust_tier`).
+    ``human-reviewed`` when the entry is current (OKF 0.3 §5.3; not when
+    ``generated`` is present without a usable ``at``, see
+    :func:`derive_trust_tier`).
     Only ``verified`` is rewritten; every other line of the block and the
     body keep their bytes (OKF 0.3 §4, #2419). A new ``verified`` field
     appends; an existing field retains its slot. The entry keeps the
