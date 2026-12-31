@@ -13,7 +13,7 @@ import time
 
 import pytest
 
-from markdown_vault_mcp.scanner import (
+from markdown_vault_core.scanner import (
     extract_section,
     list_section_headings,
     note_body,

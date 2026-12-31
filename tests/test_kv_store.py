@@ -14,9 +14,9 @@ from key_value.aio.stores.filetree import FileTreeStore
 from key_value.aio.stores.memory import MemoryStore
 from key_value.aio.wrappers.prefix_collections import PrefixCollectionsWrapper
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp._kv_store import build_kv_store
 from markdown_vault_mcp.config_sections.server import ServerConfig
-from markdown_vault_mcp.exceptions import ConfigurationError
 
 # NFKC-normalising host, so ``urlparse`` raises with the netloc in its message.
 # A constant, because Python 3.13+ tracebacks quote the call's source lines.

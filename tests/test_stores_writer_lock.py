@@ -20,15 +20,15 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     StoreBusyError,
     StoreCorruptError,
     StoreUnavailableError,
 )
-from markdown_vault_mcp.stores import _writer_lock
-from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
-from markdown_vault_mcp.stores.sqlite_vectors import SqliteVectorBackend
-from markdown_vault_mcp.types import ANY_TOKEN
+from markdown_vault_core.stores import _writer_lock
+from markdown_vault_core.stores.numpy_sidecar import NumpySidecarBackend
+from markdown_vault_core.stores.sqlite_vectors import SqliteVectorBackend
+from markdown_vault_core.types import ANY_TOKEN
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.vector_store_contract import IDENT, doc
 
@@ -44,8 +44,8 @@ _HOLDER = textwrap.dedent(
     """
     import sys
     from pathlib import Path
-    from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
-    from markdown_vault_mcp.stores.sqlite_vectors import SqliteVectorBackend
+    from markdown_vault_core.stores.numpy_sidecar import NumpySidecarBackend
+    from markdown_vault_core.stores.sqlite_vectors import SqliteVectorBackend
     from tests.fixtures.vector_store_contract import IDENT
     backend = {"numpy": NumpySidecarBackend, "sqlite": SqliteVectorBackend}[sys.argv[1]]
     store = backend().open(Path(sys.argv[2]), IDENT)
@@ -193,7 +193,7 @@ def test_an_unlockable_directory_writes_as_before(
     folder.mkdir()
     folder.chmod(0o555)
     try:
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.stores"):
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_core.stores"):
             store = _backend(name).open(folder / "emb", IDENT)
         assert store.count == 0
         store.close()
@@ -212,7 +212,7 @@ def test_without_supported_api_the_writer_proceeds(
 ) -> None:
     monkeypatch.setattr(_writer_lock, "fcntl", None)
     monkeypatch.setattr(_writer_lock, "msvcrt", None)
-    with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.stores"):
+    with caplog.at_level(logging.DEBUG, logger="markdown_vault_core.stores"):
         _backend(name).open(base, IDENT).close()
     reasons = [
         r.args[1] for r in caplog.records if r.msg.startswith("writer_lock_skipped")
@@ -255,7 +255,7 @@ def test_a_file_system_without_locks_writes_as_before(
         raise OSError(errno.ENOLCK, "no locks available")
 
     monkeypatch.setattr(_writer_lock.fcntl, "flock", no_locks)
-    with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.stores"):
+    with caplog.at_level(logging.DEBUG, logger="markdown_vault_core.stores"):
         _backend(name).open(base, IDENT).close()
     assert [
         r.args[1] for r in caplog.records if r.msg.startswith("writer_lock_skipped")
@@ -274,7 +274,7 @@ def test_a_holder_that_wrote_no_pid_is_named_generically(name: str, base: Path) 
 def test_a_fresh_open_that_fails_releases_the_lock(
     base: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from markdown_vault_mcp.stores import numpy_sidecar
+    from markdown_vault_core.stores import numpy_sidecar
 
     def refused(_base: Path) -> int:
         raise PermissionError("stat refused")
@@ -302,7 +302,7 @@ def test_a_writer_opened_before_its_directory_exists_is_locked(
 def test_a_slot_keeps_the_lock_while_it_swaps_in_a_fresh_store(
     name: str, base: Path
 ) -> None:
-    from markdown_vault_mcp.managers._vector_slot import VectorStoreSlot
+    from markdown_vault_core.managers._vector_slot import VectorStoreSlot
 
     seen: list[bool] = []
     real = BACKENDS[name]
@@ -375,7 +375,7 @@ def test_a_close_that_raises_still_releases(
 def test_a_store_that_fails_to_construct_gives_its_share_back(
     name: str, base: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from markdown_vault_mcp.stores import numpy_sidecar, sqlite_vectors
+    from markdown_vault_core.stores import numpy_sidecar, sqlite_vectors
 
     module = numpy_sidecar if name == "numpy" else sqlite_vectors
     cls = module.NumpySidecarStore if name == "numpy" else module.SqliteVectorStore

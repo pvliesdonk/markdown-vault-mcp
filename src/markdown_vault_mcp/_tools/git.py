@@ -8,11 +8,11 @@ from typing import Any, Literal
 from fastmcp import FastMCP
 from fastmcp.dependencies import Depends
 
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.git import PullResult, PushResult
+from markdown_vault_core.vault import Vault
 from markdown_vault_mcp._tool_boundary import tool_boundary
 from markdown_vault_mcp._tools._outcomes import library_outcomes
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.git import PullResult, PushResult
-from markdown_vault_mcp.vault import Vault
 
 from .._icons import _TOOL_ICONS
 from ..domain import get_vault
@@ -96,7 +96,7 @@ async def _reconcile_after_pull(vault: Vault, pull_dict: dict[str, Any]) -> None
     ``force_pull`` only mutates the working tree; without this call,
     ``search`` / ``list_documents`` / ``get_context`` would serve stale
     data.  Level-triggered through
-    :meth:`~markdown_vault_mcp.vault.Vault.reconcile_index_with_revision`, the
+    :meth:`~markdown_vault_core.vault.Vault.reconcile_index_with_revision`, the
     same step the store's periodic pull loop runs on every tick: it compares
     HEAD with the head the index last reflected, so it also retries a
     reindex an earlier pull lost, and runs after a pull reported as not
@@ -132,7 +132,7 @@ async def _reconcile_after_pull(vault: Vault, pull_dict: dict[str, Any]) -> None
 async def _run_pull_leg(vault: Vault, *, dry_run: bool) -> dict[str, Any]:
     """Run the pull leg of ``sync_now`` and return its response dict.
 
-    Calls :meth:`~markdown_vault_mcp.vault.Vault.force_pull`, projects the result,
+    Calls :meth:`~markdown_vault_core.vault.Vault.force_pull`, projects the result,
     and reconciles the index with HEAD (skipped on dry-run).  The
     reconcile's own failure is surfaced on the returned dict, not raised.
 

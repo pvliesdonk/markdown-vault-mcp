@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp._okf_capabilities import OkfCapabilityGrants, capability_report
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.okf import OkfState
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core._okf_capabilities import OkfCapabilityGrants, capability_report
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.okf import OkfState
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:

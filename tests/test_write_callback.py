@@ -16,8 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from markdown_vault_mcp._identity import Principal
-from markdown_vault_mcp.write_callback import WriteCallbackDispatcher
+from markdown_vault_core._identity import Principal
+from markdown_vault_core.write_callback import WriteCallbackDispatcher
 
 
 def _recorder() -> tuple[list[tuple[Path, str, str]], object]:
@@ -318,7 +318,7 @@ class TestOldPathForwarding:
 
     def test_opted_in_callback_receives_old_path(self) -> None:
         """A callback advertising the opt-in gets the keyword."""
-        from markdown_vault_mcp.types import ACCEPTS_OLD_PATH_ATTR
+        from markdown_vault_core.types import ACCEPTS_OLD_PATH_ATTR
 
         seen: list[Path | None] = []
 
@@ -347,7 +347,7 @@ class TestOldPathForwarding:
         fixed for the dispatcher's lifetime and the worker loop is on the
         write path.
         """
-        from markdown_vault_mcp.types import ACCEPTS_OLD_PATH_ATTR
+        from markdown_vault_core.types import ACCEPTS_OLD_PATH_ATTR
 
         calls, cb = _recorder()
         d = WriteCallbackDispatcher(cb)  # type: ignore[arg-type]
@@ -375,7 +375,7 @@ class TestPrincipalForwarding:
 
     def test_three_arg_callback_is_never_passed_principal(self) -> None:
         """A three-argument third-party callback keeps working untouched."""
-        from markdown_vault_mcp._identity import bound_principal
+        from markdown_vault_core._identity import bound_principal
 
         calls, cb = _recorder()
         d = WriteCallbackDispatcher(cb)  # type: ignore[arg-type]
@@ -387,8 +387,8 @@ class TestPrincipalForwarding:
 
     def test_opted_in_callback_receives_principal(self) -> None:
         """A callback advertising the opt-in gets the bound principal."""
-        from markdown_vault_mcp._identity import bound_principal
-        from markdown_vault_mcp.types import ACCEPTS_PRINCIPAL_ATTR
+        from markdown_vault_core._identity import bound_principal
+        from markdown_vault_core.types import ACCEPTS_PRINCIPAL_ATTR
 
         seen: list[object] = []
 
@@ -420,8 +420,8 @@ class TestPrincipalForwarding:
         """
         import threading
 
-        from markdown_vault_mcp._identity import bound_principal
-        from markdown_vault_mcp.types import ACCEPTS_PRINCIPAL_ATTR
+        from markdown_vault_core._identity import bound_principal
+        from markdown_vault_core.types import ACCEPTS_PRINCIPAL_ATTR
 
         gate = threading.Event()
         seen: list[object] = []
@@ -452,8 +452,8 @@ class TestPrincipalForwarding:
 
     def test_both_opt_ins_receive_both_keywords(self) -> None:
         """A callback opted into old_path AND principal receives both."""
-        from markdown_vault_mcp._identity import bound_principal
-        from markdown_vault_mcp.types import (
+        from markdown_vault_core._identity import bound_principal
+        from markdown_vault_core.types import (
             ACCEPTS_OLD_PATH_ATTR,
             ACCEPTS_PRINCIPAL_ATTR,
         )

@@ -15,11 +15,11 @@ from unittest.mock import patch
 
 import pytest
 
-from markdown_vault_mcp.fts_index import (
+from markdown_vault_core.fts_index import (
     FTSIndex,
     should_optimize,
 )
-from markdown_vault_mcp.types import Chunk, ParsedNote
+from markdown_vault_core.types import Chunk, ParsedNote
 from tests.fixtures.index_manager import make_index_manager
 
 if TYPE_CHECKING:
@@ -260,7 +260,7 @@ class TestOptimize:
             raise sqlite3.OperationalError("database table is locked: notes_fts")
 
         monkeypatch.setattr(
-            "markdown_vault_mcp.fts_index._retry_on_sqlite_locked", _exhausted
+            "markdown_vault_core.fts_index._retry_on_sqlite_locked", _exhausted
         )
         assert idx.optimize() is False
 

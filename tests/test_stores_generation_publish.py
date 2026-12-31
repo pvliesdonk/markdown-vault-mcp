@@ -10,16 +10,16 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pytest
 
-from markdown_vault_mcp.stores._resident import (
+from markdown_vault_core.stores._resident import (
     ResidentStore,
     Snapshot,
     generation_snapshot,
     row_metadata,
     row_vectors,
 )
-from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
-from markdown_vault_mcp.stores.sqlite_vectors import SqliteVectorBackend, _chunk_rows
-from markdown_vault_mcp.types import DocumentRows, EmbeddingIdentity, VectorRow
+from markdown_vault_core.stores.numpy_sidecar import NumpySidecarBackend
+from markdown_vault_core.stores.sqlite_vectors import SqliteVectorBackend, _chunk_rows
+from markdown_vault_core.types import DocumentRows, EmbeddingIdentity, VectorRow
 from tests.fixtures.vector_store_contract import doc
 
 if TYPE_CHECKING:

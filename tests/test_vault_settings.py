@@ -9,6 +9,8 @@ from typing import Any
 
 import pytest
 
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections._assembly import (
     VaultInstances,
@@ -16,8 +18,6 @@ from markdown_vault_mcp.config_sections._assembly import (
     to_vault_instances,
     to_vault_settings,
 )
-from markdown_vault_mcp.vault import Vault
-from markdown_vault_mcp.vault_settings import VaultSettings
 
 # The Vault.__init__ keywords that are NOT config-derived and therefore have
 # no VaultSettings field: the root, the five collaborators, and settings.
@@ -71,7 +71,7 @@ class TestConstructorContract:
     def test_library_defaults_preserved(
         self, tmp_path: Path, settings: VaultSettings | None
     ) -> None:
-        from markdown_vault_mcp.exceptions import ReadOnlyError
+        from markdown_vault_core.exceptions import ReadOnlyError
 
         vault = Vault(source_dir=tmp_path, settings=settings)
         try:
@@ -84,7 +84,7 @@ class TestConstructorContract:
 
     @pytest.mark.medium
     def test_collaborator_combines_with_settings(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.scanner import WholeDocumentChunker
+        from markdown_vault_core.scanner import WholeDocumentChunker
 
         vault = Vault(
             source_dir=tmp_path,
@@ -252,7 +252,7 @@ class TestStateLocation:
         legacy = root / ".markdown_vault_mcp" / "state.json"
         legacy.parent.mkdir()
         legacy.write_text("{}", encoding="utf-8")
-        with caplog.at_level("INFO", logger="markdown_vault_mcp.vault"):
+        with caplog.at_level("INFO", logger="markdown_vault_core.vault"):
             vault = Vault(source_dir=root, settings=VaultSettings())
             vault.close()
         assert legacy.read_text(encoding="utf-8") == "{}"
@@ -299,7 +299,7 @@ class TestStateLocation:
         legacy.write_text("{}", encoding="utf-8")
         monkeypatch.chdir(tmp_path)
         relative = Path("vault/.markdown_vault_mcp/../.markdown_vault_mcp/state.json")
-        with caplog.at_level("INFO", logger="markdown_vault_mcp.vault"):
+        with caplog.at_level("INFO", logger="markdown_vault_core.vault"):
             vault = Vault(source_dir=root, settings=VaultSettings(state_path=relative))
             vault.close()
         assert not any(
@@ -325,7 +325,7 @@ class TestStateLocation:
             raise OSError(28, "No space left on device")
 
         monkeypatch.setattr(shutil, "copyfile", _full_disk)
-        with caplog.at_level("WARNING", logger="markdown_vault_mcp.vault"):
+        with caplog.at_level("WARNING", logger="markdown_vault_core.vault"):
             vault = Vault(source_dir=root, settings=VaultSettings(index_path=index))
             vault.close()
         assert any(
@@ -417,7 +417,7 @@ class TestStateLocation:
         legacy = root / ".markdown_vault_mcp" / "state.json"
         legacy.parent.mkdir()
         legacy.write_text("{}", encoding="utf-8")
-        with caplog.at_level("INFO", logger="markdown_vault_mcp.vault"):
+        with caplog.at_level("INFO", logger="markdown_vault_core.vault"):
             vault = Vault(source_dir=root, settings=VaultSettings(state_path=legacy))
             vault.close()
         assert not any(
@@ -621,7 +621,7 @@ class TestIndexOpensThroughTheRegistry:
     """The vault opens its keyword index through the store registry (#1766)."""
 
     def test_an_unopenable_index_raises_the_typed_outcome(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.exceptions import StoreUnavailableError
+        from markdown_vault_core.exceptions import StoreUnavailableError
 
         blocker = tmp_path / "blocker"
         blocker.write_text("not a directory")
@@ -632,7 +632,7 @@ class TestIndexOpensThroughTheRegistry:
     def test_a_corrupt_index_raises_corrupt_and_is_left_alone(
         self, tmp_path: Path
     ) -> None:
-        from markdown_vault_mcp.exceptions import StoreCorruptError
+        from markdown_vault_core.exceptions import StoreCorruptError
 
         index = tmp_path / "index.db"
         junk = b"not sqlite " * 64

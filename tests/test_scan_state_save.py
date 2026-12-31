@@ -7,10 +7,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from markdown_vault_mcp.managers import index as index_module
-from markdown_vault_mcp.tracker import ChangeTracker
-from markdown_vault_mcp.types import IndexStats, ReindexResult
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.managers import index as index_module
+from markdown_vault_core.tracker import ChangeTracker
+from markdown_vault_core.types import IndexStats, ReindexResult
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.fixtures.index_manager import make_index_manager
 
 if TYPE_CHECKING:

@@ -15,8 +15,8 @@ import dataclasses
 from dataclasses import dataclass, field
 from math import isfinite
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp._env import env_float, env_int
-from markdown_vault_mcp.exceptions import ConfigurationError
 
 _DEFAULT_TTL_DEFAULT_S = 3600.0  # 1 hour
 _DEFAULT_TTL_MAX_S = 86_400.0  # 24 hours

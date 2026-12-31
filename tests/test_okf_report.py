@@ -7,10 +7,10 @@ from unittest.mock import call, create_autospec
 
 import pytest
 
+from markdown_vault_core.okf import OkfState
+from markdown_vault_core.vault import Vault
 from markdown_vault_mcp._okf_report import capabilities_payload, stats_payload
 from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.okf import OkfState
-from markdown_vault_mcp.vault import Vault
 from tests.fixtures.paths import ABSENT_DIR
 
 if TYPE_CHECKING:

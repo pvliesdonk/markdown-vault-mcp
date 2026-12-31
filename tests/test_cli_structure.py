@@ -11,9 +11,9 @@ import typer
 from typer.main import get_command
 from typer.testing import CliRunner
 
+from markdown_vault_core.exceptions import StoreBusyError
 from markdown_vault_mcp._cli_reader import register_read_commands
 from markdown_vault_mcp.cli import app
-from markdown_vault_mcp.exceptions import StoreBusyError
 
 if TYPE_CHECKING:
     from tests.fixtures.cli_vault import BuiltVault

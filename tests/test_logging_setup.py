@@ -530,7 +530,7 @@ def test_debug_flood_cap_leaves_first_party_debug_intact(monkeypatch, caplog):
     configure_logging_from_env("TEST_MCP")
 
     with caplog.at_level(logging.DEBUG):
-        logging.getLogger("markdown_vault_mcp.vault").debug("token_validated")
+        logging.getLogger("markdown_vault_core.vault").debug("token_validated")
 
     assert [record.getMessage() for record in caplog.records] == ["token_validated"]
 

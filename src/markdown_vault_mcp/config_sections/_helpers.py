@@ -80,7 +80,7 @@ def parse_weight_map(raw: str | None, var: str) -> dict[str, float] | None:
             carries a non-numeric weight, or repeats a key with a different
             weight. The message names the env var.
     """
-    from markdown_vault_mcp.exceptions import ConfigurationError
+    from markdown_vault_core.exceptions import ConfigurationError
 
     if raw is None or not raw.strip():
         return None
@@ -144,7 +144,7 @@ def parse_opt_int(raw: str | None, var: str) -> int | None:
     Raises:
         ConfigurationError: If *raw* is set but not a valid integer.
     """
-    from markdown_vault_mcp.exceptions import ConfigurationError
+    from markdown_vault_core.exceptions import ConfigurationError
 
     cleaned = (raw or "").strip()
     if not cleaned:

@@ -29,8 +29,8 @@ from typing import TYPE_CHECKING, Any
 
 from scripts.envelope import probes, synth
 
-from markdown_vault_mcp.vault import Vault
-from markdown_vault_mcp.vault_settings import VaultSettings
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -301,7 +301,7 @@ def restart(config: dict[str, Any]) -> dict[str, Any]:
     """
     provider = synth.StandInProvider(config["dim"])
     handler = _MovedAside()
-    logging.getLogger("markdown_vault_mcp").addHandler(handler)
+    logging.getLogger("markdown_vault_core").addHandler(handler)
     vault = _vault(config, provider)
     try:
         vault.index.build_index()

@@ -13,13 +13,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.git._engine import EngineError, Signatory
-from markdown_vault_mcp.git.health import push_failure_reason
+from markdown_vault_core.git._engine import EngineError, Signatory
+from markdown_vault_core.git.health import push_failure_reason
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from markdown_vault_mcp.git._engine import ExchangePort
+    from markdown_vault_core.git._engine import ExchangePort
 
 _SERVER = Signatory("Server", "server@example.com")
 

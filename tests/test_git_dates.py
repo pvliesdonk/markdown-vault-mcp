@@ -9,8 +9,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.managers.git_query import GitQueryManager
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.managers.git_query import GitQueryManager
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -110,7 +110,7 @@ def test_accepted_instants_mean_the_same_to_git(git_repo: Path, value: str) -> N
     """Validation must not approve a date git reinterprets as another instant."""
     from datetime import datetime
 
-    from markdown_vault_mcp.managers.git_query import _validate_date
+    from markdown_vault_core.managers.git_query import _validate_date
 
     _validate_date("since", value)
     parsed = subprocess.check_output(
@@ -136,7 +136,7 @@ def test_accepted_instants_mean_the_same_to_git(git_repo: Path, value: str) -> N
 def test_accepted_relative_quantities_mean_the_same_to_git(
     git_repo: Path, value: str, seconds: int
 ) -> None:
-    from markdown_vault_mcp.managers.git_query import _validate_date
+    from markdown_vault_core.managers.git_query import _validate_date
 
     _validate_date("since", value)
     now = 1794832496  # 2026-11-16T12:34:56Z; prior month has 31 days.
@@ -176,7 +176,7 @@ def test_today_is_sent_as_local_midnight(
 def test_today_rewrite_means_midnight_to_git(git_repo: Path) -> None:
     from datetime import datetime
 
-    from markdown_vault_mcp.managers.git_query import _validate_date
+    from markdown_vault_core.managers.git_query import _validate_date
 
     now = datetime(2026, 11, 16, 12, 34, 56)
     sent = _validate_date("since", "today", now=now)

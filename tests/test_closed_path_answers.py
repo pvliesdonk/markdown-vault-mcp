@@ -18,17 +18,17 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
+from markdown_vault_core.facets.graph import GraphFacet
+from markdown_vault_core.facets.reader import ReaderFacet
+from markdown_vault_core.facets.summarize import SummarizeFacet
+from markdown_vault_core.git import RevisionReader
+from markdown_vault_core.git.interfaces import UnrecordedPathAnswers
+from markdown_vault_core.git.strategy import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.managers.git_query import GitQueryManager
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from markdown_vault_mcp._transfer_sink import VaultTransferSink
 from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.facets.graph import GraphFacet
-from markdown_vault_mcp.facets.reader import ReaderFacet
-from markdown_vault_mcp.facets.summarize import SummarizeFacet
-from markdown_vault_mcp.git import RevisionReader
-from markdown_vault_mcp.git.interfaces import UnrecordedPathAnswers
-from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.managers.git_query import GitQueryManager
-from markdown_vault_mcp.vault import Vault
-from markdown_vault_mcp.vault_settings import VaultSettings
 from tests.fixtures.summarizer import stub_summarizer
 from tests.server_factory import make_server
 

@@ -1,4 +1,4 @@
-"""The contract every :class:`markdown_vault_mcp._scheduler.Scheduler` passes.
+"""The contract every :class:`markdown_vault_core._scheduler.Scheduler` passes.
 
 A test module subclasses :class:`SchedulerContract` and provides a ``subject``
 fixture. ``wait_for`` lets time pass until an event is set or a bound runs
@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from markdown_vault_mcp._scheduler import Scheduler
+    from markdown_vault_core._scheduler import Scheduler
 
 
 @dataclass(frozen=True)

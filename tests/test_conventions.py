@@ -10,20 +10,20 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.conventions import (
+from markdown_vault_core.conventions import (
     _MAX_ENTRY_CHARS,
     _MAX_READ_CHARS,
     ConventionEntry,
     ConventionsResolver,
 )
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.vault import Vault, VaultSettings
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
-LOGGER = "markdown_vault_mcp.conventions"
+LOGGER = "markdown_vault_core.conventions"
 
 NESTED = {
     "AGENTS.md": "Root rules.",

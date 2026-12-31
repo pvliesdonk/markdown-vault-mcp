@@ -13,9 +13,9 @@ import datetime as _dt
 import frontmatter as fm
 import pytest
 
-from markdown_vault_mcp import _okf_write
-from markdown_vault_mcp._identity import Principal
-from markdown_vault_mcp._okf_write import (
+from markdown_vault_core import _okf_write
+from markdown_vault_core._identity import Principal
+from markdown_vault_core._okf_write import (
     OkfWriteIntent,
     build_okf_write_enrich,
     okf_write_intent,
@@ -24,11 +24,11 @@ from markdown_vault_mcp._okf_write import (
     resolve_verify_subject,
     tool_actor,
 )
-from markdown_vault_mcp.okf import (
+from markdown_vault_core.okf import (
     append_okf_verification,
     apply_okf_write_stamp,
 )
-from markdown_vault_mcp.scanner import parse_frontmatter
+from markdown_vault_core.scanner import parse_frontmatter
 from tests.fixtures.okf import KEPT_VERIFIED, VERIFIED_NOTE, stub_detector
 
 _NOW = _dt.datetime(2026, 8, 9, 14, 30, 5, tzinfo=_dt.UTC)

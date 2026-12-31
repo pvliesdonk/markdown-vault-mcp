@@ -9,14 +9,14 @@ from typing import TYPE_CHECKING
 import frontmatter
 import pytest
 
-from markdown_vault_mcp.git import strategy as strategy_module
-from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.git.types import (
+from markdown_vault_core.git import strategy as strategy_module
+from markdown_vault_core.git.strategy import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git.types import (
     PULL_OUTCOME_CONFLICTS_KEPT,
     PULL_OUTCOME_MERGED,
     PULL_OUTCOME_NOT_COMBINED,
 )
-from markdown_vault_mcp.write_callback import WriteCallbackDispatcher
+from markdown_vault_core.write_callback import WriteCallbackDispatcher
 from tests.fixtures.git import (
     _git_clone,
     _git_commit,

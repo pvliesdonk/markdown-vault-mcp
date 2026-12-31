@@ -15,11 +15,11 @@ import pytest
 from rich.text import Text
 from typer.testing import CliRunner
 
+from markdown_vault_core.exceptions import ConfigurationError, InvalidRequestError
+from markdown_vault_core.facets.index import IndexFacet
 from markdown_vault_mcp._cli_client import ClientError, ClientOptions
 from markdown_vault_mcp._cli_remote import RemoteReply
 from markdown_vault_mcp.cli import app
-from markdown_vault_mcp.exceptions import ConfigurationError, InvalidRequestError
-from markdown_vault_mcp.facets.index import IndexFacet
 from tests.fixtures.cli_discovery import reader_backend
 
 if TYPE_CHECKING:
@@ -423,10 +423,10 @@ def test_a_stored_index_is_read_without_a_model_and_left_as_it_is(
     ]
     with (
         patch(
-            "markdown_vault_mcp.providers.get_embedding_provider", autospec=True
+            "markdown_vault_core.providers.get_embedding_provider", autospec=True
         ) as get_model,
         patch(
-            "markdown_vault_mcp.summarizer.get_summarizer", autospec=True
+            "markdown_vault_core.summarizer.get_summarizer", autospec=True
         ) as get_summarizer,
         patch.object(IndexFacet, "build_index", autospec=True) as build,
     ):

@@ -31,21 +31,14 @@ from typing import TYPE_CHECKING, Any
 
 from fastmcp.exceptions import ToolError
 
-from markdown_vault_mcp._transfer_contract import (
-    TransferReadResult,
-    TransferResourceGoneError,
-    TransferSinkError,
-    TransferUnavailableError,
-)
-from markdown_vault_mcp.domain import get_vault_singleton
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     DocumentExistsError,
     DocumentNotFoundError,
     InvalidRequestError,
     VaultUnavailableError,
 )
-from markdown_vault_mcp.okf_bundle import build_okf_bundle
-from markdown_vault_mcp.utils import (
+from markdown_vault_core.okf_bundle import build_okf_bundle
+from markdown_vault_core.utils import (
     artifact_suffix,
     effective_attachment_extensions,
     is_allowed_artifact_suffix,
@@ -54,17 +47,24 @@ from markdown_vault_mcp.utils import (
     resolve_inside,
     validate_path,
 )
-from markdown_vault_mcp.utils.fs import is_directory, is_regular_file
-from markdown_vault_mcp.utils.text import decode_utf8
+from markdown_vault_core.utils.fs import is_directory, is_regular_file
+from markdown_vault_core.utils.text import decode_utf8
+from markdown_vault_mcp._transfer_contract import (
+    TransferReadResult,
+    TransferResourceGoneError,
+    TransferSinkError,
+    TransferUnavailableError,
+)
+from markdown_vault_mcp.domain import get_vault_singleton
 
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
+    from markdown_vault_core.vault import Vault
     from markdown_vault_mcp._transfer_contract import TransferKind
     from markdown_vault_mcp.config import ProjectConfig
-    from markdown_vault_mcp.vault import Vault
 
 _MARKDOWN_MEDIA_TYPE = "text/markdown; charset=utf-8"
 _OCTET_STREAM = "application/octet-stream"
@@ -265,7 +265,7 @@ def _validate_source(
 class VaultTransferSink:
     """:class:`TransferSink` + validator backed by the vault.
 
-    The live :class:`~markdown_vault_mcp.vault.Vault` is resolved per request
+    The live :class:`~markdown_vault_core.vault.Vault` is resolved per request
     (it is created by the server lifespan), so a single sink instance can be
     wired at server-build time. The opaque ``sink_handle`` is simply the
     vault-relative path; :meth:`read` / :meth:`write` re-derive note-vs-attachment

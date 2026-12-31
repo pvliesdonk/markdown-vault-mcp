@@ -10,9 +10,9 @@ import pytest
 from fastmcp import Client
 from typer.testing import CliRunner
 
+from markdown_vault_core.vault import Vault, VaultSettings
 from markdown_vault_mcp.cli import app
 from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.fixtures.cli_discovery import reader_backend
 from tests.server_factory import make_server
 
@@ -57,8 +57,8 @@ def test_cli_matches_config_capabilities(
 async def test_stats_uses_one_detection_snapshot(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, declared: bool, transport: str
 ) -> None:
+    from markdown_vault_core.okf import OkfDetector
     from markdown_vault_mcp._cli_read import _facet_payload
-    from markdown_vault_mcp.okf import OkfDetector
 
     index = tmp_path / "index.md"
     if declared:

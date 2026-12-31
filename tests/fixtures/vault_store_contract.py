@@ -3,7 +3,7 @@
 Subclass :class:`VaultStoreContract` in a store's vault-level test module
 and provide ``store_settings``: the :class:`VaultSettings` fields that put
 the vault's vectors in that store. Each case builds a real
-:class:`~markdown_vault_mcp.vault.Vault` over a folder of notes, the
+:class:`~markdown_vault_core.vault.Vault` over a folder of notes, the
 file-backed counterpart of the dict source in
 :mod:`tests.fixtures.source_neutral_contract`. It covers the purges, a
 forced rebuild that reads nothing, the conflict re-queue and who closes
@@ -19,8 +19,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.vault import Vault
-from markdown_vault_mcp.vault_settings import VaultSettings
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.vectors import metadata_by_path
 
@@ -28,8 +28,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-    from markdown_vault_mcp.interfaces import EmbeddingStore
-    from markdown_vault_mcp.types import DocumentRows
+    from markdown_vault_core.interfaces import EmbeddingStore
+    from markdown_vault_core.types import DocumentRows
 
 
 class VaultStoreContract:

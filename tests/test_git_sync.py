@@ -20,14 +20,14 @@ import pytest
 from fastmcp import Client, FastMCP
 from fastmcp.exceptions import ToolError
 
+from markdown_vault_core.git import PullResult, PushResult, Syncer
+from markdown_vault_core.git._engine import EngineCommandError
+from markdown_vault_core.vault import Vault
 from markdown_vault_mcp._tools.git import (
     _format_pull_dict,
     _format_push_dict,
     register,
 )
-from markdown_vault_mcp.git import PullResult, PushResult, Syncer
-from markdown_vault_mcp.git._engine import EngineCommandError
-from markdown_vault_mcp.vault import Vault
 from tests.conftest import wait_for_mcp_writer_drain
 from tests.fixtures.exchange import FakeExchange, exchanging_store
 from tests.fixtures.git import _git_commit, _run_git, _seed_remote_commit
@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 
 _PREFIX = "MARKDOWN_VAULT_MCP_"
 #: Logs one line for each reindex that follows a pull.
-_RECONCILER = "markdown_vault_mcp.indexing.head_reconciler"
+_RECONCILER = "markdown_vault_core.indexing.head_reconciler"
 
 #: Two copies that both recorded something after ``a``: ``x`` here, and ``b``
 #: and ``c`` in the other copy.

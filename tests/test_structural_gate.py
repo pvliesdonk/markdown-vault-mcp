@@ -203,7 +203,7 @@ def test_the_script_and_the_instructions_add_the_same_rules(path: str) -> None:
 def test_the_instructions_name_the_audit_and_the_decay_form() -> None:
     text = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
     assert "radon cc" in text
-    assert "vulture src/" in text
+    assert "vulture src/ packages/" in text
     assert "Why it compounds" in text
 
 

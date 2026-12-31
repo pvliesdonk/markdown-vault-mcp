@@ -41,7 +41,7 @@ def source_modules(repo: Path = REPO_ROOT) -> dict[str, Path]:
     """Return every Python file of every package, by its import path.
 
     The key starts with the package's own name, as in
-    ``markdown_vault_mcp/utils/fs.py``, because two packages may each have a
+    ``markdown_vault_core/utils/fs.py``, because two packages may each have a
     file of the same name.
 
     Args:

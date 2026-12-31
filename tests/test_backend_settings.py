@@ -14,11 +14,11 @@ from unittest.mock import create_autospec
 
 import pytest
 
-from markdown_vault_mcp import providers, summarizer
+from markdown_vault_core import providers, summarizer
+from markdown_vault_core.providers import EmbeddingProvider, EmbeddingProviderSettings
+from markdown_vault_core.summarizer import Summarizer, SummarizerSettings
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections._assembly import to_vault_instances
-from markdown_vault_mcp.providers import EmbeddingProvider, EmbeddingProviderSettings
-from markdown_vault_mcp.summarizer import Summarizer, SummarizerSettings
 from tests.fixtures.paths import ABSENT_DIR
 
 if TYPE_CHECKING:

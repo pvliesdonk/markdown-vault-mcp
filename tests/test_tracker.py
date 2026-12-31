@@ -12,16 +12,16 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp import tracker as tracker_module
-from markdown_vault_mcp.tracker import ChangeTracker
-from markdown_vault_mcp.types import Chunk, ParsedNote
+from markdown_vault_core import tracker as tracker_module
+from markdown_vault_core.tracker import ChangeTracker
+from markdown_vault_core.types import Chunk, ParsedNote
 from tests.fixtures.clock import FakeClock
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from typing import IO, Any
 
-_LOGGER = "markdown_vault_mcp.tracker"
+_LOGGER = "markdown_vault_core.tracker"
 _BOOM = {"category": "parse_error", "detail": "boom"}
 
 needs_permission_bits = pytest.mark.skipif(

@@ -15,7 +15,7 @@ from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg_pool import PoolTimeout
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     ReadOnlyError,
     StoreCorruptError,
     StoreIncompatibleError,
@@ -23,11 +23,11 @@ from markdown_vault_mcp.exceptions import (
     StoreUnavailableError,
     StoreUnsupportedSchemaError,
 )
-from markdown_vault_mcp.stores import _postgres as pg
-from markdown_vault_mcp.stores import _postgres_tables as tables
-from markdown_vault_mcp.stores.postgres_vectors import PostgresVectorBackend
-from markdown_vault_mcp.stores.registry import get_backend
-from markdown_vault_mcp.types import EmbeddingIdentity
+from markdown_vault_core.stores import _postgres as pg
+from markdown_vault_core.stores import _postgres_tables as tables
+from markdown_vault_core.stores.postgres_vectors import PostgresVectorBackend
+from markdown_vault_core.stores.registry import get_backend
+from markdown_vault_core.types import EmbeddingIdentity
 from tests.fixtures.postgres import lease_is_free
 
 if TYPE_CHECKING:
@@ -160,7 +160,7 @@ def test_an_unreachable_server_is_unavailable_never_corrupt() -> None:
 def test_an_unavailable_layout_read_propagates_from_open(
     postgres_schema: PostgresSchema, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import markdown_vault_mcp.stores.postgres_vectors as module
+    import markdown_vault_core.stores.postgres_vectors as module
 
     def dropped(*_args: object, **_kwargs: object) -> object:
         raise pg.classify_error(
@@ -294,7 +294,7 @@ def test_checkpoint_does_nothing(postgres_schema: PostgresSchema) -> None:
 def test_opening_logs_once_without_the_dsn(
     postgres_schema: PostgresSchema, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO, logger="markdown_vault_mcp.stores.postgres_vectors")
+    caplog.set_level(logging.INFO, logger="markdown_vault_core.stores.postgres_vectors")
     store = PostgresVectorBackend(postgres_schema.dsn).open(postgres_schema.name, _ID)
     store.close()
     (record,) = [
@@ -322,7 +322,7 @@ def test_importing_without_the_extra_names_it() -> None:
     code = (
         "import sys; sys.modules['psycopg'] = None\n"
         "try:\n"
-        "    import markdown_vault_mcp.stores.postgres_vectors\n"
+        "    import markdown_vault_core.stores.postgres_vectors\n"
         "except ImportError as exc:\n"
         "    print(exc)\n"
     )
@@ -381,7 +381,7 @@ def test_a_read_that_cannot_reach_postgresql_is_unavailable(
 def test_tables_dropped_between_the_layout_and_meta_reads_open_empty(
     postgres_schema: PostgresSchema, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import markdown_vault_mcp.stores.postgres_vectors as module
+    import markdown_vault_core.stores.postgres_vectors as module
 
     _plant(postgres_schema, generation=5)
     monkeypatch.setattr(module, "read_meta", lambda *_a, **_k: None)
@@ -397,7 +397,7 @@ def test_tables_dropped_between_the_layout_and_meta_reads_open_empty(
 def test_a_failed_create_privilege_lookup_is_unavailable(
     postgres_schema: PostgresSchema,
 ) -> None:
-    from markdown_vault_mcp.stores.postgres_vectors import _require_create
+    from markdown_vault_core.stores.postgres_vectors import _require_create
 
     conninfo = pg.prepare_conninfo(postgres_schema.dsn, schema=postgres_schema.name)
     closed = pg.connect(conninfo, schema=postgres_schema.name)
@@ -517,7 +517,7 @@ def test_a_store_opens_with_the_extension_outside_public(
 def test_timeouts_that_cannot_be_set_are_unavailable(
     postgres_schema: PostgresSchema,
 ) -> None:
-    from markdown_vault_mcp.stores.postgres_vectors import _bound_waits
+    from markdown_vault_core.stores.postgres_vectors import _bound_waits
 
     conninfo = pg.prepare_conninfo(postgres_schema.dsn, schema=postgres_schema.name)
     closed = pg.connect(conninfo, schema=postgres_schema.name)
@@ -598,7 +598,7 @@ def test_a_failed_writer_open_releases_the_lease(
     case: str,
     expected: type[BaseException],
 ) -> None:
-    import markdown_vault_mcp.stores.postgres_vectors as module
+    import markdown_vault_core.stores.postgres_vectors as module
 
     _plant(postgres_schema)
     wanted = _ID
@@ -740,7 +740,7 @@ def test_a_writer_warns_when_postgresql_runs_without_fsync(
                     break
             time.sleep(0.05)
         with caplog.at_level(
-            logging.WARNING, logger="markdown_vault_mcp.stores.postgres_vectors"
+            logging.WARNING, logger="markdown_vault_core.stores.postgres_vectors"
         ):
             backend = PostgresVectorBackend(postgres_schema.dsn)
             backend.open(postgres_schema.name, _ID, owns_files=False).close()
@@ -760,7 +760,7 @@ def test_a_writer_warns_when_postgresql_runs_without_fsync(
 def test_the_durability_check_reports_a_lost_connection(
     postgres_schema: PostgresSchema,
 ) -> None:
-    from markdown_vault_mcp.stores.postgres_vectors import _warn_if_not_durable
+    from markdown_vault_core.stores.postgres_vectors import _warn_if_not_durable
 
     conninfo = pg.prepare_conninfo(postgres_schema.dsn, schema=postgres_schema.name)
     closed = pg.connect(conninfo, schema=postgres_schema.name)

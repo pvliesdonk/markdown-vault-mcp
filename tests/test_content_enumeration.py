@@ -13,11 +13,11 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from markdown_vault_mcp._path_policy import PathPolicy
-from markdown_vault_mcp.hashing import compute_file_hash
-from markdown_vault_mcp.interfaces import ContentEnumerator
-from markdown_vault_mcp.source_probe import FileContentEnumerator
-from markdown_vault_mcp.types import ContentEntry
+from markdown_vault_core._path_policy import PathPolicy
+from markdown_vault_core.hashing import compute_file_hash
+from markdown_vault_core.interfaces import ContentEnumerator
+from markdown_vault_core.source_probe import FileContentEnumerator
+from markdown_vault_core.types import ContentEntry
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -239,7 +239,7 @@ def test_a_file_seen_but_unreadable_is_listed_without_size_or_version(
 def test_a_file_that_cannot_be_read_has_no_version(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import markdown_vault_mcp.source_probe as source_probe
+    import markdown_vault_core.source_probe as source_probe
 
     _write(tmp_path, "a.md")
 
@@ -398,7 +398,7 @@ def test_a_folder_walk_through_an_unreadable_folder_is_incomplete(
 def test_only_links_are_resolved(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import markdown_vault_mcp.source_probe as source_probe
+    import markdown_vault_core.source_probe as source_probe
 
     _tree(tmp_path)
     resolved: list[str] = []
@@ -438,7 +438,7 @@ def test_a_folder_link_out_of_the_vault_is_judged_by_its_spelling(
 
 @pytest.mark.small
 def test_a_refused_entry_check_is_treated_as_a_link_and_a_file() -> None:
-    from markdown_vault_mcp.source_probe import _is_folder, _is_link
+    from markdown_vault_core.source_probe import _is_folder, _is_link
 
     class _Refusing:
         name = "x"

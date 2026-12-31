@@ -7,10 +7,10 @@ from unittest.mock import Mock, create_autospec
 
 import pytest
 
-from markdown_vault_mcp.facets.index import IndexFacet
-from markdown_vault_mcp.indexing import IndexWriteCoordinator
-from markdown_vault_mcp.managers.index import IndexManager
-from markdown_vault_mcp.types import SkippedFile
+from markdown_vault_core.facets.index import IndexFacet
+from markdown_vault_core.indexing import IndexWriteCoordinator
+from markdown_vault_core.managers.index import IndexManager
+from markdown_vault_core.types import SkippedFile
 
 pytestmark = pytest.mark.small
 

@@ -17,10 +17,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1] / "src" / "markdown_vault_mcp"
 
-#: Library code that works inside the vault. The import of embeddings gets its
-#: supported form in #3200.
-INSIDE = {"vault.py", "managers/embedding_import.py"}
-
 _VAULT = re.compile(r"(?:\w*_)?vault(?:_singleton)?")
 
 
@@ -61,9 +57,8 @@ def _private_reads(source: str) -> list[str]:
 @pytest.mark.medium  # parses every module of the package
 def test_no_server_module_reads_a_private_attribute_of_the_vault() -> None:
     reads = [
-        f"{name}:{read}"
+        f"{path.relative_to(ROOT).as_posix()}:{read}"
         for path in sorted(ROOT.rglob("*.py"))
-        if (name := path.relative_to(ROOT).as_posix()) not in INSIDE
         for read in _private_reads(path.read_text(encoding="utf-8"))
     ]
     assert not reads, "\n".join(reads)

@@ -11,14 +11,14 @@ from unittest.mock import Mock, create_autospec
 
 import pytest
 
-from markdown_vault_mcp.exceptions import IndexUnavailableError
-from markdown_vault_mcp.facets.reader import ReaderFacet
-from markdown_vault_mcp.managers.citations import CitationManager
-from markdown_vault_mcp.managers.document import DocumentManager
-from markdown_vault_mcp.managers.git_query import GitQueryManager
-from markdown_vault_mcp.managers.search import SearchManager
-from markdown_vault_mcp.query_types import NoteGrouping, NoteQuery, PathQuery
-from markdown_vault_mcp.types import HistoryEntry
+from markdown_vault_core.exceptions import IndexUnavailableError
+from markdown_vault_core.facets.reader import ReaderFacet
+from markdown_vault_core.managers.citations import CitationManager
+from markdown_vault_core.managers.document import DocumentManager
+from markdown_vault_core.managers.git_query import GitQueryManager
+from markdown_vault_core.managers.search import SearchManager
+from markdown_vault_core.query_types import NoteGrouping, NoteQuery, PathQuery
+from markdown_vault_core.types import HistoryEntry
 
 if TYPE_CHECKING:
     from collections.abc import Callable

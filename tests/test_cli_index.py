@@ -8,15 +8,15 @@ from unittest.mock import Mock, patch
 import pytest
 from typer.testing import CliRunner
 
-from markdown_vault_mcp.cli import app
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     EmbeddingsNotConfiguredError,
     EmbeddingsNotPublishedError,
     EmbeddingsRebuildFailedError,
     StoreBusyError,
     StoreUnavailableError,
 )
-from markdown_vault_mcp.types import IndexStats, ReindexResult
+from markdown_vault_core.types import IndexStats, ReindexResult
+from markdown_vault_mcp.cli import app
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.keyword_index_holder import Holder
 
@@ -243,7 +243,7 @@ class TestOnDisk:
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH", str(vectors))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER", "fastembed")
         with patch(
-            "markdown_vault_mcp.providers.get_embedding_provider",
+            "markdown_vault_core.providers.get_embedding_provider",
             autospec=True,
             return_value=MockEmbeddingProvider(),
         ):

@@ -1,0 +1,1568 @@
+"""Read-only git history and diff queries.
+
+Pure functions -- lock-free, no mutation of repository state.  This module is
+the history policy: it runs no command itself, and asks everything of a
+:class:`~markdown_vault_core.git._engine.ReadingPort`.
+
+The ``git_root`` parameter is pre-resolved by the caller (typically via
+:meth:`GitWriteStrategy._ensure_git_root`, which memoises the result), which
+keeps repository discovery out of these functions.  Each public entry point
+asks its ``engines`` argument, an
+:class:`~markdown_vault_core.git._engines.EngineBuilder`, for the engine of
+that root; the strategy passes the vault's, and a caller that passes none
+gets the package default (#2749).
+
+A ``None`` ``git_root`` is a vault whose folder is in no repository.  No
+entry point branches on it: each hands it to the builder, which answers with
+the engine that keeps no history (#2748).  A history listing then follows
+from that engine's ordinary answer, that nothing is recorded.  The other
+entry points ask the engine whether it keeps a history at all
+(:meth:`~markdown_vault_core.git._engine.Engine.keeps_history`), because a
+vault without one has an answer of its own there, and they deliberately
+differ: a diff is empty and its base is not checked, because "no history" and
+"nothing changed" are equally uninteresting to a caller browsing history;
+:func:`get_file_at_ref` raises before it looks at the revision, because an
+empty string is indistinguishable from a note that was empty at that revision
+and its caller is about to write the result back; :func:`committed_revision`
+returns ``None``, which is what it returns for every other unanswerable case.
+Internal helpers (:func:`resolve_path_at_ref` among them) require a resolved
+``git_root``.
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import TYPE_CHECKING, NamedTuple
+
+from markdown_vault_core.exceptions import DocumentUnreadableError, InvalidRequestError
+from markdown_vault_core.git._engine import Comparison, EngineError, Window
+from markdown_vault_core.git._engines import GIT_COMMAND_LINE
+from markdown_vault_core.git._run import cleanup_git_env, git_env
+from markdown_vault_core.types import HistoryEntry, RevisionContent, RevisionDiff
+from markdown_vault_core.utils.fs import path_exists
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from markdown_vault_core.git._engine import Change, ReadingPort, RevisionInfo
+    from markdown_vault_core.git._engines import EngineBuilder
+    from markdown_vault_core.git.types import RevisionQuery
+
+logger = logging.getLogger(__name__)
+
+# Diff payloads larger than this are truncated with a byte-count marker.
+_DIFF_MAX_BYTES = 50 * 1024  # 50 KB
+
+
+def _truncate_diff(diff: str) -> str:
+    """Cap *diff* at :data:`_DIFF_MAX_BYTES`, appending an omission marker.
+
+    Truncation is byte-based (UTF-8), decoding the kept prefix with
+    ``errors="replace"`` so a multi-byte character split at the boundary
+    cannot raise.
+    """
+    if len(diff.encode()) <= _DIFF_MAX_BYTES:
+        return diff
+    omitted = len(diff.encode()) - _DIFF_MAX_BYTES
+    diff = diff.encode()[:_DIFF_MAX_BYTES].decode(errors="replace")
+    return diff + f"\n[diff truncated: {omitted} bytes omitted]"
+
+
+def _credentials(
+    git_root: Path | None, token: str | None, username: str
+) -> dict[str, str] | None:
+    """Return the environment a query's engine runs in.
+
+    A vault in no repository asks nothing of a remote, so no credentials are
+    written for it: the helper file is created only where a command can use it.
+    """
+    if git_root is None:
+        return None
+    return git_env(token, username)
+
+
+def _require_commit(engine: ReadingPort, ref: str) -> str:
+    """Resolve a caller's *ref* to the full id of the revision it names.
+
+    A prefix a commit shares with a blob resolves here but fails the bare
+    ``git diff <ref> HEAD`` that rename resolution runs, so callers use the
+    returned id.
+
+    Returns:
+        The full revision id.
+
+    Raises:
+        InvalidRequestError: If *ref* names no commit (#1608).
+        ValueError: If the engine fails.
+    """
+    commit = engine.resolve_revision(ref)
+    if commit is None:
+        raise InvalidRequestError(
+            f"{ref!r} is not a revision of this vault: it is unknown, or it "
+            "names more than one. Pass a revision from 'get_history' as given."
+        )
+    return commit
+
+
+def _repo_rel(git_root: Path, path: Path) -> str | None:
+    """Return *path* relative to *git_root* as a posix string, or ``None``.
+
+    ``None`` means the path is outside the repository, which every caller
+    reads as "git has nothing to say about this" rather than as an error.
+    Git reports paths posix-relative to its root, so this is the form to
+    compare its output against — the absolute, platform-native path would
+    never match on Windows.
+    """
+    try:
+        return path.resolve().relative_to(git_root).as_posix()
+    except ValueError:
+        return None
+
+
+class _Lineage(NamedTuple):
+    """What git's own records say about the note now living at a path.
+
+    Attributes:
+        shas: The commits belonging to that note, or ``None`` when the walk
+            could not be run at all (a path outside the repository, or a git
+            invocation that failed).  ``None`` means "unknown", and every
+            caller treats it by leaving its existing behaviour alone rather
+            than filtering on a set it does not trust.
+        birth_found: ``True`` when the walk reached the commit that created
+            the note — so anything older belongs to whatever held the name
+            before, not to this note.
+    """
+
+    shas: set[str] | None
+    birth_found: bool
+
+
+def _track_records(changes: Iterable[Change], tracked: str) -> tuple[str, bool]:
+    """Advance one revision's change records in a newest-first walk.
+
+    *tracked* is the path the note carries at the commit being examined.
+    Records that do not name it are ignored: a windowed or range-bounded walk
+    can hide the rename that would have retargeted the walk, and dropping the
+    note's own commits on that evidence is worse than following a name one
+    commit too far.
+
+    Returns:
+        ``(tracked_for_older_commits, reached_birth)``.  An ``R`` record whose
+        destination is the tracked path retargets the walk to its source; an
+        ``A`` (or a ``C``, which ``--follow`` enables copy detection for) on
+        the tracked path is the note's birth; ``D`` / ``M`` / ``T`` leave the
+        identity intact.
+    """
+    for status, paths in changes:
+        if paths[-1] == tracked:
+            if status[0] == "R":
+                return paths[0], False
+            if status[0] in ("A", "C"):
+                return tracked, True
+    return tracked, False
+
+
+def _followed_name(changes: Iterable[Change], tracked: str) -> str:
+    """Return the name a ``--follow`` walk is following at one commit (#1779).
+
+    From git 2.56, ``--follow`` crosses a rename made while resolving a merge
+    and carries on under the earlier name, but reports no record for the
+    merge: the next block names the earlier path, with no ``R`` record joining
+    it to *tracked*.  A single-path ``--follow`` walk only reports the path it
+    is following, so a block whose records name *tracked* nowhere but name
+    exactly one other path means git retargeted the walk itself, and that path
+    is adopted — otherwise the creation record under the earlier name goes
+    unrecognised and the walk runs on into a previous owner's commits.
+
+    Returns:
+        The path the block's records name when they name exactly one path and
+        it is not *tracked*; *tracked* otherwise.
+    """
+    named = {paths[-1] for _status, paths in changes}
+    if tracked in named or len(named) != 1:
+        return tracked
+    return named.pop()
+
+
+def _lineage(
+    engine: ReadingPort,
+    path: Path,
+    cur_rel: str,
+    *,
+    since: str | None = None,
+) -> _Lineage:
+    """Return the commits that belong to the note now at *cur_rel* (#1285).
+
+    ``git log --follow`` does not stop at the commit that created the file it
+    follows: where a name was freed by a rename or a delete and later reused,
+    it walks past that boundary and into the previous occupant's history.  So
+    the boundary is established here, from git's own ``--name-status`` records,
+    by walking newest-first and stopping at the record that creates the note.
+    Where git retargets the walk without printing a rename record, the name it
+    reports is adopted (:func:`_followed_name`, #1779).
+
+    The walk is deliberately its own invocation rather than a reading of the
+    caller's stream: ``--since`` / ``--until`` and a ``-n`` cap trim what the
+    caller's ``git log`` returns, and a window that excludes the note's
+    creation would leave no birth record to stop at.
+
+    Args:
+        engine: The engine holding the note's history.
+        path: Absolute path of the note.  The walk is asked for this path
+            rather than for *cur_rel*, so that it matches exactly what the
+            caller's own query matched.  The listing and per-commit walks
+            do the same; elsewhere the policy hands the port
+            history-relative paths.
+        cur_rel: That path repo-relative and posix — the form the engine's
+            records use, and where the walk starts tracking.
+        since: Restrict the walk to the revisions after this one.  ``None``
+            walks back from the current state without a bound, which is what
+            a caller filtering a date-windowed query needs.
+
+    Returns:
+        A :class:`_Lineage`.  A failed engine yields
+        ``_Lineage(None, False)`` — unknown, not empty — so a caller falls
+        back to its previous behaviour instead of discarding every commit.
+    """
+    try:
+        revisions = engine.revisions_changing(str(path), since=since)
+    except EngineError:
+        return _Lineage(None, False)
+    shas: set[str] = set()
+    tracked = cur_rel
+    for sha, changes in revisions:
+        shas.add(sha)
+        tracked = _followed_name(changes, tracked)
+        tracked, reached_birth = _track_records(changes, tracked)
+        if reached_birth:
+            return _Lineage(shas, True)
+    return _Lineage(shas, False)
+
+
+class _NameSegment(NamedTuple):
+    """One stretch of a note's life under a single name (#1306).
+
+    Attributes:
+        name: The name the note carried, repo-relative and posix — the form
+            git's own records use.
+        acquired_at: The commit that gave the note this name: the rename, or
+            the note's creation.  It belongs to this segment whatever else
+            lists it, because a diff of that commit has to be taken under the
+            name it *gave* the note for git to pair the rename rather than
+            report the old name being deleted.
+        after: That commit's first parent, excluded from the segment and with
+            it everything older, so the name's previous owner stays out.
+            ``None`` when the note was created by a parent-less commit, where
+            there is nothing older to exclude.
+        through: The newest commit at which this name was the note's own.
+            ``None`` for the name the note carries now, whose segment runs to
+            the current state.
+    """
+
+    name: str
+    acquired_at: str | None
+    after: str | None
+    through: str | None
+
+
+class _Frontier(NamedTuple):
+    """A revision and the note's name there, whose history is still unwalked.
+
+    Attributes:
+        rev: The revision to walk back from, or ``None`` for the current
+            state.
+        name: The name the note carries at *rev*.
+        through: The newest commit at which that name was the note's own.
+    """
+
+    rev: str | None
+    name: str
+    through: str | None
+
+
+# A note renamed on many merged branches would otherwise walk one chain per
+# rename-carrying merge.  Past this many walks the recovery stops early: it
+# reports fewer of the note's names, never names that are not the note's.
+_MAX_NAME_WALKS = 16
+
+
+def _parents(engine: ReadingPort, sha: str) -> list[str]:
+    """Return *sha*'s parents, first parent first.
+
+    Empty for a root commit, and for a failed engine: no parents means no
+    branch to walk and no lower bound, never a name that is not the note's.
+    """
+    try:
+        return list(engine.parents(sha))
+    except EngineError:
+        return []
+
+
+def _first_parent(engine: ReadingPort, sha: str) -> str | None:
+    """Return *sha*'s first parent, or ``None`` for a parent-less commit."""
+    parents = _parents(engine, sha)
+    return parents[0] if parents else None
+
+
+def _branch_frontiers(
+    engine: ReadingPort, sha: str, name: str, older: str
+) -> list[_Frontier]:
+    """Return the names *sha*'s merged branches knew the note by.
+
+    A first-parent walk reads a rename carried by a merge as one step, from
+    the name on the trunk straight to the name the merge settled on.  Where
+    the note was *also* renamed on the branch, the name it carried there is in
+    no first-parent diff at all, and the branch's own commits — made under
+    that name — would go unreported.  So each other parent is asked what the
+    note was called at it, and a name that is neither of the two the merge
+    already named opens a walk of its own.
+    """
+    frontiers: list[_Frontier] = []
+    for parent in _parents(engine, sha)[1:]:
+        at_parent = _renamed_from(engine, parent, name, sha)
+        if at_parent is not None and at_parent not in (name, older):
+            frontiers.append(_Frontier(parent, at_parent, parent))
+    return frontiers
+
+
+def _walk_one_name(
+    engine: ReadingPort, frontier: _Frontier
+) -> tuple[list[_NameSegment], list[_Frontier]]:
+    """Walk one line of descent, newest first, for the note at *frontier*.
+
+    Returns:
+        The segments this line contributes and the frontiers it opened.  A
+        line that never reaches the note's creation contributes **nothing**:
+        its oldest name has no lower bound, and a name recovered without one
+        can pick up whatever held it before this note existed.
+    """
+    try:
+        revisions = engine.revisions_changing(
+            frontier.name, start=frontier.rev, first_parent=True
+        )
+    except EngineError:
+        return [], []
+    tracked, through = frontier.name, frontier.through
+    segments: list[_NameSegment] = []
+    opened: list[_Frontier] = []
+    for sha, changes in revisions:
+        older, reached_birth = _track_records(changes, tracked)
+        if reached_birth:
+            segments.append(
+                _NameSegment(tracked, sha, _first_parent(engine, sha), through)
+            )
+            return segments, opened
+        if older != tracked:
+            opened += _branch_frontiers(engine, sha, tracked, older)
+            segments.append(
+                _NameSegment(tracked, sha, _first_parent(engine, sha), through)
+            )
+            tracked, through = older, sha
+    return [], []
+
+
+def _name_segments(engine: ReadingPort, cur_rel: str) -> list[_NameSegment]:
+    """Return the names the note at *cur_rel* carried, newest name first (#1306).
+
+    A note's identity is resolved here the way :func:`get_file_at_ref` resolves
+    it — by walking ``-m --first-parent``, which is the only walk that sees a
+    rename performed *while resolving a merge*: that rename belongs to no
+    parent's diff, so ``git log --follow`` prints no record of it: before git
+    2.56 the walk ends there, and from 2.56 it crosses without naming the
+    rename (#1779).  Where such
+    a merge joined a branch that had renamed the note too, that branch is
+    walked in turn (:func:`_branch_frontiers`), because the name it used is in
+    no first-parent diff either.
+
+    The result is what a caller enumerates commits with, in place of asking
+    ``--follow`` to do both jobs at once.  Each segment carries the revision
+    bounds that make its name unambiguous, so a name used by another note
+    before this one was created or after it was renamed away stays out — the
+    boundary :func:`_lineage` establishes for the ``--follow`` walk.
+
+    Returns:
+        The segments, or an empty list when there is nothing to add: a note
+        that never changed name (the ``--follow`` walk already covers it), or
+        a walk that did not reach the note's birth and so cannot say where the
+        oldest name stops belonging to it.
+    """
+    segments, pending = _walk_one_name(engine, _Frontier(None, cur_rel, None))
+    if not segments:
+        return []
+    walked: set[tuple[str | None, str]] = {(None, cur_rel)}
+    while pending and len(walked) < _MAX_NAME_WALKS:
+        frontier = pending.pop()
+        if (frontier.rev, frontier.name) in walked:
+            continue
+        walked.add((frontier.rev, frontier.name))
+        found, opened = _walk_one_name(engine, frontier)
+        segments += found
+        pending += opened
+    return segments if len(segments) > 1 else []
+
+
+def _rename_aware_comparison(
+    engine: ReadingPort, plain: Comparison, cur_rel: str | None
+) -> tuple[Comparison, str | None]:
+    """Settle what to compare for *plain*, resolving renames.
+
+    Resolves the path *cur_rel* had at the earlier revision; when it differs
+    from the current name, the comparison is of the two stored documents so
+    the engine pairs the rename instead of reporting delete+add.
+
+    Returns:
+        Tuple ``(comparison, old_path)`` where *old_path* is the resolved
+        historical path (``None`` when no rename was resolved).
+    """
+    old_path = (
+        _renamed_from(engine, plain.earlier, cur_rel, plain.later)
+        if cur_rel is not None
+        else None
+    )
+    if old_path is None or cur_rel is None or old_path == cur_rel:
+        return plain, old_path
+    return plain._replace(path=cur_rel, earlier_path=old_path), old_path
+
+
+def _vault_prefix(git_root: Path, repo_path: Path) -> str:
+    """Return the prefix to strip from ``--name-only`` output paths.
+
+    When the git root is a parent of *repo_path*, git reports paths relative
+    to the git root (e.g. ``"vault/note.md"``); the returned prefix (e.g.
+    ``"vault/"``) is stripped so callers always receive vault-relative paths.
+    *repo_path* is resolved to handle symlinks: ``git rev-parse
+    --show-toplevel`` always returns the real (resolved) path, so it must be
+    matched.
+
+    Returns:
+        The vault prefix ending in ``"/"``, or ``""`` when the git root is
+        the vault root itself (or *repo_path* is not under *git_root*).
+    """
+    try:
+        vault_rel = repo_path.resolve().relative_to(git_root)
+    except ValueError:
+        return ""
+    return "" if vault_rel == Path() else vault_rel.as_posix() + "/"
+
+
+class _WalkBounds(NamedTuple):
+    """The caller's bounds, applied to every segment walk.
+
+    Attributes:
+        since: Date before which revisions are left out, or ``None``.
+        until: Date after which revisions are left out, or ``None``.
+        limit: Maximum number of commits per walk, or ``None`` for no cap.
+        exclude: A commit whose ancestors are out of scope — the caller's own
+            ``ref`` in a query for what came after it — or ``None``.
+    """
+
+    since: str | None = None
+    until: str | None = None
+    limit: int | None = None
+    exclude: str | None = None
+
+
+def _segment_shas(
+    engine: ReadingPort, segments: list[_NameSegment], bounds: _WalkBounds
+) -> dict[str, str]:
+    """Map the note's commits under its earlier names to the name each touched.
+
+    One walk per segment, each bounded to the revisions where that name was
+    the note's own (see :class:`_NameSegment`) and carrying the caller's own
+    bounds.  No rename is followed: the names come from :func:`_name_segments`
+    already, and a walk under one name reports a merge only where it changed
+    the note relative to what it merged.
+
+    Segments overlap at the commit that renamed the note, which touches both
+    names, and there a segment's claim on the name it was *given* settles it:
+    that is the name a diff of that commit has to target for git to pair the
+    rename rather than report the old name being deleted.  Claims are applied
+    after every walk, so the answer does not depend on the order the names
+    were discovered in.
+
+    A failed walk contributes nothing rather than raising: this supplements a
+    result the caller already has.
+    """
+    found: dict[str, str] = {}
+    claims: dict[str, str] = {}
+    for seg in segments:
+        # The segment's own lower bound first, then the caller's.
+        excluded = [rev for rev in (seg.after, bounds.exclude) if rev is not None]
+        try:
+            shas = engine.revisions_touching(
+                seg.name,
+                start=seg.through,
+                exclude=excluded,
+                window=Window(bounds.limit, bounds.since, bounds.until),
+            )
+        except EngineError:
+            continue
+        for sha in shas:
+            found.setdefault(sha, seg.name)
+        if seg.acquired_at is not None:
+            claims[seg.acquired_at] = seg.name
+    for sha, name in claims.items():
+        if sha in found:
+            found[sha] = name
+    return found
+
+
+def _history_entries_for(
+    engine: ReadingPort, shas: set[str], vault_prefix: str
+) -> list[HistoryEntry]:
+    """Return history entries for *shas*, newest first, in the engine's ordering.
+
+    The engine orders exactly the commits named, which is what puts commits
+    gathered from several walks into one sequence without this module having
+    to compare timestamps across time zones.  A failed engine yields no
+    entries, leaving the caller with what it already had.
+    """
+    try:
+        revisions = engine.describe_revisions(shas)
+    except EngineError:
+        return []
+    return [
+        _history_entry(info, vault_prefix, collect_paths=False) for info in revisions
+    ]
+
+
+class _NameQuery(NamedTuple):
+    """What a single-note history query needs to reach the note's old names.
+
+    Attributes:
+        cur_rel: The note's path, repo-relative and posix.
+        vault_prefix: Prefix stripped from path tokens (see
+            :func:`_vault_prefix`).
+        bounds: The caller's own window, applied to every walk.
+    """
+
+    cur_rel: str
+    vault_prefix: str
+    bounds: _WalkBounds
+
+
+def _with_earlier_names(
+    engine: ReadingPort, entries: list[HistoryEntry], query: _NameQuery
+) -> list[HistoryEntry]:
+    """Add the note's commits under the names it carried before (#1306).
+
+    Before git 2.56, ``git log --follow`` resolved a note's identity from a
+    single parent's diff, so it stopped at a rename that belongs to no parent's
+    diff — the one a ``git mv`` while resolving a merge produces.  From 2.56 it
+    may cross it, but without a record that says so (#1779).  The names on the far side of
+    such a rename are recovered here from the walk the revision reader trusts,
+    and the commits under them added to what the caller already has.
+
+    Purely additive: a note that never changed name yields no segments and
+    *entries* is returned untouched, as is one whose segments turn up nothing
+    the ``--follow`` walk had not already found — or one whose union the
+    engine declines to describe, since a supplement that failed must not cost
+    the caller the commits it already had.
+    """
+    segments = _name_segments(engine, query.cur_rel)
+    known = {entry.revision for entry in entries}
+    extra = set(_segment_shas(engine, segments, query.bounds)) - known
+    if not extra:
+        return entries
+    ordered = _history_entries_for(engine, known | extra, query.vault_prefix)
+    if not ordered:
+        return entries
+    return ordered[: query.bounds.limit]
+
+
+def _own_entries(
+    revisions: Iterable[RevisionInfo],
+    vault_prefix: str,
+    lineage: _Lineage,
+    *,
+    collect_paths: bool,
+) -> list[HistoryEntry]:
+    """Turn a history walk's revisions into the note's own entries.
+
+    Commits outside *lineage* are dropped, so a reused name does not hand the
+    caller its previous occupant's commits (#1285).  An unknown lineage
+    filters nothing.
+    """
+    return [
+        _history_entry(info, vault_prefix, collect_paths=collect_paths)
+        for info in revisions
+        if lineage.shas is None or info.revision in lineage.shas
+    ]
+
+
+def _vault_relative_paths(tokens: Iterable[str], vault_prefix: str) -> list[str]:
+    """Normalise a revision's history-relative paths to vault-relative ones.
+
+    Empty tokens are dropped; *vault_prefix* (when non-empty) is stripped from
+    each remaining one so callers always receive vault-relative paths.  The
+    tokens are otherwise passed through unaltered: leading and trailing
+    whitespace is part of a filename.
+    """
+    paths: list[str] = []
+    for token in tokens:
+        if not token:
+            continue
+        if vault_prefix and token.startswith(vault_prefix):
+            token = token[len(vault_prefix) :]
+        paths.append(token)
+    return paths
+
+
+def _history_entry(
+    info: RevisionInfo, vault_prefix: str, *, collect_paths: bool
+) -> HistoryEntry:
+    """Build the history entry a caller sees for one listed revision.
+
+    Args:
+        info: The revision as the engine listed it.
+        vault_prefix: Prefix stripped from its paths (see
+            :func:`_vault_prefix`).
+        collect_paths: When ``True`` (vault-wide or directory queries),
+            populate ``paths_changed`` from the revision's paths; when
+            ``False`` (single-file queries) leave it empty.
+    """
+    paths_changed: list[str] = []
+    if collect_paths:
+        paths_changed = _vault_relative_paths(info.paths, vault_prefix)
+    return HistoryEntry(
+        revision=info.revision,
+        timestamp=info.date,
+        author=info.author,
+        message=info.subject,
+        paths_changed=paths_changed,
+    )
+
+
+def get_file_history(
+    git_root: Path | None,
+    repo_path: Path,
+    path: Path | None,
+    since: str | None,
+    limit: int,
+    until: str | None = None,
+    *,
+    token: str | None,
+    username: str,
+    is_dir: bool = False,
+    engines: EngineBuilder = GIT_COMMAND_LINE,
+) -> list[HistoryEntry]:
+    """Return commits that touched *path* (or the whole vault).
+
+    A repository with no commit yet has an empty history (#1608).
+
+    Args:
+        git_root: Pre-resolved git repository root, or ``None`` if the vault
+            is not inside a git repository: its engine has no history, so
+            the result is ``[]``.
+        repo_path: Absolute path of the vault root.  Used to compute the
+            vault-relative prefix when the git root is a parent of the vault.
+        path: Absolute path of the file (or directory, when *is_dir*) to
+            filter on, or ``None`` for the entire vault.
+        is_dir: When ``True``, *path* is a directory: history is scoped to its
+            subtree, without following renames, and ``paths_changed`` is
+            populated with the subtree files each commit touched. When
+            ``False`` (a single file), the walk follows the note through its
+            renames, the result is filtered to the note's own lineage (see :func:`_lineage`, #1285) and supplemented with
+            the commits under the names that walk cannot reach (see
+            :func:`_with_earlier_names`, #1306), and ``paths_changed`` stays
+            empty.
+        since: Lower date bound, handed to the engine unread (ISO 8601, or
+            a date expression the engine accepts such as ``"1 week ago"``).
+            ``None`` disables the filter.
+        limit: Maximum number of commits to return (capped at 100).
+        until: Upper date bound, handed to the engine unread (same format
+            as *since*).  ``None`` disables the filter.  When both *since*
+            and *until* are given the window is bounded on both sides,
+            inclusive at both endpoints (git's ``--since`` / ``--until``
+            semantics: a commit whose committer date equals either
+            boundary is included).
+        token: Personal access token for authenticated git operations, or
+            ``None`` for unauthenticated access.
+        username: Git username for authenticated operations.
+        engines: What builds the engine the history is read through.
+
+    Returns:
+        List of :class:`HistoryEntry` ordered from newest to oldest.
+
+    Raises:
+        ValueError: If the engine fails; git accepts any ``since`` /
+            ``until`` text without complaint, so a bad date never causes it.
+    """
+    limit = min(max(1, limit), 100)
+    # Vault-wide: scope to the resolved real path so symlinked SOURCE_DIR
+    # values work correctly (git compares against the real toplevel).
+    scope = str(repo_path.resolve()) if path is None else str(path)
+
+    # paths_changed is populated for vault-wide and directory queries only;
+    # single-file queries leave it empty.
+    collect_paths = path is None or is_dir
+    env = _credentials(git_root, token, username)
+    try:
+        engine = engines.engine(git_root, env)
+        if not engine.has_history():
+            return []
+        cur_rel = None if (path is None or is_dir) else _repo_rel(engine.root, path)
+        vault_prefix = _vault_prefix(engine.root, repo_path)
+        list_revisions = (
+            engine.revisions_under if collect_paths else engine.revisions_following
+        )
+        revisions = list_revisions(scope, Window(limit, since, until))
+        # Single-file queries only: establish which commits belong to the note
+        # now at this path, so a name that was reused does not hand the caller
+        # its previous occupant's commits (#1285).
+        lineage = (
+            _Lineage(None, False)
+            if cur_rel is None or path is None
+            else _lineage(engine, path, cur_rel)
+        )
+        entries = _own_entries(
+            revisions, vault_prefix, lineage, collect_paths=collect_paths
+        )
+        if cur_rel is not None:
+            entries = _with_earlier_names(
+                engine,
+                entries,
+                _NameQuery(cur_rel, vault_prefix, _WalkBounds(since, until, limit)),
+            )
+    finally:
+        cleanup_git_env(env)
+    return entries
+
+
+def resolve_path_at_ref(
+    git_root: Path,
+    ref: str,
+    cur_rel: str,
+    env: dict[str, str] | None,
+    *,
+    to_ref: str | None = None,
+    engines: EngineBuilder = GIT_COMMAND_LINE,
+) -> str | None:
+    """Return the path *cur_rel* had at *ref* via rename detection, else None.
+
+    Compares *ref* with *to_ref* (the current state by default).  Pass a
+    specific commit as *to_ref* to resolve a rename a single commit introduced.
+    """
+    return _renamed_from(engines.engine(git_root, env), ref, cur_rel, to_ref)
+
+
+def _renamed_from(
+    engine: ReadingPort, ref: str | None, cur_rel: str, to_ref: str | None
+) -> str | None:
+    """Return the path the file at *cur_rel* in *to_ref* had at *ref*.
+
+    ``None`` is the current state for *to_ref*, and its first parent for *ref*.
+
+    Only a rename record answers.  A copy is skipped, not resolved: a copy is
+    an add, not a rename.  The git engine's plain two-revision comparison
+    reports none, so that is not a claim about engines in general: the walk
+    behind :func:`get_file_at_ref` does see copies, and treats one as a birth
+    rather than a lineage.
+
+    Returns:
+        The earlier path, or ``None`` when no rename leads to *cur_rel* or
+        the engine fails.
+    """
+    try:
+        changes = engine.changes_between(ref, to_ref)
+    except EngineError:
+        return None
+    for status, paths in changes:
+        if status.startswith("R") and paths[1] == cur_rel:
+            return paths[0]
+    return None
+
+
+def get_file_diff(
+    git_root: Path | None,
+    path: Path,
+    ref: str | None,
+    per_revision: bool,
+    since_timestamp: str | None = None,
+    limit: int | None = None,
+    *,
+    token: str | None,
+    username: str,
+    summarize_binary: bool = False,
+    engines: EngineBuilder = GIT_COMMAND_LINE,
+) -> str | list[RevisionDiff]:
+    """Return a unified diff of *path* from *ref* to HEAD.
+
+    Exactly one of *ref* or *since_timestamp* must be supplied.  When
+    *since_timestamp* is given, it is resolved to the most recent commit at
+    or before that instant.  Boundary is **inclusive**: a commit whose
+    committer date equals *since_timestamp* IS the resolved ref. In a
+    repository with no commit yet, a *since_timestamp* diff is empty (#1608).
+
+    Args:
+        git_root: Pre-resolved git repository root, or ``None`` if the vault
+            is not inside a git repository: an engine that keeps no history
+            answers ``""`` / ``[]``, and no base is checked.
+        path: Absolute path of the file to diff.
+        ref: The git ref (SHA or expression) to diff from.  Mutually
+            exclusive with *since_timestamp*.
+        per_revision: When ``False``, return a single unified diff string.
+            When ``True``, return one :class:`RevisionDiff` per intervening
+            commit.
+        since_timestamp: ISO 8601 datetime string resolved to a commit SHA.
+            Mutually exclusive with *ref*.
+        limit: When *per_revision* is ``True``, cap the number of commits
+            walked to the *limit* most recent ones (clamped to
+            ``[1, 100]``).  Ignored when *per_revision* is ``False``.
+            ``None`` means unbounded (still capped by the underlying
+            ``ref..HEAD`` range).
+        token: Personal access token for authenticated git operations, or
+            ``None`` for unauthenticated access.
+        username: Git username for authenticated operations.
+        summarize_binary: When ``True`` and git reports the file as a binary
+            change over the range, return a ``git diff --stat`` summary
+            instead of a (meaningless) binary patch.  Text files -- and every
+            note, since the default is ``False`` -- fall through to the normal
+            full unified diff (#342).
+        engines: What builds the engine the comparison is read through.
+
+    Returns:
+        A unified diff string when *per_revision* is ``False``, or a list of
+        :class:`RevisionDiff` when *per_revision* is ``True``.
+
+    Raises:
+        InvalidRequestError: If *ref* names no commit in this repository.
+        ValueError: If the engine fails for any other reason.
+    """
+    env = _credentials(git_root, token, username)
+    try:
+        engine = engines.engine(git_root, env)
+        if not engine.keeps_history():
+            return [] if per_revision else ""
+        if since_timestamp is not None:
+            if not engine.has_history():
+                return [] if per_revision else ""
+            ref = engine.revision_before(since_timestamp)
+            if ref is None:
+                return [] if per_revision else ""
+
+        if ref is None:
+            raise ValueError("Either 'ref' or 'since_timestamp' must be provided")
+        if since_timestamp is None:
+            # A ref git resolved from the timestamp is known good; the caller's
+            # is checked once here, so every later git failure is a fault.
+            ref = _require_commit(engine, ref)
+
+        if not per_revision:
+            return _range_diff(engine, path, ref, summarize_binary=summarize_binary)
+        return _per_revision_diffs(
+            engine, path, ref, limit, summarize_binary=summarize_binary
+        )
+    finally:
+        cleanup_git_env(env)
+
+
+def _range_diff(
+    engine: ReadingPort, path: Path, ref: str, *, summarize_binary: bool
+) -> str:
+    """Return the single unified diff of *path* from *ref* to HEAD.
+
+    Handles rename resolution, the binary ``--stat`` summary (#342), and
+    truncation.  When the note now at *path* was created after *ref* — which
+    is the interesting case only because the name may have been someone
+    else's then (#1285) — the diff is taken against the empty tree, so it
+    reads as the creation it is instead of pairing two notes' content.
+    Raises :exc:`ValueError` if ``git diff`` fails. The caller's ref is
+    already verified, and git does not fail on a path absent at either end,
+    so that is the repository's failure.
+    """
+    path_str = str(path)
+    # Both branches below settle the diff's endpoints once, so binary
+    # detection, the --stat summary, and the full diff all read the same
+    # target: the empty tree where the note was born inside the range, and
+    # otherwise the rename-resolved pair.
+    cur_rel = _repo_rel(engine.root, path)
+    if cur_rel is not None and _lineage(engine, path, cur_rel, since=ref).birth_found:
+        # The note now at this path was created within the range, so whatever
+        # stood at that name at *ref* belongs to a different note.  Diff
+        # against the empty tree instead: the note reads as the creation it
+        # is, exactly as it would if the name had never been used before
+        # (#1285).
+        comparison = Comparison(path_str, engine.empty_state(), None, from_empty=True)
+    else:
+        comparison, _old_path = _rename_aware_comparison(
+            engine, Comparison(path_str, ref, None), cur_rel
+        )
+
+    # Binary attachments: a unified patch is meaningless, so emit a
+    # --stat summary instead.  Text attachments (and notes, since the
+    # default is summarize_binary=False) fall through to the full diff.
+    if summarize_binary and engine.is_binary(comparison):
+        try:
+            return engine.render(comparison, summary=True)
+        except EngineError as exc:
+            raise ValueError(
+                f"Could not compute diff summary against {ref!r}: {exc}"
+            ) from exc
+
+    try:
+        diff = engine.render(comparison)
+    except EngineError as exc:
+        raise ValueError(f"Could not compute diff against {ref!r}: {exc}") from exc
+    return _truncate_diff(diff)
+
+
+def _root_commit_diff(
+    engine: ReadingPort, sha: str, commit_path: str, *, summarize_binary: bool
+) -> str:
+    """Render the add-form diff of a parent-less (root/orphan) commit.
+
+    Classifies binariness against the empty state (so a root binary still
+    gets a summary).  Raises :exc:`ValueError` when the engine fails.
+    """
+    empty = engine.empty_state()
+    root_binary = summarize_binary and engine.is_binary(
+        Comparison(commit_path, empty, sha, from_empty=True)
+    )
+    try:
+        return engine.render_first(sha, commit_path, summary=root_binary)
+    except EngineError as exc:
+        raise ValueError(f"Could not retrieve diff for commit {sha!r}: {exc}") from exc
+
+
+def _row(info: RevisionInfo, fallback: str) -> tuple[str, ...]:
+    """Return ``(revision, timestamp, message, commit_path)`` for *info*.
+
+    *commit_path* is the path the file had at that commit (the old name for
+    pre-rename commits), falling back to *fallback* when the engine named
+    none.
+    """
+    commit_path = info.paths[0] if info.paths else fallback
+    return info.revision, info.date, info.subject, commit_path
+
+
+def _canonical_order(engine: ReadingPort, shas: set[str]) -> list[str]:
+    """Return *shas* newest first, in the engine's own ordering.
+
+    The engine orders exactly the commits named, which is what puts commits
+    gathered from several walks into one sequence without this module having
+    to compare timestamps across time zones.  A failed engine returns
+    nothing, leaving the caller with the order it already had.
+    """
+    try:
+        return list(engine.order_revisions(shas))
+    except EngineError:
+        return []
+
+
+def _commit_rows_for(
+    engine: ReadingPort, shas: set[str], name: str
+) -> list[tuple[str, ...]]:
+    """Return per-commit rows for *shas*, each carrying *name* as its path."""
+    try:
+        return [_row(info, name) for info in engine.outline_revisions(shas)]
+    except EngineError:
+        return []
+
+
+def _rows_with_earlier_names(
+    engine: ReadingPort,
+    rows: list[tuple[str, ...]],
+    cur_rel: str,
+    bounds: _WalkBounds,
+) -> list[tuple[str, ...]]:
+    """Add the note's commits under the names it carried before (#1306).
+
+    The counterpart of :func:`_with_earlier_names` for the per-commit diff
+    walk, which needs each commit paired with the name the note had *there* —
+    ``git show <sha> -- <today's name>`` returns nothing for a commit that
+    predates a rename.  Purely additive, and the rows are reordered only when
+    something was added.
+    """
+    segments = _name_segments(engine, cur_rel)
+    known = {row[0] for row in rows}
+    extra: dict[str, set[str]] = {}
+    for sha, name in _segment_shas(engine, segments, bounds).items():
+        if sha not in known:
+            extra.setdefault(name, set()).add(sha)
+    if not extra:
+        return rows
+    for name, shas in extra.items():
+        rows = [*rows, *_commit_rows_for(engine, shas, name)]
+    by_sha = {row[0]: row for row in rows}
+    order = _canonical_order(engine, set(by_sha))
+    if not order:
+        return rows
+    ordered = [by_sha[sha] for sha in order]
+    return ordered[: bounds.limit] if bounds.limit is not None else ordered
+
+
+def _per_revision_rows(
+    engine: ReadingPort, path: Path, ref: str, limit: int | None
+) -> list[tuple[str, ...]]:
+    """Enumerate the note's commits after *ref*, newest first.
+
+    Each row is ``(revision, timestamp, message, commit_path)``, where
+    *commit_path* is the name the note had at that commit — critical for
+    correct diffs across renames (a commit that predates the rename shows
+    nothing under the new name; the old name must be passed instead).
+
+    The engine's rename-following walk is filtered to the note's own lineage,
+    because it walks past the commit that created the note and into whatever
+    held the name before (#1285).  What the git engine cannot cross before
+    git 2.56 — and from 2.56 crosses without a record (#1779) — is a rename
+    that belongs to no parent's diff, so the names on the far side of one are
+    recovered separately (#1306).
+
+    Raises:
+        ValueError: If *ref* is not found in this repository.
+    """
+    path_str = str(path)
+    clamped_limit = None if limit is None else min(max(1, limit), 100)
+    listed = engine.revisions_since(path_str, ref, clamped_limit)
+
+    # History-relative posix path — the correct fallback when a revision
+    # names no path (the engine reports posix-relative paths, so the
+    # absolute platform-native path_str would break rename resolution on
+    # Windows).
+    cur_rel = _repo_rel(engine.root, path)
+    rel_fallback = cur_rel if cur_rel is not None else path_str
+    lineage = (
+        _Lineage(None, False)
+        if cur_rel is None
+        else _lineage(engine, path, cur_rel, since=ref)
+    )
+    rows = [
+        _row(info, rel_fallback)
+        for info in listed
+        if lineage.shas is None or info.revision in lineage.shas
+    ]
+    if cur_rel is None:
+        return rows
+    bounds = _WalkBounds(limit=clamped_limit, exclude=ref)
+    return _rows_with_earlier_names(engine, rows, cur_rel, bounds)
+
+
+def _per_revision_diffs(
+    engine: ReadingPort,
+    path: Path,
+    ref: str,
+    limit: int | None,
+    *,
+    summarize_binary: bool,
+) -> list[RevisionDiff]:
+    """Return one :class:`RevisionDiff` per commit in ``ref..HEAD``.
+
+    The commits and the name the note had at each come from
+    :func:`_per_revision_rows`; this builds the diff for every one of them.
+
+    Raises :exc:`ValueError` when *ref* is not found or a per-commit diff
+    fails for a commit that does have a parent.
+    """
+    diffs: list[RevisionDiff] = []
+    for sha, timestamp, message, commit_path in _per_revision_rows(
+        engine, path, ref, limit
+    ):
+        # Build a rename-aware diff target for THIS commit vs its parent,
+        # mirroring the single-range branch, so a renamed binary pairs into
+        # `{old => new} | Bin OLD -> NEW` instead of an add/text stat (#683).
+        comparison, old_at_parent = _rename_aware_comparison(
+            engine, Comparison(commit_path, None, sha), commit_path
+        )
+        # Classify binariness for THIS commit (not the whole range).
+        commit_binary = summarize_binary and engine.is_binary(comparison)
+        try:
+            commit_diff_raw = engine.render(comparison, summary=commit_binary)
+        except EngineError as exc:
+            # A failure here is expected ONLY for a parent-less (root/orphan)
+            # commit, which has no parent to compare with. Any other failure
+            # is real and must surface rather than silently degrade to an
+            # add-form, rename-unaware diff.
+            if engine.has_parent(sha):
+                raise ValueError(
+                    f"Could not retrieve diff for commit {sha!r}: {exc}"
+                ) from exc
+            commit_diff_raw = _root_commit_diff(
+                engine, sha, commit_path, summarize_binary=summarize_binary
+            )
+        commit_diff = commit_diff_raw.lstrip("\n")
+        if (
+            not commit_diff
+            and old_at_parent is not None
+            and old_at_parent != commit_path
+        ):
+            # Pure rename with byte-identical content: the two-blob diff
+            # of identical blobs is empty, so the rename would otherwise be
+            # invisible. Synthesize a marker rather than emit an empty diff (#683).
+            commit_diff = (
+                f"{old_at_parent} => {commit_path} (renamed, no content change)\n"
+            )
+        diffs.append(
+            RevisionDiff(
+                revision=sha,
+                timestamp=timestamp,
+                message=message,
+                diff=_truncate_diff(commit_diff),
+            )
+        )
+    return diffs
+
+
+# ---------------------------------------------------------------------------
+# Revision reads (#1137)
+# ---------------------------------------------------------------------------
+
+# First line of a Git LFS pointer file.  An LFS-tracked note's blob holds this
+# stand-in, not the note; the working tree gets the real bytes only because the
+# smudge filter ran at checkout, which a revision read does not go through.
+_LFS_POINTER_PREFIX = "version https://git-lfs.github.com/spec/v1"
+
+
+def _path_at_ref(changes: Iterable[Change], cur_rel: str, ref: str) -> str:
+    """Resolve the path *cur_rel* had at *ref*, or refuse.
+
+    Walks the engine's records newest-first, carrying the path currently being
+    tracked.  Every outcome maps to something git recorded:
+
+    * ``R old new`` where *new* is tracked — the note was renamed; keep going
+      from *old*.
+    * ``A`` on the tracked path — git is saying the file there was created
+      within the range, so the note the caller named did not exist at *ref*.
+    * ``C source new`` where *new* is tracked — git found the note's content
+      copied from somewhere else rather than carried forward, which is a birth
+      too, not a lineage.
+    * ``D`` / ``M`` / ``T`` — the note changed or was removed but its identity
+      is intact; keep going.
+    * Anything else — not a record class this walk understands, and an
+      unrecognised record is not evidence of continuity.
+
+    Raises:
+        InvalidRequestError: When the records do not connect the note to *ref*.
+    """
+    tracked = cur_rel
+    for status, paths in changes:
+        if status.startswith("R") and paths[-1] == tracked:
+            tracked = paths[0]
+        elif status.startswith("A") and paths[0] == tracked:
+            raise InvalidRequestError(
+                f"{tracked!r} was created after revision {ref!r}, so the note now "
+                "at that path did not exist at that revision. Anything stored "
+                "under that name then belongs to a different note; use "
+                "'get_history' to find a revision this note actually has."
+            )
+        elif status.startswith("C") and paths[-1] == tracked:
+            # The copy source is git's similarity match, not a note the caller
+            # asked about: in the case that surfaced this (#1336) it was an
+            # unrelated note that merely shared frontmatter scaffolding.
+            # Naming it as the thing to read invites restoring unrelated
+            # content, and the documented next step after a revision read is
+            # to write it back, so this branch points at 'get_history' the
+            # way the 'A' branch above does. The source is still named,
+            # because it is what git said and it explains the refusal.
+            raise InvalidRequestError(
+                f"{tracked!r} appears as a copy of {paths[0]!r} rather than as a "
+                "continuation of it, so the note now at that path did not exist "
+                "at that revision. The copy source is a similarity match, "
+                "not necessarily related to what you asked for; use "
+                "'get_history' to find a revision this note actually has."
+            )
+        elif status[0] not in ("D", "M", "T") or paths[0] != tracked:
+            raise InvalidRequestError(
+                f"Cannot follow {cur_rel!r} back to revision {ref!r}: what the "
+                f"history records for {paths[0]!r} does not establish that the "
+                "note is the same one. Use 'get_history' and 'get_diff' to inspect "
+                "the range directly."
+            )
+    return tracked
+
+
+def _require_ancestor(engine: ReadingPort, ref: str) -> str:
+    """Resolve *ref* to a full commit id, refusing one that is not HEAD's ancestor.
+
+    ``ref..HEAD`` enumerates what is reachable from HEAD but not from *ref*.
+    When *ref* sits on a discarded branch — after a rebase, a reset, or a SHA
+    copied from elsewhere — that set is not "the commits since *ref*", and the
+    walk's reasoning about creations and renames does not hold.  The commit is
+    resolved first, so the engine is asked about a full id.
+
+    Returns:
+        The full commit id.
+
+    Raises:
+        InvalidRequestError: If *ref* names no commit, or one HEAD does not
+            descend from, including an unborn HEAD that has no history (#1608).
+        ValueError: If the engine fails.
+    """
+    commit = _require_commit(engine, ref)
+    if not engine.has_history():
+        raise InvalidRequestError(
+            f"This vault has no recorded history yet, so revision {ref!r} is "
+            "not part of it."
+        )
+    if not engine.is_ancestor(commit):
+        raise InvalidRequestError(
+            f"Revision {ref!r} is not part of this vault's current history, "
+            "so this note's path at that revision cannot be established."
+        )
+    return commit
+
+
+def _require_tracked(engine: ReadingPort, path: Path, cur_rel: str) -> None:
+    """Refuse when the note on disk is not the one git has been recording.
+
+    A note committed, deleted, and then recreated **untracked** leaves the walk
+    with a ``D`` record and no ``A``: nothing marks the current file's birth,
+    because git never saw it. Without this check the walk would return the
+    deleted note's content under the new note's name.  A path absent from disk
+    is the recover-a-deleted-note case and is left to the walk.
+
+    Raises:
+        InvalidRequestError: If the note on disk is not tracked (#1608).
+        ValueError: If the engine fails.
+        OSError: If the note's stat is refused (#1625).
+    """
+    if not path_exists(path):
+        return
+    if not engine.is_recorded(cur_rel):
+        raise InvalidRequestError(
+            f"{cur_rel!r} has no recorded history: content stored under that "
+            "name at an earlier revision belongs to a different file."
+        )
+
+
+def _require_inside_vault(historical: str, prefix: str, ref: str) -> None:
+    """Refuse a historical path that resolves outside the vault.
+
+    The caller's path is confined to the vault by ``validate_history_path``,
+    but the path the *walk* resolves to is confined by nothing: a git
+    repository can hold far more than the vault, and a note renamed in from
+    outside carries a repository-relative path from outside.  Reading that
+    blob would answer a vault query with content the vault never contained —
+    the containment guarantee every other read path enforces.  Where the vault
+    *is* the repository root the prefix is empty and nothing can fall outside
+    it.
+
+    Raises:
+        InvalidRequestError: If *historical* is not beneath *prefix*.
+    """
+    if prefix and not historical.startswith(prefix):
+        raise InvalidRequestError(
+            f"At revision {ref!r} this note lived at {historical!r}, outside the "
+            "vault, so its content there is not the vault's to return. Read a "
+            "revision from after it moved into the vault; get_history lists them."
+        )
+
+
+def _tree_entry(
+    engine: ReadingPort, commit: str, repo_rel: str, shown: str
+) -> tuple[str, int]:
+    """Return ``(object_id, size)`` for the file *repo_rel* at *commit*.
+
+    *commit* is the resolved revision the engine is asked about; messages name
+    the revision as the caller gave it, *shown*.
+
+    Raises:
+        InvalidRequestError: If nothing is recorded at that path, or the entry
+            is not a regular file (a symlink's stored content is its target
+            path, not note content; a directory has no content to return).
+        ValueError: If the engine fails.
+    """
+    entry = engine.entry_at(commit, repo_rel)
+    if entry is None:
+        raise _not_present(repo_rel, shown)
+    if entry.is_symlink:
+        raise InvalidRequestError(
+            f"{repo_rel!r} was a symlink at that revision; the history holds its "
+            "target path rather than note content, so there is nothing to return."
+        )
+    if entry.kind != "blob" or entry.size is None:
+        raise InvalidRequestError(
+            f"{repo_rel!r} was not a file at revision {shown!r}, so it has no "
+            "content to return."
+        )
+    return entry.object_id, entry.size
+
+
+def _not_present(repo_rel: str, shown: str) -> InvalidRequestError:
+    """The refusal for a path with nothing recorded at revision *shown*."""
+    return InvalidRequestError(f"{repo_rel!r} is not present at revision {shown!r}.")
+
+
+def _not_git_backed() -> InvalidRequestError:
+    """The refusal for a revision read in a vault outside any git repository."""
+    return InvalidRequestError(
+        "Reading a note at a revision needs a vault that keeps a history; "
+        "this vault keeps no history."
+    )
+
+
+def _blob_bytes(engine: ReadingPort, sha: str, max_bytes: int, size: int) -> bytes:
+    """Return the bytes of blob *sha*, refusing it if *size* is over the cap.
+
+    The size comes from the tree entry, so an oversized historical note is
+    refused before it is materialised — the revision analogue of the
+    ``stat()`` :meth:`DocumentManager.read` does.
+
+    Raises:
+        InvalidRequestError: If the blob exceeds *max_bytes*; a section read
+            is exempt from the cap (#1608).
+        ValueError: If the engine fails.
+    """
+    if 0 < max_bytes < size:
+        raise InvalidRequestError(
+            f"Note is {size} bytes at that revision, over the {max_bytes}-byte "
+            "read limit. Pass section= to read one section of it."
+        )
+    return engine.read_object(sha)
+
+
+def _note_text(blob: bytes, path: str, where: str) -> str:
+    """Decode a historical note's bytes, refusing what is not note text.
+
+    *path* is the note's name today, which the caller asked about; *where*
+    names the path it had and the revision, for the reason.
+
+    The blob is decoded explicitly, so a note that is not valid UTF-8 at that
+    revision is reported as unreadable rather than a decode error escaping.
+    Both refusals mirror an on-disk :meth:`DocumentManager.read`: the note
+    exists at that revision but its text cannot be returned (#1608).
+
+    Raises:
+        DocumentUnreadableError: If the bytes are not valid UTF-8, or are a
+            Git LFS pointer rather than the note.
+    """
+    try:
+        text = blob.decode()
+    except UnicodeDecodeError as exc:
+        raise DocumentUnreadableError(
+            path, f"its content as {where} is not valid UTF-8"
+        ) from exc
+    if text.startswith(_LFS_POINTER_PREFIX):
+        raise DocumentUnreadableError(
+            path,
+            f"{where} is stored in Git LFS, so the history holds a pointer "
+            "rather than the note's text, and restoring that pointer would "
+            "overwrite the note. The LFS object must be downloaded to read it.",
+        )
+    return text
+
+
+def get_file_at_ref(
+    git_root: Path | None,
+    query: RevisionQuery,
+    *,
+    token: str | None,
+    username: str,
+    engines: EngineBuilder = GIT_COMMAND_LINE,
+) -> RevisionContent:
+    """Return a note's content as it stood at a revision, rename-aware.
+
+    Resolution is by *note*, not by path: the caller passes the path the note
+    has today and git's own add/rename records are walked back to *ref*.
+    Where those records do not connect the two — a name reused by a different
+    note, a delete-and-recreate, a rename git cannot detect — this raises
+    rather than returning content that belongs to some other note.  A caller
+    about to write the result back must never be handed a plausible wrong
+    answer.
+
+    Args:
+        git_root: Pre-resolved git repository root; ``None``, whose engine
+            keeps no history, raises before the revision is looked at, since
+            an empty result is indistinguishable from "the note was empty
+            then".
+        query: The note, revision, and read cap being asked for.
+        token: Git credential token, forwarded to the subprocess environment.
+        username: Git username for credential forwarding.
+        engines: What builds the engine the revision is read through.
+
+    Returns:
+        A :class:`~markdown_vault_core.types.RevisionContent` carrying the
+        content and the vault-relative path the note had at that revision.
+
+    Raises:
+        InvalidRequestError: When the vault is not git-backed, the revision is
+            unusable, the note's identity cannot be traced to it, or its
+            content there is over the read cap.
+        DocumentUnreadableError: When the note's content at that revision is
+            not valid UTF-8, or is a Git LFS pointer.
+        ValueError: When git itself fails.
+    """
+    env = _credentials(git_root, token, username)
+    try:
+        engine = engines.engine(git_root, env)
+        if not engine.keeps_history():
+            raise _not_git_backed()
+        cur_rel = _repo_relative(engine.root, query.path)
+        prefix = _vault_prefix(engine.root, query.repo_path)
+        commit = _require_ancestor(engine, query.ref)
+        _require_tracked(engine, query.path, cur_rel)
+        historical = _path_at_ref(
+            engine.changes_since(commit, cur_rel), cur_rel, query.ref
+        )
+        _require_inside_vault(historical, prefix, query.ref)
+        sha, size = _tree_entry(engine, commit, historical, query.ref)
+        blob = _blob_bytes(engine, sha, query.max_bytes, size)
+        content = _note_text(
+            blob,
+            _strip_prefix(cur_rel, prefix),
+            f"{_strip_prefix(historical, prefix)!r} at revision {query.ref!r}",
+        )
+    finally:
+        cleanup_git_env(env)
+
+    return RevisionContent(
+        path=_strip_prefix(cur_rel, prefix),
+        historical_path=_strip_prefix(historical, prefix),
+        revision=query.ref,
+        content=content,
+    )
+
+
+def absent_at_ref(
+    git_root: Path | None,
+    repo_path: Path,
+    path: str,
+    ref: str,
+    *,
+    token: str | None,
+    username: str,
+    engines: EngineBuilder = GIT_COMMAND_LINE,
+) -> InvalidRequestError:
+    """The refusal :func:`get_file_at_ref` gives a path git never recorded.
+
+    Git is asked about *ref* only, never about *path*: the revision is
+    checked as :func:`get_file_at_ref` checks it, and the refusal then names
+    *path* as git would, relative to the repository root.
+
+    Args:
+        git_root: Pre-resolved git repository root, or ``None``.
+        repo_path: The vault root.
+        path: Vault-relative path, ``/``-separated, never resolved.
+        ref: The revision asked for.
+        token: Git credential token, forwarded to the subprocess environment.
+        username: Git username for credential forwarding.
+        engines: What builds the engine the revision is checked through.
+
+    Returns:
+        The "not present at revision" refusal for *path*.
+
+    Raises:
+        InvalidRequestError: When the vault is not git-backed, or *ref* names
+            no commit, or one the current history does not hold.
+        ValueError: When git itself fails.
+    """
+    env = _credentials(git_root, token, username)
+    try:
+        engine = engines.engine(git_root, env)
+        if not engine.keeps_history():
+            raise _not_git_backed()
+        _require_ancestor(engine, ref)
+        return _not_present(_vault_prefix(engine.root, repo_path) + path, ref)
+    finally:
+        cleanup_git_env(env)
+
+
+def require_diff_base(
+    git_root: Path | None,
+    ref: str,
+    *,
+    token: str | None,
+    username: str,
+    engines: EngineBuilder = GIT_COMMAND_LINE,
+) -> None:
+    """Refuse a diff base as :func:`get_file_diff` does, naming no path.
+
+    Args:
+        git_root: Pre-resolved git repository root, or ``None``, for which
+            :func:`get_file_diff` refuses nothing.
+        ref: The caller's diff base.
+        token: Git credential token, forwarded to the subprocess environment.
+        username: Git username for credential forwarding.
+        engines: What builds the engine the base is checked through.
+
+    Raises:
+        InvalidRequestError: If *ref* names no commit in this repository.
+        ValueError: If ``git rev-parse`` fails for another reason.
+    """
+    env = _credentials(git_root, token, username)
+    try:
+        engine = engines.engine(git_root, env)
+        if engine.keeps_history():
+            _require_commit(engine, ref)
+    finally:
+        cleanup_git_env(env)
+
+
+def committed_revision(
+    git_root: Path | None,
+    path: Path,
+    *,
+    token: str | None,
+    username: str,
+    engines: EngineBuilder = GIT_COMMAND_LINE,
+) -> str | None:
+    """Return the newest commit whose blob for *path* is what is on disk now.
+
+    The breadcrumb an overwrite hands back has to name a commit that actually
+    holds the content being replaced, so both halves are checked: the note's
+    latest commit, and that the working tree still matches it.  The comparison
+    is against that **named commit** rather than ``HEAD`` — the commit worker
+    runs on its own thread and does not hold the vault's write lock, so a
+    ``HEAD``-relative check can answer about a commit this function never
+    named.
+
+    Returns:
+        The commit SHA, or ``None`` when the note has no commit yet, when the
+        working tree has moved on from its newest one, or when git cannot be
+        consulted.  ``None`` means "no breadcrumb", never "no such commit".
+    """
+    env = _credentials(git_root, token, username)
+    try:
+        engine = engines.engine(git_root, env)
+        if not engine.keeps_history():
+            return None
+        rel = _repo_relative(engine.root, path)
+        sha = engine.latest_revision(rel)
+        if sha is None:
+            return None
+        try:
+            recorded = engine.is_recorded(rel)
+        except EngineError:
+            return None
+        if not recorded:
+            # The comparison below is blind to an untracked file, so without
+            # this a note recreated after a committed delete would "match" the
+            # commit that deleted it — a breadcrumb pointing at content that
+            # is not there.
+            return None
+        return sha if engine.matches_revision(sha, rel) else None
+    finally:
+        cleanup_git_env(env)
+
+
+def _repo_relative(git_root: Path, path: Path) -> str:
+    """Return *path* as git sees it: relative to the repository root, posix.
+
+    Git reports and accepts repository-root-relative paths, while the vault's
+    own paths are relative to the vault root — which may sit below the git
+    root.  Comparing the two forms directly is the defect this function
+    exists to prevent: every rename and creation test in the walk would
+    silently never match.
+
+    Resolving also follows symlinks, deliberately: an on-disk read of a
+    symlinked note returns the target's content, so a revision read of one
+    reports the target's history rather than a second, divergent answer.
+
+    Raises:
+        InvalidRequestError: If *path* resolves outside the repository.
+    """
+    try:
+        return path.resolve().relative_to(git_root).as_posix()
+    except ValueError as exc:
+        raise InvalidRequestError(
+            f"{path.name!r} resolves outside what this vault keeps a history "
+            "of, so it has no history."
+        ) from exc
+
+
+def _strip_prefix(repo_rel: str, prefix: str) -> str:
+    """Convert a repository-relative path back to a vault-relative one."""
+    return (
+        repo_rel[len(prefix) :] if prefix and repo_rel.startswith(prefix) else repo_rel
+    )

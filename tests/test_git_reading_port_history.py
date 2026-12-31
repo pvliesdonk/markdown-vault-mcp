@@ -6,16 +6,16 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.git import query
-from markdown_vault_mcp.git._cli_engine import GitCliEngine
-from markdown_vault_mcp.git._engine import (
+from markdown_vault_core.git import query
+from markdown_vault_core.git._cli_engine import GitCliEngine
+from markdown_vault_core.git._engine import (
     Change,
     EngineError,
     RevisionChanges,
     RevisionInfo,
     Window,
 )
-from markdown_vault_mcp.git._engines import GitCommandLine
+from markdown_vault_core.git._engines import GitCommandLine
 from tests.fixtures.git import _git_commit, _git_head, _run_git
 
 if TYPE_CHECKING:

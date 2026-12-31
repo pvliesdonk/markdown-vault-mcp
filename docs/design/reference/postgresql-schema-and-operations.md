@@ -82,7 +82,7 @@ unchanged, and so are their dates.
 - Does not cover: pgvector's types and operators
   ([pgvector search](pgvector-search.md)); connection parameters
   ([PostgreSQL connections](postgresql-connections.md)).
-- Depended on by: `src/markdown_vault_mcp/stores/_postgres.py` (the extension,
+- Depended on by: `packages/markdown-vault-core/src/markdown_vault_core/stores/_postgres.py` (the extension,
   version and schema checks, `search_path`) and `_postgres_tables.py`
   (relation sizes); `tests/test_postgres_range_workflow.py`;
   `docs/design/design.md` § "The storage contract (#1766, #1503)"

@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.vault import Vault
-from markdown_vault_mcp.vault_settings import VaultSettings
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from tests.fixtures.embedding_provider import CountingProvider, MockEmbeddingProvider
 from tests.fixtures.vault_store_contract import VaultStoreContract
 from tests.fixtures.vectors import metadata_by_path
@@ -72,8 +72,8 @@ def test_importing_the_vault_registers_every_backend() -> None:
     import sys
 
     script = (
-        "import markdown_vault_mcp.vault\n"
-        "from markdown_vault_mcp.stores.registry import backend_names\n"
+        "import markdown_vault_core.vault\n"
+        "from markdown_vault_core.stores.registry import backend_names\n"
         "print(backend_names('vector'), backend_names('keyword'))\n"
     )
     done = subprocess.run(
@@ -86,7 +86,7 @@ def test_importing_the_vault_registers_every_backend() -> None:
 def test_a_failed_vector_write_does_not_stop_the_keyword_refresh(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from markdown_vault_mcp.stores import sqlite_vectors
+    from markdown_vault_core.stores import sqlite_vectors
 
     root = tmp_path / "vault"
     root.mkdir()
@@ -275,7 +275,7 @@ def test_a_vault_on_streamed_search_keeps_no_rows_resident(tmp_path: Path) -> No
 
 @pytest.mark.medium
 def test_streamed_search_on_the_numpy_store_is_refused(tmp_path: Path) -> None:
-    from markdown_vault_mcp.exceptions import ConfigurationError
+    from markdown_vault_core.exceptions import ConfigurationError
 
     root = tmp_path / "vault"
     root.mkdir()
@@ -292,7 +292,7 @@ def test_streamed_search_on_the_numpy_store_is_refused(tmp_path: Path) -> None:
 
 @pytest.mark.medium
 def test_a_bad_workspace_from_a_library_caller_is_refused(tmp_path: Path) -> None:
-    from markdown_vault_mcp.exceptions import ConfigurationError
+    from markdown_vault_core.exceptions import ConfigurationError
 
     root = tmp_path / "vault"
     root.mkdir()
@@ -305,7 +305,7 @@ def test_a_bad_workspace_from_a_library_caller_is_refused(tmp_path: Path) -> Non
 def test_a_failed_streamed_read_is_not_an_empty_result(
     tmp_path: Path, mode: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
+    from markdown_vault_core.exceptions import StoreUnavailableError
 
     root = tmp_path / "vault"
     root.mkdir()
@@ -355,7 +355,7 @@ def test_status_reports_a_streamed_store_and_its_files(tmp_path: Path) -> None:
 def test_status_raises_when_a_streamed_store_cannot_be_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
+    from markdown_vault_core.exceptions import StoreUnavailableError
 
     root = tmp_path / "vault"
     root.mkdir()

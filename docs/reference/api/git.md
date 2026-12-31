@@ -14,8 +14,8 @@ The `git` module provides:
 
 ```python { .fragment }
 from pathlib import Path
-from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.vault import Vault, VaultSettings
 
 strategy = GitWriteStrategy(
     GitWriteSettings(token="ghp_your_token", push_delay_s=30),
@@ -41,7 +41,7 @@ strategy.close()
 
 ```python { .fragment }
 from pathlib import Path
-from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
 
 settings = GitWriteSettings(token="ghp_your_token", push_delay_s=30)
 strategy = GitWriteStrategy(settings, repo_path=Path("/path/to/vault"))
@@ -197,7 +197,7 @@ The old names are not accepted as aliases.
 
 `GitWriteStrategy` no longer accepts `commit_name_claim` or `commit_email_claim`. Remove these constructor arguments.
 
-Author identity is supplied per write as a resolved `Principal`, through the callback's `principal=` argument. Integrations writing through `Vault` can use `markdown_vault_mcp._identity.bound_principal` around the write. Claim extraction belongs at the request boundary; the strategy does not read tokens.
+Author identity is supplied per write as a resolved `Principal`, through the callback's `principal=` argument. Integrations writing through `Vault` can use `markdown_vault_core._identity.bound_principal` around the write. Claim extraction belongs at the request boundary; the strategy does not read tokens.
 
 Server operators keep using `MARKDOWN_VAULT_MCP_GIT_COMMIT_NAME_CLAIM` and `MARKDOWN_VAULT_MCP_GIT_COMMIT_EMAIL_CLAIM`. Configuration assembly registers those keys with the identity layer, which resolves them when the tool call arrives. A configured claim that an authenticated token cannot supply still produces its warning and falls back to the static identity.
 
@@ -206,9 +206,9 @@ The older startup warning about missing `git config user.email` is removed. The 
 ## API Reference
 
 <!-- vale off -->
-::: markdown_vault_mcp.git.GitWriteSettings
+::: markdown_vault_core.git.GitWriteSettings
 
-::: markdown_vault_mcp.git.GitWriteStrategy
+::: markdown_vault_core.git.GitWriteStrategy
 <!-- vale on -->
 
 `GitWriteStrategy` declares every flag of the store protocol below as true.
@@ -219,7 +219,7 @@ Its `accepts_written_bytes` is computed: a subclass that overrides
 ## Implementing a store
 
 A store is an object that satisfies the `VersionedStore` protocol of
-`markdown_vault_mcp.git`. Its write half is `Versioner`, and that half
+`markdown_vault_core.git`. Its write half is `Versioner`, and that half
 declares everything the vault asks of a store when a write completes. Every
 member is required. `isinstance(store, VersionedStore)` is false for an object
 that lacks one, and a type checker rejects it where a `VersionedStore` is
@@ -250,5 +250,5 @@ attributes. For a function they stay optional. See
 [`WriteCallback`](types.md).
 
 <!-- vale off -->
-::: markdown_vault_mcp.git.Versioner
+::: markdown_vault_core.git.Versioner
 <!-- vale on -->

@@ -14,6 +14,9 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
+from markdown_vault_core.facets.index import IndexFacet
+from markdown_vault_core.facets.reader import ReaderFacet
+from markdown_vault_core.vault import Vault
 from markdown_vault_mcp._cli_client import ClientOptions
 from markdown_vault_mcp._cli_read import local_read
 from markdown_vault_mcp._cli_remote import RemoteReply
@@ -21,9 +24,6 @@ from markdown_vault_mcp._read_payloads import ReadPayloadError
 from markdown_vault_mcp.cli import app
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections._assembly import settings_from_config
-from markdown_vault_mcp.facets.index import IndexFacet
-from markdown_vault_mcp.facets.reader import ReaderFacet
-from markdown_vault_mcp.vault import Vault
 from tests.fixtures.cli_discovery import reader_backend
 
 if TYPE_CHECKING:
@@ -222,10 +222,10 @@ def test_a_stored_index_is_read_without_a_model_and_left_as_it_is(
         monkeypatch.setenv(f"MARKDOWN_VAULT_MCP_{name}", str(value))
     with (
         patch(
-            "markdown_vault_mcp.providers.get_embedding_provider", autospec=True
+            "markdown_vault_core.providers.get_embedding_provider", autospec=True
         ) as get_model,
         patch(
-            "markdown_vault_mcp.summarizer.get_summarizer", autospec=True
+            "markdown_vault_core.summarizer.get_summarizer", autospec=True
         ) as get_summarizer,
         patch.object(IndexFacet, "build_index", autospec=True) as build,
     ):

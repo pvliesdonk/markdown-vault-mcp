@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: Git staging, commits and rebase state
-description: "git command-line behaviour that the staging, committing and pull/rebase code in src/markdown_vault_mcp/git/ depends on: pathspec magic, add and check-ignore, partial commits and identity, merge-base and fast-forward, rebase state on disk and conflict markers"
+description: "git command-line behaviour that the staging, committing and pull/rebase code in packages/markdown-vault-core/src/markdown_vault_core/git/ depends on: pathspec magic, add and check-ignore, partial commits and identity, merge-base and fast-forward, rebase state on disk and conflict markers"
 subject_version: "git-scm.com manual pages ('last updated in' 2.42.0–2.55.0; push/commit/log/diff/config say 2.55.0); git source at master and v2.43.0; observed on git 2.43.0; auto-maintenance detaching observed on 2.43.0, 2.47.3 and 2.55.0"
 valid_for: "git 2.x"
 generated:
@@ -98,7 +98,7 @@ sources:
 # Git staging, commits and rebase state
 
 What git's command line does where the staging, committing and pull/rebase
-code in `src/markdown_vault_mcp/git/` relies on it: how pathspecs are read,
+code in `packages/markdown-vault-core/src/markdown_vault_core/git/` relies on it: how pathspecs are read,
 what `add`/`check-ignore`/`commit --only` accept, how identity is taken, how
 ancestry and fast-forwards are decided, how a rebase leaves state on disk. Not
 a tutorial, not branching strategy. Claims marked `observed:` were reproduced on git 2.43.0 in throwaway

@@ -20,30 +20,30 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from markdown_vault_mcp._env import parse_bool as _parse_bool
-from markdown_vault_mcp._identity import (
+from markdown_vault_core._identity import (
     configure_identity_claims,
     configure_service_subjects,
 )
-from markdown_vault_mcp.embed_text import check_embed_input
-from markdown_vault_mcp.exceptions import ConfigurationError
-from markdown_vault_mcp.utils.fs import is_directory
-from markdown_vault_mcp.vault_settings import (
+from markdown_vault_core.embed_text import check_embed_input
+from markdown_vault_core.exceptions import ConfigurationError
+from markdown_vault_core.utils.fs import is_directory
+from markdown_vault_core.vault_settings import (
     DEFAULT_CONVENTIONS_FILE,
     VaultSettings,
 )
+from markdown_vault_mcp._env import parse_bool as _parse_bool
 
 if TYPE_CHECKING:
-    from markdown_vault_mcp.config import ProjectConfig
-    from markdown_vault_mcp.config_sections.embeddings import EmbeddingsConfig
-    from markdown_vault_mcp.config_sections.summarize import SummarizeConfig
-    from markdown_vault_mcp.git.interfaces import VersionedStore
-    from markdown_vault_mcp.providers import (
+    from markdown_vault_core.git.interfaces import VersionedStore
+    from markdown_vault_core.providers import (
         EmbeddingProvider,
         EmbeddingProviderSettings,
     )
-    from markdown_vault_mcp.summarizer import Summarizer, SummarizerSettings
-    from markdown_vault_mcp.types import WriteCallback
+    from markdown_vault_core.summarizer import Summarizer, SummarizerSettings
+    from markdown_vault_core.types import WriteCallback
+    from markdown_vault_mcp.config import ProjectConfig
+    from markdown_vault_mcp.config_sections.embeddings import EmbeddingsConfig
+    from markdown_vault_mcp.config_sections.summarize import SummarizeConfig
 
 logger = logging.getLogger(__name__)
 
@@ -178,8 +178,8 @@ def _build_git_strategy(
     """
     # Imported here rather than at module scope, to keep
     # `import markdown_vault_mcp.config` cheap.
-    from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
-    from markdown_vault_mcp.git._engines import engine_builder
+    from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
+    from markdown_vault_core.git._engines import engine_builder
 
     git = config.git
     return GitWriteStrategy(
@@ -254,7 +254,7 @@ def _embedding_provider_settings(
     embeddings: EmbeddingsConfig,
 ) -> EmbeddingProviderSettings:
     """Map the embeddings section onto the library's provider settings."""
-    from markdown_vault_mcp.providers import EmbeddingProviderSettings
+    from markdown_vault_core.providers import EmbeddingProviderSettings
 
     return EmbeddingProviderSettings(
         provider=embeddings.provider,
@@ -274,7 +274,7 @@ def _embedding_provider_settings(
 
 def _summarizer_settings(summarize: SummarizeConfig) -> SummarizerSettings:
     """Map the summarize section onto the library's summarizer settings."""
-    from markdown_vault_mcp.summarizer import SummarizerSettings
+    from markdown_vault_core.summarizer import SummarizerSettings
 
     return SummarizerSettings(
         provider=summarize.provider,
@@ -318,7 +318,7 @@ def _resolve_embedding_provider(config: ProjectConfig) -> EmbeddingProvider | No
             return None
         return _load_provider_or_keyword_only(config, explicit_provider)
     try:
-        from markdown_vault_mcp import providers as _providers
+        from markdown_vault_core import providers as _providers
 
         return _providers.get_embedding_provider(
             _embedding_provider_settings(config.embeddings)
@@ -357,7 +357,7 @@ def _load_provider_or_keyword_only(
         The provider, or ``None`` when it fails to load.
     """
     try:
-        from markdown_vault_mcp import providers as _providers
+        from markdown_vault_core import providers as _providers
 
         return _providers.get_embedding_provider(
             _embedding_provider_settings(config.embeddings)
@@ -396,7 +396,7 @@ def _resolve_summarizer(config: ProjectConfig) -> Summarizer | None:
         return None
     explicit_summarizer = (config.summarize.provider or "").strip()
     try:
-        from markdown_vault_mcp import summarizer as _summarizer
+        from markdown_vault_core import summarizer as _summarizer
 
         return _summarizer.get_summarizer(_summarizer_settings(config.summarize))
     except (ImportError, RuntimeError) as exc:

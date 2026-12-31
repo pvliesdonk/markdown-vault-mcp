@@ -9,9 +9,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.exceptions import StoreUnsupportedSchemaError
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.interfaces import StoreLifecycle
+from markdown_vault_core.exceptions import StoreUnsupportedSchemaError
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.interfaces import StoreLifecycle
 
 if TYPE_CHECKING:
     from pathlib import Path

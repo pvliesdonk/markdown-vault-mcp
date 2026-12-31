@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 import frontmatter
 import pytest
 
-from markdown_vault_mcp.git.types import (
+from markdown_vault_core.git.types import (
     PULL_OUTCOME_CONFLICTS_KEPT,
     PullResult,
     PushResult,
@@ -34,7 +34,7 @@ from tests.fixtures.git_engines import version_control as version_control
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from markdown_vault_mcp.git.strategy import GitWriteStrategy
+    from markdown_vault_core.git.strategy import GitWriteStrategy
     from tests.fixtures.git_engines import StoreMaker
 
 _NOTE = "".join(f"line {number}\n" for number in range(10))

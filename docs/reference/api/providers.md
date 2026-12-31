@@ -14,7 +14,7 @@ library without adding the source checkout to their search path.
 ## Quick Start
 
 ```python { .fragment }
-from markdown_vault_mcp.providers import (
+from markdown_vault_core.providers import (
     EmbeddingProviderSettings,
     get_embedding_provider,
 )
@@ -70,17 +70,17 @@ which the vector sidecar records next to the provider and model names.
 ## API Reference
 
 <!-- vale off -->
-::: markdown_vault_mcp.providers.EmbeddingProvider
+::: markdown_vault_core.providers.EmbeddingProvider
 
-::: markdown_vault_mcp.providers.OllamaProvider
+::: markdown_vault_core.providers.OllamaProvider
 
-::: markdown_vault_mcp.providers.OpenAIProvider
+::: markdown_vault_core.providers.OpenAIProvider
 
-::: markdown_vault_mcp.providers.VoyageProvider
+::: markdown_vault_core.providers.VoyageProvider
 
-::: markdown_vault_mcp.providers.FastEmbedProvider
+::: markdown_vault_core.providers.FastEmbedProvider
 
-::: markdown_vault_mcp.providers.EmbeddingProviderSettings
+::: markdown_vault_core.providers.EmbeddingProviderSettings
 
-::: markdown_vault_mcp.providers.get_embedding_provider
+::: markdown_vault_core.providers.get_embedding_provider
 <!-- vale on -->

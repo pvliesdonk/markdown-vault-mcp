@@ -88,7 +88,7 @@ def stored_reader_index(
     request: pytest.FixtureRequest,
 ) -> Path:
     """Seed a completed synthetic index using the same operator configuration."""
-    from markdown_vault_mcp.vault import Vault
+    from markdown_vault_core.vault import Vault
 
     if getattr(request, "param", False):
         for path in discovery_source.rglob("*"):

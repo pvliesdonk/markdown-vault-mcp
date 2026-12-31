@@ -13,10 +13,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from markdown_vault_core.okf_bundle import _safe_abs, build_okf_bundle
+from markdown_vault_core.vault import Vault
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections._assembly import settings_from_config
-from markdown_vault_mcp.okf_bundle import _safe_abs, build_okf_bundle
-from markdown_vault_mcp.vault import Vault
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

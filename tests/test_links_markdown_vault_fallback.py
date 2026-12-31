@@ -6,9 +6,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.fts_index import INDEX_SEMANTICS_VERSION, FTSIndex
-from markdown_vault_mcp.scanner import extract_links
-from markdown_vault_mcp.types import LinkInfo
+from markdown_vault_core.fts_index import INDEX_SEMANTICS_VERSION, FTSIndex
+from markdown_vault_core.scanner import extract_links
+from markdown_vault_core.types import LinkInfo
 from tests.conftest import wait_for_writer_drain
 from tests.test_links import make_note
 
@@ -195,7 +195,7 @@ def test_version_12_index_rebuilds_markdown_target(tmp_path: Path) -> None:
 
 @pytest.mark.medium
 def test_root_source_fallback_survives_target_rename(tmp_path: Path) -> None:
-    from markdown_vault_mcp.vault import Vault, VaultSettings
+    from markdown_vault_core.vault import Vault, VaultSettings
 
     (tmp_path / "Sub").mkdir()
     (tmp_path / "Sub/My Note.md").write_text("# Target\n", encoding="utf-8")
@@ -223,7 +223,7 @@ def _source_move_fixture(tmp_path: Path) -> None:
 def test_moving_source_preserves_fallback_targets(
     tmp_path: Path, reference: bool, folder_move: bool
 ) -> None:
-    from markdown_vault_mcp.vault import Vault, VaultSettings
+    from markdown_vault_core.vault import Vault, VaultSettings
 
     _source_move_fixture(tmp_path)
     (tmp_path / "A/together.md").write_text("# together\n", encoding="utf-8")
@@ -282,7 +282,7 @@ def test_moving_source_preserves_fallback_targets(
 
 @pytest.mark.medium
 def test_rename_without_link_updates_keeps_source_bytes(tmp_path: Path) -> None:
-    from markdown_vault_mcp.vault import Vault, VaultSettings
+    from markdown_vault_core.vault import Vault, VaultSettings
 
     _source_move_fixture(tmp_path)
     body = "[x](B/target.md)\n"
@@ -300,7 +300,7 @@ def test_rename_without_link_updates_keeps_source_bytes(tmp_path: Path) -> None:
 
 @pytest.mark.medium
 def test_source_move_does_not_cascade_rewrites(tmp_path: Path) -> None:
-    from markdown_vault_mcp.vault import Vault, VaultSettings
+    from markdown_vault_core.vault import Vault, VaultSettings
 
     for folder in ("A", "B", "C"):
         (tmp_path / folder).mkdir()
@@ -334,7 +334,7 @@ def test_source_move_does_not_cascade_rewrites(tmp_path: Path) -> None:
 def test_escaped_destinations_report_or_resolve(
     tmp_path: Path, raw: str, literal: str, refused: bool
 ) -> None:
-    from markdown_vault_mcp.vault import Vault, VaultSettings
+    from markdown_vault_core.vault import Vault, VaultSettings
 
     (tmp_path / "Sub").mkdir()
     (tmp_path / "Sub" / literal).write_text("# Target\n", encoding="utf-8")
@@ -360,7 +360,7 @@ def test_escaped_destinations_report_or_resolve(
 
 @pytest.mark.medium
 def test_folder_move_does_not_cascade_suffix_rewrites(tmp_path: Path) -> None:
-    from markdown_vault_mcp.vault import Vault, VaultSettings
+    from markdown_vault_core.vault import Vault, VaultSettings
 
     (tmp_path / "A/A2").mkdir(parents=True)
     (tmp_path / "A/a.md").write_text("# First\n", encoding="utf-8")
@@ -385,7 +385,7 @@ def test_folder_move_does_not_cascade_suffix_rewrites(tmp_path: Path) -> None:
 
 @pytest.mark.medium
 def test_moved_source_frontmatter_fence_does_not_mask_body(tmp_path: Path) -> None:
-    from markdown_vault_mcp.vault import Vault, VaultSettings
+    from markdown_vault_core.vault import Vault, VaultSettings
 
     _source_move_fixture(tmp_path)
     text = "---\nexample: |\n  ```\n---\n[link](B/target.md)\n```\n"
@@ -410,7 +410,7 @@ def test_moved_source_frontmatter_fence_does_not_mask_body(tmp_path: Path) -> No
 def test_moved_source_reports_unmatched_rewrite_hint(
     tmp_path: Path,
 ) -> None:
-    from markdown_vault_mcp.vault import Vault, VaultSettings
+    from markdown_vault_core.vault import Vault, VaultSettings
 
     _source_move_fixture(tmp_path)
     (tmp_path / "D").mkdir()
@@ -432,7 +432,7 @@ def test_moved_source_reports_unmatched_rewrite_hint(
 def test_source_move_unchanged_fallback_does_not_count_as_rewrite(
     tmp_path: Path,
 ) -> None:
-    from markdown_vault_mcp.vault import Vault, VaultSettings
+    from markdown_vault_core.vault import Vault, VaultSettings
 
     (tmp_path / "A").mkdir()
     (tmp_path / "B").mkdir()
@@ -456,7 +456,7 @@ def test_source_move_unchanged_fallback_does_not_count_as_rewrite(
 def test_target_rename_rewrites_table_wikilink_and_markdown_sibling(
     tmp_path: Path,
 ) -> None:
-    from markdown_vault_mcp.vault import Vault, VaultSettings
+    from markdown_vault_core.vault import Vault, VaultSettings
 
     (tmp_path / "Old.md").write_text("# target\n", encoding="utf-8")
     source = tmp_path / "source.md"

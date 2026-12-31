@@ -15,10 +15,10 @@ import httpx
 import pytest
 from fastmcp import Client
 
+from markdown_vault_core.conventions import ConventionEntry
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.types import WriteResult
 from markdown_vault_mcp._fetch import FetchResult
-from markdown_vault_mcp.conventions import ConventionEntry
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.types import WriteResult
 from tests.fixtures.git import make_superproject
 from tests.server_factory import make_server
 

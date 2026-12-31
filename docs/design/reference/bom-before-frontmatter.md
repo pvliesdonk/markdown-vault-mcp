@@ -126,7 +126,7 @@ handling on the same path is in [commonmark-gfm.md](commonmark-gfm.md)
   other than the start; non-UTF-8 files (open OKF issue 21, a third-party
   report about `validate.py` crashing on them); the whitespace tolerance of
   the `---` line itself, which differs between OKF's tools (noted once below).
-- Depended on by: `src/markdown_vault_mcp/utils/text.py`
+- Depended on by: `packages/markdown-vault-core/src/markdown_vault_core/utils/text.py`
   (`read_text_utf8`, `decode_utf8`), `scanner.py` (`parse_note`), the OKF
   detector and audit in `okf.py`, `_okf_log_repair.py`, `_transfer_sink.py`.
 

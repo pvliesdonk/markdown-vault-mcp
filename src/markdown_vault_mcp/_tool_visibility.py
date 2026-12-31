@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING
 from fastmcp.server.context import reset_transport, set_transport
 from fastmcp.server.transforms.visibility import Visibility
 
-from markdown_vault_mcp.exceptions import ConfigurationError
+from markdown_vault_core.exceptions import ConfigurationError
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence

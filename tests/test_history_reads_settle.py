@@ -7,14 +7,14 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.facets.reader import ReaderFacet
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.facets.reader import ReaderFacet
+from markdown_vault_core.vault import Vault, VaultSettings
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from markdown_vault_mcp.types import WriteOperation
+    from markdown_vault_core.types import WriteOperation
 
 
 class _RecordingGitQuery:

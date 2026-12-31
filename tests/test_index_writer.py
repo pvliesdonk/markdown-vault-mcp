@@ -10,8 +10,8 @@ from unittest.mock import create_autospec
 
 import pytest
 
-from markdown_vault_mcp.exceptions import InvalidRequestError, StoreBusyError
-from markdown_vault_mcp.indexing import (
+from markdown_vault_core.exceptions import InvalidRequestError, StoreBusyError
+from markdown_vault_core.indexing import (
     BuildEmbeddings,
     BuildIndex,
     FlushDirtyEmbeddings,
@@ -25,7 +25,7 @@ from markdown_vault_mcp.indexing import (
     run_process_dirty_paths,
     run_reindex_all,
 )
-from markdown_vault_mcp.managers.index import IndexManager
+from markdown_vault_core.managers.index import IndexManager
 from tests.fixtures.signals import Signal
 
 if TYPE_CHECKING:
@@ -384,7 +384,7 @@ def test_a_failed_job_is_logged_before_its_future_resolves(
     writer = IndexWriter(runners={"build_index": failing}, ctx=None)
     futures = [writer.submit(BuildIndex())]
     log = _FailureLog(futures)
-    writer_logger = logging.getLogger("markdown_vault_mcp.indexing.index_writer")
+    writer_logger = logging.getLogger("markdown_vault_core.indexing.index_writer")
     previous_level = writer_logger.level
     writer_logger.addHandler(log)
     writer_logger.setLevel(logging.DEBUG)

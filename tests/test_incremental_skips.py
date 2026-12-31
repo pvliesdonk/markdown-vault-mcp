@@ -14,9 +14,9 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from markdown_vault_mcp.managers import index as index_module
-from markdown_vault_mcp.tracker import ChangeTracker
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.managers import index as index_module
+from markdown_vault_core.tracker import ChangeTracker
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.fixtures.hypothesis_budget import examples
 from tests.fixtures.index_manager import make_index_manager
 

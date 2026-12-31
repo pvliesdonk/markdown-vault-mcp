@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp._auth import (
     _missing_for_mode,
     build_bearer_auth,
@@ -17,7 +18,6 @@ from markdown_vault_mcp._auth import (
     build_remote_auth,
 )
 from markdown_vault_mcp.config_sections.server import ServerConfig
-from markdown_vault_mcp.exceptions import ConfigurationError
 
 
 def _oidc_config(**overrides: object) -> ServerConfig:

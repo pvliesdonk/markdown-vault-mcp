@@ -6,12 +6,12 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.types import GroupedResult
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.types import GroupedResult
 from tests.fixtures.search_manager import embedded_notes, search_manager
 
 if TYPE_CHECKING:
-    from markdown_vault_mcp.managers.search import SearchManager
+    from markdown_vault_core.managers.search import SearchManager
 
 #: ``multi.md`` is long enough to be split into a chunk per heading.
 NOTES = {

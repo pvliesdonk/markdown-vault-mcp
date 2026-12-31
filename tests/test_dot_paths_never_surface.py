@@ -7,10 +7,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.managers.text_replace import ReplaceRequest
-from markdown_vault_mcp.utils import fs
-from markdown_vault_mcp.vault import Vault
-from markdown_vault_mcp.vault_settings import VaultSettings
+from markdown_vault_core.managers.text_replace import ReplaceRequest
+from markdown_vault_core.utils import fs
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from tests.fixtures.vectors import metadata_by_path
 
 if TYPE_CHECKING:
@@ -116,7 +116,7 @@ def test_rows_an_earlier_release_indexed_are_dropped_on_reindex(
     settings = VaultSettings(read_only=False, index_path=tmp_path / "index.db")
     with monkeypatch.context() as old_release:
         # v7.1.0: no dot-path exclusion, and links into dot folders followed.
-        old_release.setattr("markdown_vault_mcp.vault.closed_patterns", lambda *_a: ())
+        old_release.setattr("markdown_vault_core.vault.closed_patterns", lambda *_a: ())
         before = Vault(source_dir=root, settings=settings)
         before.index.build_index()
         assert ".obsidian/workspace.md" in _indexed(before)
@@ -137,7 +137,7 @@ def test_rows_an_earlier_release_indexed_are_dropped_on_reindex(
 
 @pytest.mark.medium
 def test_the_walker_skips_a_link_into_a_closed_folder(tmp_path: Path) -> None:
-    from markdown_vault_mcp._path_policy import closed_patterns
+    from markdown_vault_core._path_policy import closed_patterns
 
     root = tmp_path / "vault"
     _seed(root)
@@ -184,7 +184,7 @@ def test_vectors_an_earlier_release_stored_are_dropped(
         embeddings_path=tmp_path / "embeddings",
     )
     with monkeypatch.context() as old_release:
-        old_release.setattr("markdown_vault_mcp.vault.closed_patterns", lambda *_a: ())
+        old_release.setattr("markdown_vault_core.vault.closed_patterns", lambda *_a: ())
         before = Vault(
             source_dir=root, settings=settings, embedding_provider=mock_provider
         )
@@ -207,7 +207,7 @@ _LEAKS = (".obsidian", ".git", ".draft", "alias/", "linked.md")
 
 @pytest.mark.medium
 def test_no_listing_route_names_a_dot_path(vault: Vault) -> None:
-    from markdown_vault_mcp.query_types import NoteQuery, PathQuery
+    from markdown_vault_core.query_types import NoteQuery, PathQuery
 
     outputs = [
         vault.reader.list_documents(include_attachments=True),
@@ -232,7 +232,7 @@ def test_the_bundle_export_names_no_dot_path(vault: Vault) -> None:
     import io
     import zipfile
 
-    from markdown_vault_mcp.okf_bundle import build_okf_bundle
+    from markdown_vault_core.okf_bundle import build_okf_bundle
 
     names = zipfile.ZipFile(
         io.BytesIO(build_okf_bundle(vault, folder="").data)

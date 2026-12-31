@@ -13,17 +13,17 @@ import pytest
 from rich.text import Text
 from typer.testing import CliRunner
 
-from markdown_vault_mcp.cli import app
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     EmbeddingsNotPublishedError,
     EmbeddingsRebuildFailedError,
     StoreUnavailableError,
 )
-from markdown_vault_mcp.managers.embedding_import import (
+from markdown_vault_core.managers.embedding_import import (
     ImportRefused,
     ImportReport,
     ImportSource,
 )
+from markdown_vault_mcp.cli import app
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 
 if TYPE_CHECKING:
@@ -57,7 +57,7 @@ def _report(**changes: Any) -> ImportReport:
 def run_import() -> Iterator[Mock]:
     """Report an import, and run none."""
     with patch(
-        "markdown_vault_mcp.managers.embedding_import.import_embeddings",
+        "markdown_vault_core.managers.embedding_import.import_embeddings",
         autospec=True,
         return_value=_report(),
     ) as run:
@@ -227,7 +227,7 @@ def test_vectors_move_from_one_store_to_another(
     base = tmp_path / "index-db-embeddings"
     moved = f"from numpy:{base} into sqlite:{base}: 1 chunks, 1"
     with patch(
-        "markdown_vault_mcp.providers.get_embedding_provider",
+        "markdown_vault_core.providers.get_embedding_provider",
         autospec=True,
         return_value=MockEmbeddingProvider(),
     ):

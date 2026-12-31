@@ -14,22 +14,22 @@ from unittest.mock import create_autospec
 import frontmatter as fm
 import pytest
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     ConcurrentModificationError,
     DocumentNotFoundError,
     InvalidRequestError,
     ReadOnlyError,
     SubmodulePathError,
 )
-from markdown_vault_mcp.git.submodules import SubmoduleGuard
-from markdown_vault_mcp.managers import _replace_worker as worker
-from markdown_vault_mcp.managers import text_replace as tr
-from markdown_vault_mcp.managers.text_replace import (
+from markdown_vault_core.git.submodules import SubmoduleGuard
+from markdown_vault_core.managers import _replace_worker as worker
+from markdown_vault_core.managers import text_replace as tr
+from markdown_vault_core.managers.text_replace import (
     ReplaceRequest,
     StalePlanError,
     TextReplacer,
 )
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.conftest import wait_for_writer_drain
 from tests.fixtures.document_manager import document_manager
 from tests.fixtures.paths import ABSENT_DIR
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from markdown_vault_mcp.managers.document import DocumentManager
+    from markdown_vault_core.managers.document import DocumentManager
 
 
 _NOTES = {

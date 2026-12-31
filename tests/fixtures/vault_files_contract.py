@@ -3,7 +3,7 @@
 Subclass :class:`VaultFilesContract` and provide ``subject``: a
 :class:`FilesUnderTest` holding the implementation, an existing empty root
 folder, and a hook that makes a folder unreadable. ``tests/test_vault_files.py``
-runs it against :class:`~markdown_vault_mcp._vault_files.DiskFiles` on a real
+runs it against :class:`~markdown_vault_core._vault_files.DiskFiles` on a real
 folder and against the in-memory double in ``tests/fixtures/vault_files.py``,
 so a unit handed the double sees the answers and errors the disk gives.
 """
@@ -16,13 +16,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.hashing import compute_etag
+from markdown_vault_core.hashing import compute_etag
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from markdown_vault_mcp._vault_files import VaultFiles
+    from markdown_vault_core._vault_files import VaultFiles
 
 
 @dataclass(frozen=True)

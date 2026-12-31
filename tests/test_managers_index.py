@@ -13,19 +13,19 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from markdown_vault_mcp import scanner as scanner_module
-from markdown_vault_mcp.embed_text import EmbedTextBuilder
-from markdown_vault_mcp.exceptions import EmbeddingsNotPublishedError
-from markdown_vault_mcp.fts_index import (
+from markdown_vault_core import scanner as scanner_module
+from markdown_vault_core.embed_text import EmbedTextBuilder
+from markdown_vault_core.exceptions import EmbeddingsNotPublishedError
+from markdown_vault_core.fts_index import (
     INDEX_SEMANTICS_VERSION,
     ChunkingMeta,
     FTSIndex,
 )
-from markdown_vault_mcp.managers import index as index_module
-from markdown_vault_mcp.scanner import HeadingChunker
-from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
-from markdown_vault_mcp.tracker import ChangeTracker
-from markdown_vault_mcp.types import EmbeddingIdentity
+from markdown_vault_core.managers import index as index_module
+from markdown_vault_core.scanner import HeadingChunker
+from markdown_vault_core.stores.numpy_sidecar import NumpySidecarBackend
+from markdown_vault_core.tracker import ChangeTracker
+from markdown_vault_core.types import EmbeddingIdentity
 from tests.fixtures.clock import FakeClock
 from tests.fixtures.embedding_provider import CountingProvider
 from tests.fixtures.index_manager import make_index_manager
@@ -34,8 +34,8 @@ from tests.fixtures.vectors import metadata_by_path
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from markdown_vault_mcp.managers.index import IndexManager
-    from markdown_vault_mcp.types import ParsedNote
+    from markdown_vault_core.managers.index import IndexManager
+    from markdown_vault_core.types import ParsedNote
     from tests.fixtures.index_manager import LoadedStore
 
 NOTES = {

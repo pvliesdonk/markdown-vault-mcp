@@ -1,4 +1,4 @@
-"""Tests for embedding providers in markdown_vault_mcp.providers."""
+"""Tests for embedding providers in markdown_vault_core.providers."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from markdown_vault_mcp.providers import (
+from markdown_vault_core.providers import (
     EmbeddingProviderSettings,
     FastEmbedProvider,
     OllamaProvider,
@@ -675,7 +675,7 @@ class TestGetEmbeddingProvider:
         assert isinstance(provider, FastEmbedProvider)
 
     def test_explicit_unknown_raises_configuration_error(self) -> None:
-        from markdown_vault_mcp.exceptions import ConfigurationError
+        from markdown_vault_core.exceptions import ConfigurationError
 
         settings = EmbeddingProviderSettings(provider="unknown_value")
         with pytest.raises(
@@ -754,7 +754,7 @@ class TestGetEmbeddingProvider:
 
 @pytest.mark.small
 def test_embedding_provider_requires_context_length():
-    from markdown_vault_mcp.providers import EmbeddingProvider
+    from markdown_vault_core.providers import EmbeddingProvider
 
     assert "context_length" in EmbeddingProvider.__abstractmethods__
 
@@ -769,14 +769,14 @@ class TestAsymmetricEmbeddingSurface:
         This is the compatibility claim for downstream subclasses: adding the
         query door must not make an existing implementation abstract.
         """
-        from markdown_vault_mcp.providers import EmbeddingProvider
+        from markdown_vault_core.providers import EmbeddingProvider
 
         assert "embed_query" not in EmbeddingProvider.__abstractmethods__
         assert "provider_variant" not in EmbeddingProvider.__abstractmethods__
 
     def test_default_embed_query_delegates_to_embed(self) -> None:
         """A provider with no query/document distinction embeds both sides alike."""
-        from markdown_vault_mcp.providers import EmbeddingProvider
+        from markdown_vault_core.providers import EmbeddingProvider
 
         class _Symmetric(EmbeddingProvider):
             def __init__(self) -> None:
@@ -836,7 +836,7 @@ class TestAsymmetricEmbeddingSurface:
 
 @pytest.mark.small
 def test_ollama_context_length_parses_api_show(monkeypatch):
-    from markdown_vault_mcp.providers import OllamaProvider
+    from markdown_vault_core.providers import OllamaProvider
 
     class _Resp:
         status_code = 200
@@ -874,7 +874,7 @@ def test_ollama_context_length_none_on_network_error(monkeypatch, err_kind):
     """An unreachable/slow Ollama (httpx errors, NOT OSError) returns None."""
     import httpx
 
-    from markdown_vault_mcp.providers import OllamaProvider
+    from markdown_vault_core.providers import OllamaProvider
 
     exc = (
         httpx.ConnectError("down")
@@ -901,7 +901,7 @@ def test_ollama_context_length_none_on_network_error(monkeypatch, err_kind):
 @pytest.mark.small
 def test_ollama_context_length_none_on_malformed_body(monkeypatch):
     """A 200 with a non-JSON body (JSONDecodeError = ValueError) returns None."""
-    from markdown_vault_mcp.providers import OllamaProvider
+    from markdown_vault_core.providers import OllamaProvider
 
     class _Resp:
         status_code = 200
@@ -928,7 +928,7 @@ def test_ollama_context_length_none_on_malformed_body(monkeypatch):
 @pytest.mark.small
 def test_ollama_context_length_none_on_non_200(monkeypatch):
     """A non-200 /api/show (e.g. model not pulled) returns None."""
-    from markdown_vault_mcp.providers import OllamaProvider
+    from markdown_vault_core.providers import OllamaProvider
 
     class _Resp:
         status_code = 404
@@ -955,7 +955,7 @@ def test_ollama_context_length_none_on_non_200(monkeypatch):
 @pytest.mark.small
 def test_ollama_context_length_none_when_field_absent(monkeypatch):
     """A 200 whose model_info carries no *.context_length key returns None."""
-    from markdown_vault_mcp.providers import OllamaProvider
+    from markdown_vault_core.providers import OllamaProvider
 
     class _Resp:
         status_code = 200
@@ -992,7 +992,7 @@ def test_ollama_context_length_none_when_field_absent(monkeypatch):
 def test_ollama_context_length_none_on_non_dict_body(monkeypatch, body):
     """A non-object body OR a non-object model_info returns None, not an
     uncaught AttributeError from .get()/.items()."""
-    from markdown_vault_mcp.providers import OllamaProvider
+    from markdown_vault_core.providers import OllamaProvider
 
     class _Resp:
         status_code = 200
@@ -1018,7 +1018,7 @@ def test_ollama_context_length_none_on_non_dict_body(monkeypatch, body):
 
 @pytest.mark.small
 def test_fastembed_context_length_table():
-    from markdown_vault_mcp.providers import FastEmbedProvider
+    from markdown_vault_core.providers import FastEmbedProvider
 
     p = FastEmbedProvider.__new__(FastEmbedProvider)
     p._model_name = "nomic-ai/nomic-embed-text-v1.5"
@@ -1031,7 +1031,7 @@ def test_fastembed_context_length_table():
 
 @pytest.mark.small
 def test_openai_context_length_table():
-    from markdown_vault_mcp.providers import OpenAIProvider
+    from markdown_vault_core.providers import OpenAIProvider
 
     p = OpenAIProvider.__new__(OpenAIProvider)
     p._model = "text-embedding-3-small"
@@ -1042,7 +1042,7 @@ def test_openai_context_length_table():
 
 @pytest.mark.small
 def test_voyage_context_length_table():
-    from markdown_vault_mcp.providers import VoyageProvider
+    from markdown_vault_core.providers import VoyageProvider
 
     p = VoyageProvider.__new__(VoyageProvider)
     p._model = "voyage-4"

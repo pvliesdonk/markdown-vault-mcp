@@ -12,14 +12,14 @@ import threading
 from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     StoreCorruptError,
     StoreIncompatibleError,
     StoreUnavailableError,
 )
-from markdown_vault_mcp.managers._vector_slot import VectorStoreSlot
-from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
-from markdown_vault_mcp.types import ANY_TOKEN, EmbeddingIdentity
+from markdown_vault_core.managers._vector_slot import VectorStoreSlot
+from markdown_vault_core.stores.numpy_sidecar import NumpySidecarBackend
+from markdown_vault_core.types import ANY_TOKEN, EmbeddingIdentity
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.paths import ABSENT_DIR
 from tests.fixtures.vector_store_contract import doc
@@ -27,7 +27,7 @@ from tests.fixtures.vector_store_contract import doc
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from markdown_vault_mcp.interfaces import EmbeddingStore
+    from markdown_vault_core.interfaces import EmbeddingStore
 
 PROVIDER = MockEmbeddingProvider(dim=3)
 IDENTITY = EmbeddingIdentity.of(PROVIDER, "v1")

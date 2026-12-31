@@ -11,14 +11,14 @@ from unittest.mock import create_autospec
 import numpy as np
 import pytest
 
-from markdown_vault_mcp.embed_text import EmbedTextBuilder
-from markdown_vault_mcp.exceptions import StoreCorruptError
-from markdown_vault_mcp.indexing.donor import Donor, DonorRefused
-from markdown_vault_mcp.indexing.embedding_reconciler import stored_inputs
-from markdown_vault_mcp.interfaces import EmbeddingStore, VectorBackend
-from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
-from markdown_vault_mcp.stores.sqlite_vectors import SqliteVectorBackend
-from markdown_vault_mcp.types import DocumentRows, EmbeddingIdentity, VectorRow
+from markdown_vault_core.embed_text import EmbedTextBuilder
+from markdown_vault_core.exceptions import StoreCorruptError
+from markdown_vault_core.indexing.donor import Donor, DonorRefused
+from markdown_vault_core.indexing.embedding_reconciler import stored_inputs
+from markdown_vault_core.interfaces import EmbeddingStore, VectorBackend
+from markdown_vault_core.stores.numpy_sidecar import NumpySidecarBackend
+from markdown_vault_core.stores.sqlite_vectors import SqliteVectorBackend
+from markdown_vault_core.types import DocumentRows, EmbeddingIdentity, VectorRow
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.vectors import write_legacy_sidecar
 
@@ -38,7 +38,7 @@ _ROWS = {
     ],
     "b.md": [([0.0, 0.0, 2.0], {"title": "B", "content": "boats"})],
 }
-_LOGGER = "markdown_vault_mcp.indexing.donor"
+_LOGGER = "markdown_vault_core.indexing.donor"
 
 
 class Source(NamedTuple):
@@ -100,7 +100,7 @@ def source(request: pytest.FixtureRequest, tmp_path: Path) -> Source:
         _publish(SqliteVectorBackend(), base)
         return Source(SqliteVectorBackend(), base, sorted(tmp_path.glob("sq-*")))
     schema: PostgresSchema = request.getfixturevalue("postgres_schema")
-    from markdown_vault_mcp.stores.postgres_vectors import PostgresVectorBackend
+    from markdown_vault_core.stores.postgres_vectors import PostgresVectorBackend
 
     _publish(PostgresVectorBackend(schema.dsn), schema.name)
     return Source(PostgresVectorBackend(schema.dsn), schema.name, [])
@@ -229,7 +229,7 @@ def test_an_unreadable_source_is_refused_with_its_reason(
 def test_a_missing_postgres_schema_is_refused_as_not_configured(
     postgres_schema: PostgresSchema, caplog: pytest.LogCaptureFixture
 ) -> None:
-    from markdown_vault_mcp.stores.postgres_vectors import PostgresVectorBackend
+    from markdown_vault_core.stores.postgres_vectors import PostgresVectorBackend
 
     backend = PostgresVectorBackend(postgres_schema.dsn)
     with caplog.at_level(logging.WARNING, logger=_LOGGER):
@@ -239,7 +239,7 @@ def test_a_missing_postgres_schema_is_refused_as_not_configured(
 
 
 def test_a_postgres_donor_takes_no_lease(postgres_schema: PostgresSchema) -> None:
-    from markdown_vault_mcp.stores.postgres_vectors import PostgresVectorBackend
+    from markdown_vault_core.stores.postgres_vectors import PostgresVectorBackend
     from tests.fixtures.postgres import lease_is_free
 
     _publish(PostgresVectorBackend(postgres_schema.dsn), postgres_schema.name)
@@ -255,7 +255,7 @@ def test_a_postgres_refusal_never_shows_the_dsn(
 ) -> None:
     from psycopg.conninfo import conninfo_to_dict
 
-    from markdown_vault_mcp.stores.postgres_vectors import PostgresVectorBackend
+    from markdown_vault_core.stores.postgres_vectors import PostgresVectorBackend
 
     backend = PostgresVectorBackend(postgres_schema.dsn)
     with caplog.at_level(logging.DEBUG):
@@ -330,7 +330,7 @@ def test_a_store_that_fails_the_identity_check_is_closed() -> None:
 def test_an_untyped_open_outcome_is_refused_as_unavailable(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    from markdown_vault_mcp.exceptions import StoreOpenError
+    from markdown_vault_core.exceptions import StoreOpenError
 
     error = StoreOpenError("odd", backend="fake", location="x")
     with caplog.at_level(logging.WARNING, logger=_LOGGER):
@@ -369,7 +369,7 @@ class TestReviewFindings:
     def test_an_empty_postgres_schema_is_refused_as_empty(
         self, postgres_schema: PostgresSchema
     ) -> None:
-        from markdown_vault_mcp.stores.postgres_vectors import PostgresVectorBackend
+        from markdown_vault_core.stores.postgres_vectors import PostgresVectorBackend
 
         backend = PostgresVectorBackend(postgres_schema.dsn)
         outcome = Donor.open(backend, postgres_schema.name, _IDENT, builder=_BUILDER)
@@ -434,7 +434,7 @@ class TestReviewFindings:
     def test_a_postgres_donor_changes_no_rows(
         self, postgres_schema: PostgresSchema
     ) -> None:
-        from markdown_vault_mcp.stores.postgres_vectors import PostgresVectorBackend
+        from markdown_vault_core.stores.postgres_vectors import PostgresVectorBackend
 
         backend = PostgresVectorBackend(postgres_schema.dsn)
         _publish(backend, postgres_schema.name)

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from markdown_vault_mcp.managers.search import _apply_length_downweight
+from markdown_vault_core.managers.search import _apply_length_downweight
 
 
 @dataclass

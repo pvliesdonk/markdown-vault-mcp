@@ -1,7 +1,7 @@
 """Tests for tracking-independent remote-ref resolution.
 
 Managed-git sync resolves the remote-tracking ref as ``origin/<branch>``
-(:func:`markdown_vault_mcp.git._run.resolve_tracking_ref`) rather than the
+(:func:`markdown_vault_core.git._run.resolve_tracking_ref`) rather than the
 branch's configured upstream (``@{upstream}``).  A managed clone may be a
 detached or ``git clone --branch`` checkout that never had upstream tracking
 configured; these tests pin the behaviour for the normal, non-tracking,
@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.git._run import resolve_tracking_ref
+from markdown_vault_core.git._run import resolve_tracking_ref
 from tests.fixtures.exchange import FakeExchange, exchanging_store
 from tests.fixtures.git import _run_git, _seed_remote_commit
 
@@ -103,7 +103,7 @@ class TestNoRemoteRefGuards:
         """:meth:`start` starts no pull thread, which would fail a small test."""
         engine = FakeExchange({"a": ()}, here="a", there=None, linked=False)
 
-        with caplog.at_level("INFO", logger="markdown_vault_mcp.git"):
+        with caplog.at_level("INFO", logger="markdown_vault_core.git"):
             exchanging_store(engine).start(repo_path=engine.root, pull_interval_s=600)
 
         assert "context=start action=pull_loop_disabled" in caplog.text
@@ -124,7 +124,7 @@ class TestForcePullWithoutTracking:
         unset, the path the fix exists for. A fast-forward and a conflict
         ask the same engine for the same ref, so one case stands for all.
         """
-        from markdown_vault_mcp.git import (
+        from markdown_vault_core.git import (
             PULL_OUTCOME_MERGED,
             GitWriteSettings,
             GitWriteStrategy,

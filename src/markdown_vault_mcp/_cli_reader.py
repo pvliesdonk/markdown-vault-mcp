@@ -80,6 +80,7 @@ def search(  # noqa: PLR0913, RUF100 -- one CLI option per search control
     ),
 ) -> None:
     """Search the local vault or a hosted MCP server."""
+    from markdown_vault_core.exceptions import InvalidRequestError
     from markdown_vault_mcp._cli_client import (
         ClientError,
         ClientOptions,
@@ -94,7 +95,6 @@ def search(  # noqa: PLR0913, RUF100 -- one CLI option per search control
         parse_filters,
     )
     from markdown_vault_mcp.cli import _local_search
-    from markdown_vault_mcp.exceptions import InvalidRequestError
 
     quiet_http_loggers()
     try:

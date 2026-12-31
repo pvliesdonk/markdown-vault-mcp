@@ -95,9 +95,9 @@ A review from another workflow (a plan executor's reviewer, a code-review skill 
 - Before substantial work in an unfamiliar area, or before touching a flagged module, run the advisory audit:
 
   ```bash
-  uv run --with radon python -m radon cc -s -n C src/    # complexity hotspots (grade C+)
-  uv run --with radon python -m radon mi -s src/         # maintainability index
-  uv run --with vulture vulture src/                     # dead-code candidates
+  uv run --with radon python -m radon cc -s -n C src/ packages/    # complexity hotspots (grade C+)
+  uv run --with radon python -m radon mi -s src/ packages/         # maintainability index
+  uv run --with vulture vulture src/ packages/                     # dead-code candidates
   ```
 
   `vulture` over-reports on imported, decorated and framework-registered code; confirm each candidate before deleting it.

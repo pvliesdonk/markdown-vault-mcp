@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_core.git.strategy import GitWriteStrategy
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -269,16 +269,16 @@ class TestBoundaryWalkHelpers:
     @pytest.mark.small
     def test_a_record_that_names_another_path_is_ignored(self) -> None:
         """Only records naming the tracked path move the walk."""
-        from markdown_vault_mcp.git._cli_engine import _block_changes as parse
-        from markdown_vault_mcp.git.query import _track_records
+        from markdown_vault_core.git._cli_engine import _block_changes as parse
+        from markdown_vault_core.git.query import _track_records
 
         assert _track_records(parse(["A", "other.md"]), "a.md") == ("a.md", False)
 
     @pytest.mark.small
     def test_empty_and_short_records_end_the_walk_quietly(self) -> None:
         """A padding token is skipped; a truncated record stops the scan."""
-        from markdown_vault_mcp.git._cli_engine import _block_changes as parse
-        from markdown_vault_mcp.git.query import _track_records
+        from markdown_vault_core.git._cli_engine import _block_changes as parse
+        from markdown_vault_core.git.query import _track_records
 
         assert _track_records(parse(["", "A", "a.md"]), "a.md") == ("a.md", True)
         # An `R` record missing its destination half is not half a rename.
@@ -289,7 +289,7 @@ class TestBoundaryWalkHelpers:
         self, tmp_path: Path
     ) -> None:
         """A repository git cannot read yields the well-known SHA-1 constant."""
-        from markdown_vault_mcp.git._cli_engine import _EMPTY_TREE_SHA, GitCliEngine
+        from markdown_vault_core.git._cli_engine import _EMPTY_TREE_SHA, GitCliEngine
 
         engine = GitCliEngine(tmp_path / "no-such-repo", None)
         assert engine.empty_state() == _EMPTY_TREE_SHA
@@ -299,6 +299,6 @@ class TestBoundaryWalkHelpers:
         self, absent_dir: Path
     ) -> None:
         """A path outside the git root resolves to None, not an error."""
-        from markdown_vault_mcp.git.query import _repo_rel
+        from markdown_vault_core.git.query import _repo_rel
 
         assert _repo_rel(absent_dir / "repo", absent_dir / "elsewhere" / "a.md") is None

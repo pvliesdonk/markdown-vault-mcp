@@ -10,7 +10,8 @@ script enforces the convention that fixes both:
 * every entry carries ``# until: <GitHub issue or PR URL>`` on its line — the
   condition under which the pin goes away;
 * no package is bounded both in ``[project]`` / ``[dependency-groups]`` and
-  in a ``[tool.uv]`` table (keep one bound per package);
+  in a ``[tool.uv]`` table (keep one bound per package), the projects of the
+  uv workspace included;
 * in CI (``--offline`` not given), every referenced issue is looked up with
   ``GITHUB_TOKEN``; an issue closed as completed or a merged PR raises a
   warning ("lift the pin"), and so does one closed without a fix ("re-point
@@ -40,7 +41,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
 
 _TABLE_HEADER_RE = re.compile(r"^\[(?P<name>[^\]]+)\]\s*(#.*)?$")
 _ARRAY_START_RE = re.compile(
@@ -160,6 +161,20 @@ def project_bounded_names(doc: dict[str, Any]) -> set[str]:
     return {_name(spec) for spec in specs if any(c in spec for c in _BOUND_CHARS)}
 
 
+def member_documents(pyproject: Path) -> list[dict[str, Any]]:
+    """The parsed ``pyproject.toml`` of each uv workspace member of *pyproject*.
+
+    A member's own ``[tool.uv]`` pins have no effect, so only the root has any;
+    a member can still bound a package that the root pins."""
+    doc = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    workspace = doc.get("tool", {}).get("uv", {}).get("workspace", {})
+    return [
+        tomllib.loads(Path(_within_cwd(project)).read_text(encoding="utf-8"))
+        for pattern in workspace.get("members", [])
+        for project in sorted(pyproject.parent.glob(f"{pattern}/pyproject.toml"))
+    ]
+
+
 def fetch_issue_state(url: str, token: str | None = None) -> str:
     """One of ``open``, ``fixed`` (completed issue / merged PR) or ``abandoned``
     (closed as not planned / PR closed unmerged)."""
@@ -187,6 +202,7 @@ def findings(
     *,
     state_of: Callable[[str], str] | None,
     pins: list[Pin] | None = None,
+    members: Iterable[dict[str, Any]] = (),
     warn: Callable[[str], None] = lambda msg: print(f"WARNING: {msg}"),
 ) -> list[str]:
     """Every violation as one human-readable line; ``state_of`` None = offline.
@@ -195,7 +211,8 @@ def findings(
     and never becomes a finding: only the text itself can fail the check."""
     out: list[str] = []
     pins = parse_pins(text) if pins is None else pins
-    bounded = project_bounded_names(tomllib.loads(text))
+    documents = (tomllib.loads(text), *members)
+    bounded = {name for doc in documents for name in project_bounded_names(doc)}
     for pin in pins:
         where = f"pyproject.toml:{pin.line} [tool.uv] {pin.table} {pin.spec!r}"
         if pin.until is not None and pin.until.startswith("MISPLACED:"):
@@ -288,7 +305,13 @@ def main(argv: list[str] | None = None) -> int:
         warnings.append(msg)
         print(prefix + msg)
 
-    problems = findings(text, state_of=state_of, pins=pins, warn=warn)
+    problems = findings(
+        text,
+        state_of=state_of,
+        pins=pins,
+        members=member_documents(pyproject),
+        warn=warn,
+    )
     for line in problems:
         print(line)
     if not problems:

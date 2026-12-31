@@ -35,10 +35,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.okf import build_index_markdown, convert_wikilinks_to_markdown
-from markdown_vault_mcp.scanner import extract_links
-from markdown_vault_mcp.types import OutlinkInfo
-from markdown_vault_mcp.utils.links import (
+from markdown_vault_core.okf import build_index_markdown, convert_wikilinks_to_markdown
+from markdown_vault_core.scanner import extract_links
+from markdown_vault_core.types import OutlinkInfo
+from markdown_vault_core.utils.links import (
     _MAX_PLAIN_PAREN_DEPTH,
     _parentheses_parse_plainly,
     build_plain_destination,
@@ -47,7 +47,7 @@ from markdown_vault_mcp.utils.links import (
     escape_link_text,
     escape_unparsable_parentheses,
 )
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.vault import Vault, VaultSettings
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

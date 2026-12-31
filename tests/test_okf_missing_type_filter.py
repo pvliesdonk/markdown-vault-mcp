@@ -8,7 +8,7 @@ from unittest.mock import Mock
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp.exceptions import InvalidRequestError
+from markdown_vault_core.exceptions import InvalidRequestError
 from tests.conftest import _parse_tool_data, wait_for_mcp_writer_drain
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.okf import stub_detector

@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from markdown_vault_mcp.git import (
+from markdown_vault_core.git import (
     GitWriteSettings,
     GitWriteStrategy,
     HistorySource,
@@ -24,8 +24,8 @@ from markdown_vault_mcp.git import (
     VersionedStore,
     Versioner,
 )
-from markdown_vault_mcp.git import interfaces as git_interfaces
-from markdown_vault_mcp.git.interfaces import UnrecordedPathAnswers
+from markdown_vault_core.git import interfaces as git_interfaces
+from markdown_vault_core.git.interfaces import UnrecordedPathAnswers
 
 pytestmark = pytest.mark.small
 

@@ -20,6 +20,12 @@ import jsonref  # noqa: F401
 import pytest
 from fastmcp import Client, FastMCP
 
+from markdown_vault_core.facets.graph import GraphFacet
+from markdown_vault_core.facets.index import IndexFacet
+from markdown_vault_core.facets.reader import ReaderFacet
+from markdown_vault_core.facets.summarize import SummarizeFacet
+from markdown_vault_core.facets.writer import WriterFacet
+from markdown_vault_core.vault import Vault
 from markdown_vault_mcp._jobs import build_jobs
 from markdown_vault_mcp._server_apps import _APP_URI, _app_tool_meta
 from markdown_vault_mcp._tools import summarize
@@ -28,14 +34,8 @@ from markdown_vault_mcp._vault_app_tools import register_vault_app_tools
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections import JobsConfig
 from markdown_vault_mcp.config_sections.server import ServerConfig
-from markdown_vault_mcp.facets.graph import GraphFacet
-from markdown_vault_mcp.facets.index import IndexFacet
-from markdown_vault_mcp.facets.reader import ReaderFacet
-from markdown_vault_mcp.facets.summarize import SummarizeFacet
-from markdown_vault_mcp.facets.writer import WriterFacet
 from markdown_vault_mcp.resources import register_resources
 from markdown_vault_mcp.tools import register_tools
-from markdown_vault_mcp.vault import Vault
 from tests.fixtures.paths import ABSENT_DIR
 
 if TYPE_CHECKING:

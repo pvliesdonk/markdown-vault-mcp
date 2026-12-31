@@ -30,9 +30,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import ParseResult, parse_qs
 
+from markdown_vault_core.exceptions import ConfigurationError
+from markdown_vault_core.utils.fs import is_directory
 from markdown_vault_mcp._url import UNPARSEABLE, parse_operator_url, try_parse_url
-from markdown_vault_mcp.exceptions import ConfigurationError
-from markdown_vault_mcp.utils.fs import is_directory
 
 if TYPE_CHECKING:
     from fastmcp.server.event_store import EventStore

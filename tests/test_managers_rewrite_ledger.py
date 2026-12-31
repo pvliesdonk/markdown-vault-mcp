@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from markdown_vault_mcp.managers._rewrite_ledger import LinkRewriteLedger
+from markdown_vault_core.managers._rewrite_ledger import LinkRewriteLedger
 from tests.fixtures.clock import FakeClock
 
 pytestmark = pytest.mark.small

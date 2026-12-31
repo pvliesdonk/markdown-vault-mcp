@@ -7,10 +7,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.hashing import compute_file_hash
-from markdown_vault_mcp.interfaces import SourceProbe
-from markdown_vault_mcp.source_probe import FileSourceProbe
-from markdown_vault_mcp.types import SourceState
+from markdown_vault_core.hashing import compute_file_hash
+from markdown_vault_core.interfaces import SourceProbe
+from markdown_vault_core.source_probe import FileSourceProbe
+from markdown_vault_core.types import SourceState
 
 if TYPE_CHECKING:
     from pathlib import Path

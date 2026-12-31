@@ -7,16 +7,16 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     StoreCorruptError,
     StoreUnavailableError,
     StoreUnsupportedSchemaError,
 )
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.interfaces import StoreBackend
-from markdown_vault_mcp.stores import _writer_lock
-from markdown_vault_mcp.stores.sqlite_keyword import SqliteKeywordBackend
-from markdown_vault_mcp.types import ParsedNote
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.interfaces import StoreBackend
+from markdown_vault_core.stores import _writer_lock
+from markdown_vault_core.stores.sqlite_keyword import SqliteKeywordBackend
+from markdown_vault_core.types import ParsedNote
 from tests.fixtures.store_contract import StoreLifecycleContract
 
 if TYPE_CHECKING:

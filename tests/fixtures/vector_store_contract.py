@@ -19,8 +19,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pytest
 
-from markdown_vault_mcp.interfaces import EmbeddingStore
-from markdown_vault_mcp.types import (
+from markdown_vault_core.interfaces import EmbeddingStore
+from markdown_vault_core.types import (
     ANY_TOKEN,
     DocumentRows,
     EmbeddingIdentity,
@@ -498,7 +498,7 @@ class PersistentVectorStoreContract:
         reopen_store: Callable[..., Any],
         other: EmbeddingIdentity,
     ) -> None:
-        from markdown_vault_mcp.exceptions import StoreIncompatibleError
+        from markdown_vault_core.exceptions import StoreIncompatibleError
 
         store = make_store(IDENT)
         store.replace_document(doc("a.md", [[1, 0, 0]]), expected_token=ANY_TOKEN)

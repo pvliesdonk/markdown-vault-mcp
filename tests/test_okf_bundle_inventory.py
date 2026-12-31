@@ -18,19 +18,19 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from markdown_vault_core.exceptions import InvalidRequestError, VaultUnavailableError
+from markdown_vault_core.okf_bundle import build_okf_bundle
+from markdown_vault_core.vault import Vault, VaultSettings
 from markdown_vault_mcp._transfer_contract import TransferUnavailableError
 from markdown_vault_mcp._transfer_sink import VaultTransferSink
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections._assembly import settings_from_config
-from markdown_vault_mcp.exceptions import InvalidRequestError, VaultUnavailableError
-from markdown_vault_mcp.okf_bundle import build_okf_bundle
-from markdown_vault_mcp.vault import Vault, VaultSettings
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from markdown_vault_mcp.types import ContentListing
+    from markdown_vault_core.types import ContentListing
 
 _BINARY = b"---\ntype: Note\n---\n\xff\xfe [[a]]\n"
 _FILES: dict[str, str | bytes] = {

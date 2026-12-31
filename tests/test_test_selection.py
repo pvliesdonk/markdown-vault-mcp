@@ -21,9 +21,12 @@ from scripts.test_selection import (
 )
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-_PATTERNS = ["src/markdown_vault_mcp/stores/**", "tests/*postgres*.py"]
-_STORE = "src/markdown_vault_mcp/stores/_postgres.py"
-_OTHER = "src/markdown_vault_mcp/scanner.py"
+_PATTERNS = [
+    "packages/markdown-vault-core/src/markdown_vault_core/stores/**",
+    "tests/*postgres*.py",
+]
+_STORE = "packages/markdown-vault-core/src/markdown_vault_core/stores/_postgres.py"
+_OTHER = "packages/markdown-vault-core/src/markdown_vault_core/scanner.py"
 
 
 def _select(
@@ -65,14 +68,17 @@ def test_a_postgres_change_runs_large_tests_on_the_coverage_run_only() -> None:
 
 @pytest.mark.small
 def test_a_double_star_pattern_matches_nested_paths() -> None:
-    assert touches(["src/markdown_vault_mcp/stores/a/b.py"], _PATTERNS)
+    assert touches(
+        ["packages/markdown-vault-core/src/markdown_vault_core/stores/a/b.py"],
+        _PATTERNS,
+    )
     assert not touches([_OTHER], _PATTERNS)
 
 
 @pytest.mark.medium
 def test_the_paths_are_postgres_ranges_pull_request_paths() -> None:
     patterns = postgres_paths()
-    assert "src/markdown_vault_mcp/stores/**" in patterns
+    assert "packages/markdown-vault-core/src/markdown_vault_core/stores/**" in patterns
     assert touches(["tests/fixtures/postgres.py"], patterns)
 
 

@@ -12,8 +12,8 @@ import numpy as np
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from markdown_vault_mcp.interfaces import VectorReader
-    from markdown_vault_mcp.providers import EmbeddingProvider
+    from markdown_vault_core.interfaces import VectorReader
+    from markdown_vault_core.providers import EmbeddingProvider
 
 
 def damage_sqlite_page(path: Path, name: str) -> None:
@@ -83,8 +83,8 @@ def write_store(
     text_format: str = "v1",
 ) -> None:
     """Embed *texts* with *provider* and persist them at *base*, as the vault does."""
-    from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
-    from markdown_vault_mcp.types import (
+    from markdown_vault_core.stores.numpy_sidecar import NumpySidecarBackend
+    from markdown_vault_core.types import (
         ANY_TOKEN,
         DocumentRows,
         EmbeddingIdentity,

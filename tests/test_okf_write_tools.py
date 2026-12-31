@@ -19,12 +19,12 @@ from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.shared.exceptions import MCPError
 
 import markdown_vault_mcp._tools.writer as writer_mod
+from markdown_vault_core._okf_write import package_version, tool_actor
+from markdown_vault_core.hashing import compute_etag
+from markdown_vault_core.scanner import parse_frontmatter
 from markdown_vault_mcp._auth import build_bearer_auth
 from markdown_vault_mcp._fetch import FetchResult
-from markdown_vault_mcp._okf_write import package_version, tool_actor
 from markdown_vault_mcp.config_sections.server import ServerConfig
-from markdown_vault_mcp.hashing import compute_etag
-from markdown_vault_mcp.scanner import parse_frontmatter
 from tests.conftest import _parse_tool_data, wait_for_mcp_writer_drain
 from tests.fixtures.okf import (
     KEPT_VERIFIED,

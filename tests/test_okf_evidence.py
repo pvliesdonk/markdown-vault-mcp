@@ -10,13 +10,13 @@ import frontmatter
 import pytest
 from pydantic_core import to_json
 
-from markdown_vault_mcp._okf_write import (
+from markdown_vault_core._okf_write import (
     OkfWriteIntent,
     build_okf_write_enrich,
     okf_write_intent,
     package_version,
 )
-from markdown_vault_mcp.okf import (
+from markdown_vault_core.okf import (
     _MAX_READ_CHARS,
     OkfAuditReport,
     OkfDetector,
@@ -27,7 +27,7 @@ from markdown_vault_mcp.okf import (
     derive_stale,
     derive_trust_tier,
 )
-from markdown_vault_mcp.scanner import parse_frontmatter
+from markdown_vault_core.scanner import parse_frontmatter
 
 if TYPE_CHECKING:
     from pathlib import Path

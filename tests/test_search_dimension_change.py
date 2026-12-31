@@ -10,17 +10,17 @@ from typing import TYPE_CHECKING, Literal
 
 import pytest
 
-from markdown_vault_mcp.exceptions import StoreIncompatibleError
-from markdown_vault_mcp.managers.embeddings import EmbeddingsManager
-from markdown_vault_mcp.vault import Vault
-from markdown_vault_mcp.vault_settings import VaultSettings
+from markdown_vault_core.exceptions import StoreIncompatibleError
+from markdown_vault_core.managers.embeddings import EmbeddingsManager
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from tests.conftest import MockEmbeddingProvider
 from tests.fixtures.vector_store_files import stored_vector_files
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from markdown_vault_mcp.interfaces import EmbeddingStore
+    from markdown_vault_core.interfaces import EmbeddingStore
 
 STORES = ["numpy", "sqlite"]
 
@@ -114,8 +114,8 @@ def test_a_read_only_reader_refuses_another_dimension(
 @pytest.mark.medium
 def test_an_injected_store_of_another_dimension_is_refused(tmp_path: Path) -> None:
     """An injected store is the caller's: never rebuilt behind its back."""
-    from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
-    from markdown_vault_mcp.types import EmbeddingIdentity
+    from markdown_vault_core.stores.numpy_sidecar import NumpySidecarBackend
+    from markdown_vault_core.types import EmbeddingIdentity
 
     first = MockEmbeddingProvider(dim=16, model="fixed")
     store = NumpySidecarBackend().open(None, EmbeddingIdentity.of(first, "v1"))

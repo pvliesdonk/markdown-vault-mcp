@@ -13,11 +13,11 @@ from unittest.mock import Mock, call
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     DocumentNotFoundError,
     EmbeddingsNotConfiguredError,
 )
-from markdown_vault_mcp.types import (
+from markdown_vault_core.types import (
     BacklinkInfo,
     BrokenLinkInfo,
     GroupedResult,

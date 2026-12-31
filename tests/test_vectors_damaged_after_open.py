@@ -16,12 +16,12 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.exceptions import StoreCorruptError, StoreUnavailableError
-from markdown_vault_mcp.indexing.index_writer import BuildIndex, FlushDirtyEmbeddings
-from markdown_vault_mcp.stores.sqlite_vectors import SqliteVectorBackend
-from markdown_vault_mcp.types import ANY_TOKEN, EmbeddingIdentity
-from markdown_vault_mcp.vault import Vault
-from markdown_vault_mcp.vault_settings import VaultSettings
+from markdown_vault_core.exceptions import StoreCorruptError, StoreUnavailableError
+from markdown_vault_core.indexing.index_writer import BuildIndex, FlushDirtyEmbeddings
+from markdown_vault_core.stores.sqlite_vectors import SqliteVectorBackend
+from markdown_vault_core.types import ANY_TOKEN, EmbeddingIdentity
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.vector_slot import (
     IDENTITY,
@@ -318,7 +318,7 @@ class TestAWriterJob:
     def test_count_corruption_recovers(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job: str
     ) -> None:
-        from markdown_vault_mcp.stores.sqlite_vectors import SqliteVectorStore
+        from markdown_vault_core.stores.sqlite_vectors import SqliteVectorStore
 
         _built(tmp_path, embedding_search="streamed").close()
         vault = _vault(
@@ -400,7 +400,7 @@ class TestAWriterJob:
             path = _db(tmp_path)
         try:
             if case.endswith("_count"):
-                from markdown_vault_mcp.stores.sqlite_vectors import SqliteVectorStore
+                from markdown_vault_core.stores.sqlite_vectors import SqliteVectorStore
 
                 def bad_count(_instance: Any) -> int:
                     raise StoreCorruptError(
@@ -491,7 +491,7 @@ class TestAWriterJob:
     def test_recovery_publish_failure_retries_unchanged_notes(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from markdown_vault_mcp.stores.sqlite_vectors import SqliteVectorStore
+        from markdown_vault_core.stores.sqlite_vectors import SqliteVectorStore
 
         vault = _built(tmp_path, embedding_search="streamed")
         publish = SqliteVectorStore.publish_generation

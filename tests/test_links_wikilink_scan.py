@@ -21,7 +21,7 @@ import time
 
 import pytest
 
-from markdown_vault_mcp.scanner import (
+from markdown_vault_core.scanner import (
     _extract_wikilinks,
     _find_wikilink,
     extract_links,

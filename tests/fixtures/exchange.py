@@ -10,24 +10,24 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.git._engine import (
+from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git._engine import (
     Conflict,
     EngineCommandError,
     EngineError,
     EngineRefusal,
     Integration,
 )
-from markdown_vault_mcp.git.bootstrap import RepoBootstrap
-from markdown_vault_mcp.git.push_scheduler import PushScheduler
+from markdown_vault_core.git.bootstrap import RepoBootstrap
+from markdown_vault_core.git.push_scheduler import PushScheduler
 from tests.fixtures.one_engine import OneEngine
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
-    from markdown_vault_mcp.git._engine import Signatory, Standing
-    from markdown_vault_mcp.git._engines import EngineBuilder
-    from markdown_vault_mcp.git.health import SyncHealthTracker
+    from markdown_vault_core.git._engine import Signatory, Standing
+    from markdown_vault_core.git._engines import EngineBuilder
+    from markdown_vault_core.git.health import SyncHealthTracker
 
 COUNTERPART = "the-other-copy"
 

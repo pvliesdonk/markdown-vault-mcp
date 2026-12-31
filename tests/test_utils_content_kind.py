@@ -16,8 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from markdown_vault_mcp.types import DEFAULT_ATTACHMENT_EXTENSIONS
-from markdown_vault_mcp.utils.content_kind import (
+from markdown_vault_core.types import DEFAULT_ATTACHMENT_EXTENSIONS
+from markdown_vault_core.utils.content_kind import (
     artifact_suffix,
     effective_attachment_extensions,
     has_md_suffix,

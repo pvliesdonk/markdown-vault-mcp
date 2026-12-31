@@ -10,13 +10,13 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pytest
 
-import markdown_vault_mcp.indexing.embedding_reconciler as reconciler_module
-from markdown_vault_mcp.embed_text import EmbedTextBuilder
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.indexing.embedding_reconciler import EmbeddingReconciler
-from markdown_vault_mcp.scanner import HeadingChunker, parse_note_content
-from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
-from markdown_vault_mcp.types import (
+import markdown_vault_core.indexing.embedding_reconciler as reconciler_module
+from markdown_vault_core.embed_text import EmbedTextBuilder
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.indexing.embedding_reconciler import EmbeddingReconciler
+from markdown_vault_core.scanner import HeadingChunker, parse_note_content
+from markdown_vault_core.stores.numpy_sidecar import NumpySidecarBackend
+from markdown_vault_core.types import (
     ANY_TOKEN,
     DocumentRows,
     EmbeddingIdentity,
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from markdown_vault_mcp.interfaces import EmbeddingStore
+    from markdown_vault_core.interfaces import EmbeddingStore
 
 
 class _Counting(MockEmbeddingProvider):
@@ -562,7 +562,7 @@ class TestBatchedMetadata:
         _, _provider, store, rec = _setup(notes)
         rec.reconcile(store, site="test")
         monkeypatch.setattr(
-            "markdown_vault_mcp.indexing.embedding_reconciler._METADATA_BATCH", 2
+            "markdown_vault_core.indexing.embedding_reconciler._METADATA_BATCH", 2
         )
         batched = _BatchedMetadata(store)
         assert rec.reconcile(batched, site="test").up_to_date == 3
@@ -816,7 +816,7 @@ class TestBulkRetoken:
     def test_many_adoptions_publish_one_generation(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        import markdown_vault_mcp.indexing.embedding_reconciler as module
+        import markdown_vault_core.indexing.embedding_reconciler as module
 
         monkeypatch.setattr(module, "_BULK_RETOKEN", 2)
         _fts, _provider, store, rec = _setup(NOTES)
@@ -915,7 +915,7 @@ class TestBulkRetokenMemory:
     ) -> None:
         from array import array
 
-        import markdown_vault_mcp.indexing.embedding_reconciler as module
+        import markdown_vault_core.indexing.embedding_reconciler as module
 
         monkeypatch.setattr(module, "_BULK_RETOKEN", 2)
         _fts, _provider, store, rec = _setup(NOTES)
@@ -1060,7 +1060,7 @@ class TestStoreWriteFailures:
     def test_corruption_during_retoken(
         self, monkeypatch: pytest.MonkeyPatch, bulk: bool, recover: bool
     ) -> None:
-        from markdown_vault_mcp.exceptions import StoreCorruptError
+        from markdown_vault_core.exceptions import StoreCorruptError
 
         monkeypatch.setattr(reconciler_module, "_BULK_RETOKEN", 2 if bulk else 100)
         _fts, provider, store, rec = _setup(THREE)
@@ -1093,7 +1093,7 @@ class TestStoreWriteFailures:
         operation: str,
         recover: bool,
     ) -> None:
-        from markdown_vault_mcp.exceptions import StoreCorruptError
+        from markdown_vault_core.exceptions import StoreCorruptError
 
         fts, _provider, store, rec = _setup(NOTES, probe=_Probe({"a.md": "absent"}))
         if operation == "remove_document":
@@ -1139,7 +1139,7 @@ class TestStoreWriteFailures:
         assert "a.md" in store.tokens()
 
     def test_a_read_only_store_still_raises(self) -> None:
-        from markdown_vault_mcp.exceptions import ReadOnlyError
+        from markdown_vault_core.exceptions import ReadOnlyError
 
         _fts, _provider, store, rec = _setup(NOTES)
 
@@ -1162,7 +1162,7 @@ class TestStoreWriteFailuresElsewhere:
         assert (result.retry, result.retokened) == ({"a.md"}, 0)
 
     def test_a_read_only_store_raises_from_a_removal(self) -> None:
-        from markdown_vault_mcp.exceptions import ReadOnlyError
+        from markdown_vault_core.exceptions import ReadOnlyError
 
         fts, _provider, store, rec = _setup(NOTES, probe=_Probe({"a.md": "absent"}))
         rec.reconcile(store, site="test")
@@ -1200,7 +1200,7 @@ class TestRetokenOutcomes:
         assert (result.conflicts, result.retokened) == ({"a.md"}, 0)
 
     def test_a_read_only_store_raises_from_a_retoken(self) -> None:
-        from markdown_vault_mcp.exceptions import ReadOnlyError
+        from markdown_vault_core.exceptions import ReadOnlyError
 
         store, rec = self._retokenable()
 
@@ -1218,7 +1218,7 @@ class TestBulkRetokenWriteFailures:
     def _legacy(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> tuple[EmbeddingStore, EmbeddingReconciler]:
-        import markdown_vault_mcp.indexing.embedding_reconciler as module
+        import markdown_vault_core.indexing.embedding_reconciler as module
 
         monkeypatch.setattr(module, "_BULK_RETOKEN", 2)
         _fts, _provider, store, rec = _setup(NOTES)
@@ -1251,7 +1251,7 @@ class TestBulkRetokenWriteFailures:
     def test_a_read_only_store_raises_from_a_bulk_publish(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from markdown_vault_mcp.exceptions import ReadOnlyError
+        from markdown_vault_core.exceptions import ReadOnlyError
 
         store, rec = self._legacy(monkeypatch)
 
@@ -1388,7 +1388,7 @@ class TestStoredInputs:
     """One matching rule for own-store reuse and donors (#1505)."""
 
     def test_stored_inputs_is_the_reconcilers_rule(self) -> None:
-        from markdown_vault_mcp.indexing.embedding_reconciler import stored_inputs
+        from markdown_vault_core.indexing.embedding_reconciler import stored_inputs
 
         builder = EmbedTextBuilder(searchable_fields=("summary",))
         rows = [
@@ -1420,7 +1420,7 @@ class _FakeDonor:
 
     def vectors_for(self, path: str) -> dict[str, Any]:
         if self.fail:
-            from markdown_vault_mcp.exceptions import StoreUnavailableError
+            from markdown_vault_core.exceptions import StoreUnavailableError
 
             raise StoreUnavailableError("gone", backend="fake", location="donor")
         return self.given.get(path, {})
@@ -1541,7 +1541,7 @@ class TestRebuildWithDonor:
         assert all(len(r.vector) == 8 for r in store.rows_for(path))
 
     def test_a_donor_read_failure_publishes_nothing(self) -> None:
-        from markdown_vault_mcp.exceptions import StoreUnavailableError
+        from markdown_vault_core.exceptions import StoreUnavailableError
 
         _fts, _provider, store, rec = _setup(NOTES)
         donor = _FakeDonor({}, fail=True)
@@ -1564,7 +1564,7 @@ class TestRebuildWithDonor:
         assert lines == [("fake:donor", outcome.reused, outcome.embedded, 2, True)]
 
     def test_a_real_donor_store_feeds_the_build(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.indexing.donor import Donor
+        from markdown_vault_core.indexing.donor import Donor
 
         _fts, provider, store, rec = _setup(NOTES)
         base = tmp_path / "donor-embeddings"
@@ -1656,7 +1656,7 @@ def test_rebuild_replays_generation_and_cleans_scratch(
 def test_iter_chunks_matches_list_across_document_pages(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import markdown_vault_mcp.fts_index as fts_module
+    import markdown_vault_core.fts_index as fts_module
 
     notes = {
         "a.md": "# A\n\nOne.\n\n## First\n\nTwo.\n\n## Second\n\nThree.\n",
@@ -1761,7 +1761,7 @@ def test_stage_cleans_up_when_open_fails(
 ) -> None:
     import tempfile
 
-    from markdown_vault_mcp.indexing._embedding_stage import EmbeddingStage
+    from markdown_vault_core.indexing._embedding_stage import EmbeddingStage
 
     original = tempfile.TemporaryFile
     opened = []
@@ -1826,7 +1826,7 @@ def test_stage_attempts_both_closes_after_failure(
     caplog: pytest.LogCaptureFixture,
     primary: bool,
 ) -> None:
-    from markdown_vault_mcp.indexing._embedding_stage import EmbeddingStage
+    from markdown_vault_core.indexing._embedding_stage import EmbeddingStage
 
     stage = EmbeddingStage(tmp_path)
     attempts = []
@@ -1853,7 +1853,7 @@ def test_stage_attempts_both_closes_after_failure(
 
 @pytest.mark.medium
 def test_rebuild_uses_real_fts_chunk_iterator(monkeypatch: pytest.MonkeyPatch) -> None:
-    import markdown_vault_mcp.fts_index as fts_module
+    import markdown_vault_core.fts_index as fts_module
 
     notes = {f"{i:03}.md": f"# Note {i}\n\nContent {i}.\n" for i in range(5)}
     fts, _, store, rec = _setup(notes)
@@ -1955,7 +1955,7 @@ def test_source_failure_preserves_generation(monkeypatch: pytest.MonkeyPatch) ->
 def test_chunk_iterator_observes_changes_on_later_pages(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import markdown_vault_mcp.fts_index as fts_module
+    import markdown_vault_core.fts_index as fts_module
 
     fts = _index({f"{i}.md": f"# Note {i}\n\nBody {i}.\n" for i in range(5)})
     monkeypatch.setattr(fts_module, "_CHUNK_PAGE_DOCS", 2)
@@ -1996,7 +1996,7 @@ def test_chunk_page_selects_paths_and_rows_in_one_statement() -> None:
 def test_provider_error_is_not_logged_as_scratch_failure(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    from markdown_vault_mcp.indexing._embedding_stage import EmbeddingStage
+    from markdown_vault_core.indexing._embedding_stage import EmbeddingStage
 
     failure = OSError("provider unavailable")
 
@@ -2019,8 +2019,8 @@ def test_memory_writer_during_donor_read(
 ) -> None:
     from threading import Thread
 
-    import markdown_vault_mcp.fts_index as fts_module
-    import markdown_vault_mcp.indexing.embedding_reconciler as reconciler_module
+    import markdown_vault_core.fts_index as fts_module
+    import markdown_vault_core.indexing.embedding_reconciler as reconciler_module
 
     fts, _, store, rec = _setup({f"{i}.md": f"# {i}\n\nBody {i}.\n" for i in range(3)})
     monkeypatch.setattr(fts_module, "_CHUNK_PAGE_DOCS", 1)
@@ -2064,7 +2064,7 @@ def test_memory_writer_during_donor_read(
 def test_custom_chunk_iterator_closed_when_stage_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from markdown_vault_mcp.indexing._embedding_stage import EmbeddingStage
+    from markdown_vault_core.indexing._embedding_stage import EmbeddingStage
 
     fts, provider, store, _rec = _setup(
         {"a.md": "# A\n\nApple\n", "b.md": "# B\n\nBerry\n"}
@@ -2114,8 +2114,8 @@ def test_scratch_failure_logs_location_and_preserves_exception(
     import json
     import tempfile
 
-    from markdown_vault_mcp.indexing._embedding_stage import EmbeddingStage
-    from markdown_vault_mcp.indexing.embedding_reconciler import _Document
+    from markdown_vault_core.indexing._embedding_stage import EmbeddingStage
+    from markdown_vault_core.indexing.embedding_reconciler import _Document
 
     failure = OSError("synthetic scratch failure")
 
@@ -2168,7 +2168,7 @@ def test_scratch_failure_logs_location_and_preserves_exception(
 def test_mixed_reuse_and_duplicate_misses_across_windows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from markdown_vault_mcp.indexing.embedding_reconciler import _Document
+    from markdown_vault_core.indexing.embedding_reconciler import _Document
 
     fts, provider, store, _rec = _setup(NOTES)
     rec = _reconciler(fts, provider, batch_size=3)
@@ -2235,8 +2235,8 @@ def test_mixed_reuse_and_duplicate_misses_across_windows(
 
 @pytest.mark.medium
 def test_stage_counts_and_fans_out_duplicate_misses(tmp_path: Path) -> None:
-    from markdown_vault_mcp.indexing._embedding_stage import EmbeddingStage
-    from markdown_vault_mcp.indexing.embedding_reconciler import _Document
+    from markdown_vault_core.indexing._embedding_stage import EmbeddingStage
+    from markdown_vault_core.indexing.embedding_reconciler import _Document
 
     doc = _Document(
         "a.md",
@@ -2279,8 +2279,8 @@ import sys
 import tempfile
 from array import array
 from pathlib import Path
-from markdown_vault_mcp.indexing._embedding_stage import EmbeddingStage
-from markdown_vault_mcp.indexing.embedding_reconciler import _Document
+from markdown_vault_core.indexing._embedding_stage import EmbeddingStage
+from markdown_vault_core.indexing.embedding_reconciler import _Document
 if sys.argv[2] == "fallback":
     tempfile._O_TMPFILE_WORKS = False
 root = Path(sys.argv[1])

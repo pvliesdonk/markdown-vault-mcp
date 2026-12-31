@@ -7,12 +7,12 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp import write_callback as write_callback_module
-from markdown_vault_mcp._commit_scope import bound_commit_scope
-from markdown_vault_mcp.git._cli_engine import GitCliEngine
-from markdown_vault_mcp.git._engine import Accepted, PendingChange
-from markdown_vault_mcp.git._engines import GitCommandLine
-from markdown_vault_mcp.git.strategy import (
+from markdown_vault_core import write_callback as write_callback_module
+from markdown_vault_core._commit_scope import bound_commit_scope
+from markdown_vault_core.git._cli_engine import GitCliEngine
+from markdown_vault_core.git._engine import Accepted, PendingChange
+from markdown_vault_core.git._engines import GitCommandLine
+from markdown_vault_core.git.strategy import (
     GitWriteSettings,
     GitWriteStrategy,
     _CommitIdentity,
@@ -20,9 +20,9 @@ from markdown_vault_mcp.git.strategy import (
     _record_write,
     _WrittenItem,
 )
-from markdown_vault_mcp.managers._write_notifier import WriteNotifier
-from markdown_vault_mcp.vault import Vault, VaultSettings
-from markdown_vault_mcp.write_callback import WriteCallbackDispatcher
+from markdown_vault_core.managers._write_notifier import WriteNotifier
+from markdown_vault_core.vault import Vault, VaultSettings
+from markdown_vault_core.write_callback import WriteCallbackDispatcher
 from tests.fixtures.recording import (
     ROOT,
     FakeRecorder,
@@ -33,7 +33,7 @@ from tests.fixtures.recording import (
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
-    from markdown_vault_mcp.types import WriteBatchItem
+    from markdown_vault_core.types import WriteBatchItem
 
 _IDENTITY = _CommitIdentity("Server", "server@example.com")
 _PNG = b"\x89PNG\xff\xfe\x00\r\n"

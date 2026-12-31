@@ -4,7 +4,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from markdown_vault_mcp._path_search import _within_one
+from markdown_vault_core._path_search import _within_one
 
 
 def distance(left: str, right: str) -> int:
@@ -60,7 +60,7 @@ def test_request_validation_matches_codepoint_contract(query: str) -> None:
     """Both accept and reject directions cover unrestricted Unicode input."""
     import pytest
 
-    from markdown_vault_mcp.query_types import PathQuery
+    from markdown_vault_core.query_types import PathQuery
 
     valid = bool(query.strip()) and len(query) <= 256 and "\x00" not in query
     if valid:
@@ -115,9 +115,9 @@ def test_public_results_equal_independent_ranked_union(
     """Public discovery returns the exact ordered union, not just valid-looking hits."""
     import re
 
-    from markdown_vault_mcp._path_search import search_paths
-    from markdown_vault_mcp.fts_index import FTSIndex
-    from markdown_vault_mcp.query_types import PathQuery
+    from markdown_vault_core._path_search import search_paths
+    from markdown_vault_core.fts_index import FTSIndex
+    from markdown_vault_core.query_types import PathQuery
     from tests.fixtures.structured_queries import add_note
 
     def tokens(value: str) -> list[str]:

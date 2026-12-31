@@ -22,7 +22,8 @@ going and `design.md` says what is built today.
   conflicts with the north star.
   [reference/okf-v0.3.md](reference/okf-v0.3.md) records what the external
   specification says.
-- **Governs these modules** in `src/markdown_vault_mcp/`: `okf.py`,
+- **Governs these modules** in
+  `packages/markdown-vault-core/src/markdown_vault_core/`: `okf.py`,
   `_okf_write.py`, `_okf_convention.py`, `_okf_log_repair.py`, `okf_bundle.py`,
   `managers/okf_migrate.py`, `okf_navigation.py`, `citations.py`, `managers/citations.py`,
   `_frontmatter_splice.py`, `_trivial_edit.py` and `_yaml12.py`.
@@ -40,7 +41,7 @@ going and `design.md` says what is built today.
 
 - **North star:** [version-control-north-star.md](version-control-north-star.md), adopted on 25 November 2026 by merging [#2501](https://github.com/pvliesdonk/markdown-vault-mcp/pull/2501), after spike [#2462](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2462). Amended on 7 December 2026 after research [#2728](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2728): the other writers are in other copies, and a shared checkout carries no guarantee.
 - **Under it:** epic [#1313](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1313) (the libgit2 engine) and the roadmap's "Reliable Git integration" and "Vaults with git submodules" sections sequence the work.
-- **Governs these modules** in `src/markdown_vault_mcp/`: the `git/` package, `managers/git_query.py`, `_tools/git.py`, `write_callback.py`, `_commit_scope.py`, `_server_commit_scope.py` and `_webhooks.py`.
+- **Governs these modules** in `packages/markdown-vault-core/src/markdown_vault_core/`: the `git/` package, `managers/git_query.py`, `write_callback.py` and `_commit_scope.py`; and in `src/markdown_vault_mcp/`: `_tools/git.py`, `_server_commit_scope.py` and `_webhooks.py`.
 - **Governs version-control behaviour anywhere else:**
   - code that branches on whether a vault has version control, or on the git settings;
   - the history, revision-read and sync tools;
@@ -54,7 +55,7 @@ going and `design.md` says what is built today.
   - epic [#1499](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1499) (embedding storage) and the content side of epic [#1474](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1474) (database-owned vaults);
   - the roadmap's "Sustainable embedding storage and search" and "Versioned vaults without Git" sections;
   - [operating-envelope.md](operating-envelope.md), which records the measured capacity.
-- **Governs these modules** in `src/markdown_vault_mcp/`: the `stores/` and `indexing/` packages, `fts_index.py`, `_fts_connection.py`, `_fts_queries.py`, `_path_search.py`, `interfaces.py`, `source_probe.py`, `scanner.py`, `tracker.py`, `embed_text.py`, `managers/index.py`, `managers/search.py`, `managers/_ranking.py`, `managers/embeddings.py`, `managers/_vector_slot.py` and `managers/embedding_import.py`. `indexing/head_reconciler.py` is where it meets version control: version control says when the vault moved, and this north star decides what the index does about it.
+- **Governs these modules** in `packages/markdown-vault-core/src/markdown_vault_core/`: the `stores/` and `indexing/` packages, `fts_index.py`, `_fts_connection.py`, `_fts_queries.py`, `_path_search.py`, `interfaces.py`, `source_probe.py`, `scanner.py`, `tracker.py`, `embed_text.py`, `managers/index.py`, `managers/search.py`, `managers/_ranking.py`, `managers/embeddings.py`, `managers/_vector_slot.py` and `managers/embedding_import.py`. `indexing/head_reconciler.py` is where it meets version control: version control says when the vault moved, and this north star decides what the index does about it.
 - **Governs storage and search behaviour anywhere else:**
   - what the server sees: the setting that bounds it, and path admission (`_path_policy.py`) where it applies that bound;
   - the exclude settings, as retrieval policy;
@@ -66,10 +67,10 @@ going and `design.md` says what is built today.
 
 - **North star:** [library-north-star.md](library-north-star.md), adopted by merging the pull request that proposes it, after spike [#2464](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2464) ([#2540](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2540)).
 - **Under it:** epics [#1471](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1471) (the first-class library) and [#2011](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2011) (custom backends), and the roadmap's "First-class library" and "Hosted terminal discovery" sections.
-- **Governs these modules** in `src/markdown_vault_mcp/`: `vault.py`, the `facets/` package, `types.py`, `query_types.py`, `exceptions.py`, `cli.py` and the `_cli_*.py` modules.
+- **Governs these modules** in `packages/markdown-vault-core/src/markdown_vault_core/`: `vault.py`, the `facets/` package, `types.py`, `query_types.py` and `exceptions.py`; and in `src/markdown_vault_mcp/`: `cli.py` and the `_cli_*.py` modules.
 - **Governs the public surfaces anywhere else:**
   - which names are supported, and the guards that pin them (`tests/public_import_surface.txt`);
-  - the distributions, and what each depends on (`pyproject.toml`);
+  - the distributions, and what each depends on (each one's `pyproject.toml`);
   - any import from library code to the server stack, and any private access from the server to the library;
   - whether a protocol in `interfaces.py` or `git/interfaces.py` is supported for outside implementers;
   - whether a tool's payload is the library's own result type;

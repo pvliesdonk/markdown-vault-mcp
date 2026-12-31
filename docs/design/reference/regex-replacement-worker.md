@@ -37,8 +37,8 @@ relies on. The design came from the contributed #2187.
   how a replacement template is expanded and checked.
 - Does not cover: the regular-expression syntax itself, or how long a given
   pattern takes.
-- Depended on by: `src/markdown_vault_mcp/managers/text_replace.py`
-  (`_regex_spans`), `src/markdown_vault_mcp/managers/_replace_worker.py`,
+- Depended on by: `packages/markdown-vault-core/src/markdown_vault_core/managers/text_replace.py`
+  (`_regex_spans`), `packages/markdown-vault-core/src/markdown_vault_core/managers/_replace_worker.py`,
   and `docs/design/design.md` § Text Replacement Across Notes.
 
 ## Claims

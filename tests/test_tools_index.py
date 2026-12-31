@@ -15,9 +15,9 @@ from unittest.mock import call
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp.exceptions import EmbeddingsNotConfiguredError
-from markdown_vault_mcp.facets.index import IndexFacet
-from markdown_vault_mcp.types import IndexStats, ReindexResult
+from markdown_vault_core.exceptions import EmbeddingsNotConfiguredError
+from markdown_vault_core.facets.index import IndexFacet
+from markdown_vault_core.types import IndexStats, ReindexResult
 from tests.conftest import wait_for_mcp_writer_drain
 from tests.server_factory import make_server
 

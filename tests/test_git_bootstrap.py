@@ -13,12 +13,12 @@ from unittest.mock import create_autospec
 
 import pytest
 
-from markdown_vault_mcp.exceptions import ConfigurationError
-from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.git._cli_engine import GitCliEngine
-from markdown_vault_mcp.git._engine import EngineCommandError
-from markdown_vault_mcp.git._engines import GitCommandLine
-from markdown_vault_mcp.git.bootstrap import RepoBootstrap
+from markdown_vault_core.exceptions import ConfigurationError
+from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git._cli_engine import GitCliEngine
+from markdown_vault_core.git._engine import EngineCommandError
+from markdown_vault_core.git._engines import GitCommandLine
+from markdown_vault_core.git.bootstrap import RepoBootstrap
 
 if TYPE_CHECKING:
     from unittest.mock import NonCallableMagicMock

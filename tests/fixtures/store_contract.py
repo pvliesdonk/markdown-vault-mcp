@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.interfaces import StoreLifecycle
+from markdown_vault_core.interfaces import StoreLifecycle
 
 if TYPE_CHECKING:
     from collections.abc import Callable

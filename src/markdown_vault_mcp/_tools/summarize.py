@@ -24,9 +24,9 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from fastmcp.dependencies import Depends
 
+from markdown_vault_core.vault import Vault
 from markdown_vault_mcp._job_tools import register_long_running_tool
 from markdown_vault_mcp._tools._outcomes import library_outcomes
-from markdown_vault_mcp.vault import Vault
 
 from .._icons import _TOOL_ICONS
 from .._server_queryable import needs_queryable

@@ -8,15 +8,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
-from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.git._engine import Accepted, EngineError
+from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git._engine import Accepted, EngineError
 from tests.fixtures.one_engine import OneEngine
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
 
-    from markdown_vault_mcp.git._engine import PendingChange, Signatory
-    from markdown_vault_mcp.git._engines import EngineBuilder
+    from markdown_vault_core.git._engine import PendingChange, Signatory
+    from markdown_vault_core.git._engines import EngineBuilder
 
 #: The history root of every :class:`FakeRecorder`; nothing is read from it.
 ROOT = Path("/vault")

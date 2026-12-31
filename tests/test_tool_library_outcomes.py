@@ -10,13 +10,7 @@ import logging
 import pytest
 from fastmcp.exceptions import ToolError
 
-from markdown_vault_mcp._tool_boundary import tool_boundary
-from markdown_vault_mcp._tools._outcomes import (
-    library_outcomes,
-    maps_library_outcomes,
-    outcome_error,
-)
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     ConcurrentModificationError,
     DocumentExistsError,
     DocumentNotFoundError,
@@ -33,6 +27,12 @@ from markdown_vault_mcp.exceptions import (
     StoreUnavailableError,
     SubmodulePathError,
     VaultUnavailableError,
+)
+from markdown_vault_mcp._tool_boundary import tool_boundary
+from markdown_vault_mcp._tools._outcomes import (
+    library_outcomes,
+    maps_library_outcomes,
+    outcome_error,
 )
 
 pytestmark = pytest.mark.small

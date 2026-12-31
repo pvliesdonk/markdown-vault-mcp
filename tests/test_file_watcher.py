@@ -44,6 +44,7 @@ from watchdog.events import (
     FileSystemEvent,
 )
 
+from markdown_vault_core._scheduler import Debouncer
 from markdown_vault_mcp import _file_watcher
 from markdown_vault_mcp._file_watcher import (
     VaultFileWatcher,
@@ -57,7 +58,6 @@ from markdown_vault_mcp._file_watcher import (
     _WatchRoot,
     should_start_file_watcher,
 )
-from markdown_vault_mcp._scheduler import Debouncer
 from tests.fixtures.hypothesis_budget import examples
 from tests.fixtures.scheduler import FakeScheduler
 

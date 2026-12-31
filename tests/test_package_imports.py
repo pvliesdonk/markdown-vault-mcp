@@ -3,7 +3,7 @@
 The package root (``__init__.py``) is a bare template skeleton — a module
 docstring and ``__version__`` — with no imports and no re-exports. Library
 consumers import from the defining submodules (``from
-markdown_vault_mcp.vault import Vault``), not the package root.
+markdown_vault_core.vault import Vault``), not the package root.
 
 ``pytest --cov=markdown_vault_mcp.<submodule>`` used to kill the whole test
 session at conftest load with ``ImportError: cannot import name 'claw_state'
@@ -57,8 +57,8 @@ class TestMinimalRoot:
         the minimal root does not, so a root import must fail while the
         submodule import succeeds.
         """
+        from markdown_vault_core.vault import Vault
         from markdown_vault_mcp.config import ProjectConfig  # noqa: F401
-        from markdown_vault_mcp.vault import Vault
 
         with pytest.raises(ImportError):
             from markdown_vault_mcp import (
@@ -87,7 +87,7 @@ class TestImportIsLight:
     def test_commit_scope_does_not_import_fastmcp(self) -> None:
         """Library commit scope state and dispatcher must not load FastMCP."""
         self._run(
-            "import sys; import markdown_vault_mcp.write_callback; "
+            "import sys; import markdown_vault_core.write_callback; "
             "loaded = {m for m in sys.modules if m == 'fastmcp' "
             "or m.startswith('fastmcp.')}; "
             "assert not loaded, f'commit scope loaded FastMCP: {sorted(loaded)}'"
@@ -103,16 +103,16 @@ class TestImportIsLight:
         )
 
     def test_find_spec_on_submodule_is_light(self):
-        """``find_spec('markdown_vault_mcp.tracker')`` must stay light.
+        """``find_spec('markdown_vault_core.tracker')`` must stay light.
 
         This is exactly what coverage.py does (inside a sys.modules-restoring
-        context) to resolve ``--cov=markdown_vault_mcp.tracker``; anything
+        context) to resolve ``--cov=markdown_vault_core.tracker``; anything
         imported here is subsequently unloaded, orphaning beartype's claw
         ``sys.path_hooks`` entry and PyYAML's cached C extension.
         """
         self._run(
             "import importlib.util, sys; "
-            "importlib.util.find_spec('markdown_vault_mcp.tracker'); "
+            "importlib.util.find_spec('markdown_vault_core.tracker'); "
             f"heavy = {_HEAVY} & "
             "{m.split('.')[0] for m in sys.modules}; "
             "assert not heavy, f'find_spec loaded {heavy}'"
@@ -130,7 +130,7 @@ class TestImportIsLight:
         self._run(
             "import importlib.util, sys; "
             "before = set(sys.modules); "
-            "importlib.util.find_spec('markdown_vault_mcp.tracker'); "
+            "importlib.util.find_spec('markdown_vault_core.tracker'); "
             "[sys.modules.pop(m) for m in set(sys.modules) - before]; "
             "import markdown_vault_mcp.config; "
             "import frontmatter; "
@@ -161,7 +161,7 @@ class TestImportIsLight:
                 "-m",
                 "pytest",
                 "tests/test_scanner.py",
-                "--cov=markdown_vault_mcp.tracker",
+                "--cov=markdown_vault_core.tracker",
                 "--cov-fail-under=0",
                 "-q",
                 "-p",

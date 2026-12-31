@@ -16,9 +16,9 @@ from unittest.mock import call
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp.citations import CitationReport
-from markdown_vault_mcp.exceptions import DocumentNotFoundError, InvalidRequestError
-from markdown_vault_mcp.types import (
+from markdown_vault_core.citations import CitationReport
+from markdown_vault_core.exceptions import DocumentNotFoundError, InvalidRequestError
+from markdown_vault_core.types import (
     AttachmentContent,
     AttachmentInfo,
     FileEtag,

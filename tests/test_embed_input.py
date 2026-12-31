@@ -14,21 +14,21 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from markdown_vault_core.embed_text import EmbedTextBuilder
+from markdown_vault_core.exceptions import ConfigurationError
+from markdown_vault_core.query_types import NoteQuery
+from markdown_vault_core.scanner import parse_note_content
+from markdown_vault_core.vault import Vault, VaultSettings
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections import embeddings as embeddings_section
 from markdown_vault_mcp.config_sections._assembly import settings_from_config
-from markdown_vault_mcp.embed_text import EmbedTextBuilder
-from markdown_vault_mcp.exceptions import ConfigurationError
-from markdown_vault_mcp.query_types import NoteQuery
-from markdown_vault_mcp.scanner import parse_note_content
-from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from markdown_vault_mcp.embed_text import EmbedInput
+    from markdown_vault_core.embed_text import EmbedInput
 
 _PREFIX = "MARKDOWN_VAULT_MCP_"
 _TITLE = "Example Agreement"

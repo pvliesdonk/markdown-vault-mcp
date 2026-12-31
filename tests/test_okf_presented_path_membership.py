@@ -14,9 +14,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.okf_bundle import build_okf_bundle
-from markdown_vault_mcp.vault import Vault
-from markdown_vault_mcp.vault_settings import VaultSettings
+from markdown_vault_core.okf_bundle import build_okf_bundle
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

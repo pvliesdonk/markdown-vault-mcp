@@ -68,7 +68,7 @@ unchanged, and so are their dates.
   trip through pgvector-python ([PostgreSQL writes](postgresql-writes.md));
   which pgvector versions the store runs on
   ([PostgreSQL extension, schema and operations](postgresql-schema-and-operations.md)).
-- Depended on by: `src/markdown_vault_mcp/stores/_postgres_search.py` (search,
+- Depended on by: `packages/markdown-vault-core/src/markdown_vault_core/stores/_postgres_search.py` (search,
   folder scopes, cursors) and `_postgres_rows.py` (which rows PostgreSQL
   can store); `docs/design/design.md` § "The storage contract (#1766,
   #1503)" (the PostgreSQL store paragraphs and decision 34).

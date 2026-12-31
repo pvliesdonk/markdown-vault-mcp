@@ -13,9 +13,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
 
-    from markdown_vault_mcp._identity import Principal
-    from markdown_vault_mcp.git import PullResult, PushResult, RevisionQuery
-    from markdown_vault_mcp.types import (
+    from markdown_vault_core._identity import Principal
+    from markdown_vault_core.git import PullResult, PushResult, RevisionQuery
+    from markdown_vault_core.types import (
         HistoryEntry,
         RevisionContent,
         RevisionDiff,

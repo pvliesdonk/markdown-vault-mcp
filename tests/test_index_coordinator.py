@@ -18,12 +18,12 @@ from unittest.mock import DEFAULT, create_autospec
 
 import pytest
 
-from markdown_vault_mcp._clock import SystemClock
-from markdown_vault_mcp.exceptions import IndexUnavailableError, StoreBusyError
-from markdown_vault_mcp.indexing import FlushDirtyEmbeddings, IndexWriteCoordinator
-from markdown_vault_mcp.managers.index import IndexManager
-from markdown_vault_mcp.types import IndexStats
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core._clock import SystemClock
+from markdown_vault_core.exceptions import IndexUnavailableError, StoreBusyError
+from markdown_vault_core.indexing import FlushDirtyEmbeddings, IndexWriteCoordinator
+from markdown_vault_core.managers.index import IndexManager
+from markdown_vault_core.types import IndexStats
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.fixtures.clock import FakeClock
 from tests.fixtures.coordinator import make_coordinator
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
@@ -34,8 +34,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-    from markdown_vault_mcp.fts_index import FTSIndex
-    from markdown_vault_mcp.indexing.index_writer import IndexWriter
+    from markdown_vault_core.fts_index import FTSIndex
+    from markdown_vault_core.indexing.index_writer import IndexWriter
 
 pytestmark = pytest.mark.medium
 
@@ -123,7 +123,7 @@ class TestWarmStart:
     ) -> None:
         coordinator = _coordinator(fts, manager, **{setting: value})
         try:
-            with caplog.at_level(logging.INFO, logger="markdown_vault_mcp.indexing"):
+            with caplog.at_level(logging.INFO, logger="markdown_vault_core.indexing"):
                 assert coordinator.build_index().chunks_indexed == 1
         finally:
             coordinator.close(timeout=5)
@@ -592,7 +592,7 @@ class TestStatus:
         future: Future[Any] = Future()
         monkeypatch.setattr(coord.writer, "submit", lambda _job: future)
         coord.build_embeddings_async()
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.indexing"):
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_core.indexing"):
             future.set_exception(StoreBusyError("busy", backend="numpy", location="v"))
         assert coord.get_index_status()["last_build_embeddings_error"] == "busy"
         assert [r.levelname for r in caplog.records] == ["DEBUG"]

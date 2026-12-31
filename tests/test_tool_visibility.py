@@ -19,6 +19,7 @@ from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import Middleware
 from fastmcp.server.transforms import Transform
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp._tool_visibility import (
     RENAMED_TOOLS,
     _index_tools_by_name,
@@ -29,7 +30,6 @@ from markdown_vault_mcp._tool_visibility import (
 )
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections.server import ServerConfig
-from markdown_vault_mcp.exceptions import ConfigurationError
 from markdown_vault_mcp.server import make_server
 
 if TYPE_CHECKING:

@@ -17,7 +17,7 @@ from tests.fixtures.embedding_provider import MockEmbeddingProvider
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from markdown_vault_mcp.vault_settings import VaultSettings
+    from markdown_vault_core.vault_settings import VaultSettings
 
 pytestmark = pytest.mark.small
 
@@ -57,7 +57,7 @@ def assembly(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Assembly]:
                 MockEmbeddingProvider(), Mock(), Mock(), Mock(), 0
             ),
         ) as resolve,
-        patch("markdown_vault_mcp.vault.Vault", autospec=True) as construct,
+        patch("markdown_vault_core.vault.Vault", autospec=True) as construct,
     ):
         yield _Assembly(resolve, construct)
 

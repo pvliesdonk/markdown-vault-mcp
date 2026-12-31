@@ -19,6 +19,11 @@ from starlette.applications import Starlette
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy, PullResult
+from markdown_vault_core.git._engines import NO_VERSION_CONTROL
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from markdown_vault_mcp._tools._common import attach_remote_health
 from markdown_vault_mcp._tools.git import _require_managed
 from markdown_vault_mcp._webhooks import github_provider, make_webhook_handler
@@ -27,11 +32,6 @@ from markdown_vault_mcp.config_sections._assembly import (
     to_vault_instances,
     to_vault_settings,
 )
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy, PullResult
-from markdown_vault_mcp.git._engines import NO_VERSION_CONTROL
-from markdown_vault_mcp.vault import Vault
-from markdown_vault_mcp.vault_settings import VaultSettings
 from tests.fixtures.webhooks import GITHUB_SECRET, PUSH_BODY, github_headers
 
 if TYPE_CHECKING:
@@ -350,7 +350,7 @@ class TestTheStoreTheVaultBuilt:
     def test_it_says_nothing_about_a_guard_nobody_asked_for(
         self, library: Vault, served: Vault, caplog: pytest.LogCaptureFixture
     ) -> None:
-        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.INFO, logger="markdown_vault_core.git"):
             library.writer.write("a.md", "# A\n")
             quiet = [str(r.msg).split()[0] for r in caplog.records]
             served.writer.write("a.md", "# A\n")

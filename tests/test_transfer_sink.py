@@ -23,7 +23,10 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from fastmcp.exceptions import ToolError
 
-from markdown_vault_mcp._path_policy import PathPolicy
+from markdown_vault_core._path_policy import PathPolicy
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.vault import Vault
 from markdown_vault_mcp._transfer_contract import (
     TransferResourceGoneError,
     TransferSinkError,
@@ -32,9 +35,6 @@ from markdown_vault_mcp._transfer_contract import (
 from markdown_vault_mcp._transfer_sink import VaultTransferSink
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections._assembly import settings_from_config
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.vault import Vault
 from tests.conftest import wait_for_writer_drain
 from tests.fixtures.git import make_superproject
 
@@ -491,7 +491,7 @@ async def test_validate_refuses_to_mint_without_a_vault(
     absent_dir: Path, kind: str
 ) -> None:
     """No vault, no link: the failure surfaces at mint time, not when followed."""
-    from markdown_vault_mcp.exceptions import ConfigurationError
+    from markdown_vault_core.exceptions import ConfigurationError
 
     def unavailable() -> Vault:
         raise ConfigurationError("vault directory /absent does not exist")

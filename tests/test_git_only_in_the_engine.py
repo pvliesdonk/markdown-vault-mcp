@@ -17,26 +17,29 @@ pytestmark = pytest.mark.small
 _MODULES = source_modules()
 
 # The two modules that run git: the engine, and the runner it is built on.
-_RUNS_GIT = {"markdown_vault_mcp/git/_cli_engine.py", "markdown_vault_mcp/git/_run.py"}
+_RUNS_GIT = {
+    "markdown_vault_core/git/_cli_engine.py",
+    "markdown_vault_core/git/_run.py",
+}
 
 # The one module that may name the git command-line engine outside the
 # engine's own: the place that builds it for a vault (#2749).
-_BUILDS_THE_ENGINE = "markdown_vault_mcp/git/_engines.py"
+_BUILDS_THE_ENGINE = "markdown_vault_core/git/_engines.py"
 _NAMES_ENGINE = "names the git command-line engine"
 
 # Every module that may launch a process at all, and why.
 _LAUNCHES = {
     **dict.fromkeys(_RUNS_GIT, "runs git"),
-    "markdown_vault_mcp/managers/text_replace.py": "runs the regex worker in a Python interpreter",
+    "markdown_vault_core/managers/text_replace.py": "runs the regex worker in a Python interpreter",
 }
 
 # Modules that import ``subprocess`` and launch nothing, and why.
 _NAMES_ONLY = {
-    "markdown_vault_mcp/git/__init__.py": "re-exported: the suite patches git.subprocess.run",
-    "markdown_vault_mcp/git/strategy.py": "raises and catches CalledProcessError for its callers",
-    "markdown_vault_mcp/git/push_scheduler.py": "catches CalledProcessError from a push",
-    "markdown_vault_mcp/managers/git_query.py": "catches SubprocessError from a history read",
-    "markdown_vault_mcp/vault.py": "catches CalledProcessError from a head read",
+    "markdown_vault_core/git/__init__.py": "re-exported: the suite patches git.subprocess.run",
+    "markdown_vault_core/git/strategy.py": "raises and catches CalledProcessError for its callers",
+    "markdown_vault_core/git/push_scheduler.py": "catches CalledProcessError from a push",
+    "markdown_vault_core/managers/git_query.py": "catches SubprocessError from a history read",
+    "markdown_vault_core/vault.py": "catches CalledProcessError from a head read",
 }
 
 # What a module that launches nothing may name on ``subprocess``.
@@ -56,14 +59,14 @@ _HELPERS = {
 
 # Policy modules held to less than that: they find no repository either.
 _STRICTER = {
-    "markdown_vault_mcp/git/query.py": {"git_env", "cleanup_git_env"},
-    "markdown_vault_mcp/git/conflict.py": set(),
-    "markdown_vault_mcp/git/_engine.py": set(),
-    "markdown_vault_mcp/git/_no_history.py": set(),
+    "markdown_vault_core/git/query.py": {"git_env", "cleanup_git_env"},
+    "markdown_vault_core/git/conflict.py": set(),
+    "markdown_vault_core/git/_engine.py": set(),
+    "markdown_vault_core/git/_no_history.py": set(),
 }
 
-_RUNNER = "markdown_vault_mcp.git._run"
-_ENGINE = "markdown_vault_mcp.git._cli_engine"
+_RUNNER = "markdown_vault_core.git._run"
+_ENGINE = "markdown_vault_core.git._cli_engine"
 _OTHER_LAUNCHERS = {"system", "popen", "posix_spawn", "posix_spawnp", "startfile"}
 
 
@@ -100,7 +103,7 @@ def _import_findings(node: ast.Import | ast.ImportFrom, allowed: set[str]) -> li
     found: list[str] = []
     if node.module == "subprocess":
         found.append("launches a process")
-    if node.module == "markdown_vault_mcp.git" and "_run" in names:
+    if node.module == "markdown_vault_core.git" and "_run" in names:
         found.append("imports the runner module")
     if node.module == _RUNNER and not names <= allowed:
         found.append(f"imports a git runner: {sorted(names - allowed)}")
@@ -236,7 +239,7 @@ def test_every_allowance_names_a_module_that_still_needs_it() -> None:
         (f"from {_ENGINE} import GitCliEngine\n", _NAMES_ENGINE),
         (f"import {_ENGINE}\n", _NAMES_ENGINE),
         (f"import {_ENGINE} as cli\n", _NAMES_ENGINE),
-        ("from markdown_vault_mcp.git import _cli_engine\n", _NAMES_ENGINE),
+        ("from markdown_vault_core.git import _cli_engine\n", _NAMES_ENGINE),
         ("from . import _cli_engine\n", _NAMES_ENGINE),
         ("from ._cli_engine import GitCliEngine\n", _NAMES_ENGINE),
         (
@@ -246,7 +249,7 @@ def test_every_allowance_names_a_module_that_still_needs_it() -> None:
         ("engine = GitCliEngine(root)\n", _NAMES_ENGINE),
         ("engine = module.GitCliEngine(root, env)\n", _NAMES_ENGINE),
         ("def f(engine: GitCliEngine) -> None: ...\n", _NAMES_ENGINE),
-        ("from markdown_vault_mcp.git import _run\n", "imports the runner module"),
+        ("from markdown_vault_core.git import _run\n", "imports the runner module"),
     ],
 )
 def test_the_scan_sees_each_way_of_running_git(source: str, finding: str) -> None:
@@ -258,19 +261,19 @@ def test_the_scan_sees_each_way_of_running_git(source: str, finding: str) -> Non
 def test_the_scan_holds_the_history_policy_to_less() -> None:
     """``query.py`` may not even find a repository; exception names pass anywhere."""
     source = f"from {_RUNNER} import _find_git_root\n"
-    assert _findings(source, "markdown_vault_mcp/git/bootstrap.py") == []
-    assert _findings(source, "markdown_vault_mcp/git/query.py") == [
+    assert _findings(source, "markdown_vault_core/git/bootstrap.py") == []
+    assert _findings(source, "markdown_vault_core/git/query.py") == [
         "imports a git runner: ['_find_git_root']"
     ]
     names = "import subprocess\ntry:\n    pass\nexcept subprocess.CalledProcessError:\n    pass\n"
-    assert _findings(names, "markdown_vault_mcp/git/strategy.py") == [
+    assert _findings(names, "markdown_vault_core/git/strategy.py") == [
         "imports subprocess"
     ]
 
 
 def test_the_no_history_engine_runs_and_borrows_nothing() -> None:
     """The engine of a vault without version control needs no process and no runner."""
-    module = "markdown_vault_mcp/git/_no_history.py"
+    module = "markdown_vault_core/git/_no_history.py"
     assert _findings(_MODULES[module].read_text(encoding="utf-8"), module) == []
     borrowed = f"from {_RUNNER} import git_env\n"
     assert _findings(borrowed, module) == ["imports a git runner: ['git_env']"]
@@ -285,7 +288,10 @@ def test_the_builder_may_not_take_the_engines_helpers() -> None:
 
 @pytest.mark.parametrize(
     "module",
-    ["markdown_vault_mcp/git/strategy.py", "markdown_vault_mcp/git/push_scheduler.py"],
+    [
+        "markdown_vault_core/git/strategy.py",
+        "markdown_vault_core/git/push_scheduler.py",
+    ],
 )
 def test_the_store_asks_the_engine_and_never_tests_the_root(module: str) -> None:
     """A vault in no history is the engine's to answer for, not a root of ``None``."""

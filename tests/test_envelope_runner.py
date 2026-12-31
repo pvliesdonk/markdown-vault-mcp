@@ -17,8 +17,8 @@ import pytest
 from scripts.envelope import __main__ as cli
 from scripts.envelope import probes, synth, worker
 
-from markdown_vault_mcp import scanner
-from markdown_vault_mcp.facets.index import IndexFacet
+from markdown_vault_core import scanner
+from markdown_vault_core.facets.index import IndexFacet
 from tests.fixtures.process_memory import MIB, FakeProcessMemory
 
 pytestmark = pytest.mark.skipif(

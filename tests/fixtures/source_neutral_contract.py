@@ -21,20 +21,20 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from markdown_vault_mcp.embed_text import EmbedTextBuilder
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.indexing.embedding_reconciler import (
+from markdown_vault_core.embed_text import EmbedTextBuilder
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.indexing.embedding_reconciler import (
     EmbeddingReconciler,
     ReconcileResult,
 )
-from markdown_vault_mcp.scanner import HeadingChunker
-from markdown_vault_mcp.types import EmbeddingIdentity, ParsedNote, SourceState
+from markdown_vault_core.scanner import HeadingChunker
+from markdown_vault_core.types import EmbeddingIdentity, ParsedNote, SourceState
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterator
 
-    from markdown_vault_mcp.interfaces import EmbeddingStore, KeywordIndex
+    from markdown_vault_core.interfaces import EmbeddingStore, KeywordIndex
 
 SITE = "conformance"
 

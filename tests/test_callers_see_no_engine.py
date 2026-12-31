@@ -18,7 +18,7 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
-from markdown_vault_mcp.git.health import SyncHealth
+from markdown_vault_core.git.health import SyncHealth
 from tests.fixtures.git import _run_git
 from tests.fixtures.git_health import _parse_tool_data, _seed_remote_commit
 from tests.fixtures.git_health import managed_vault as managed_vault

@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.git.types import (
+from markdown_vault_core.git.strategy import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git.types import (
     PULL_OUTCOME_MERGED,
     PULL_OUTCOME_NOT_COMBINED,
     RevisionQuery,

@@ -14,18 +14,18 @@ import pytest
 import yaml
 from fastmcp import Client
 
-from markdown_vault_mcp.citations import citation_edges, inspect_citation_text
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.citations import citation_edges, inspect_citation_text
+from markdown_vault_core.exceptions import (
     DocumentNotFoundError,
     DocumentUnreadableError,
     InvalidRequestError,
 )
-from markdown_vault_mcp.facets.reader import ReaderFacet
-from markdown_vault_mcp.fts_index import INDEX_SEMANTICS_VERSION
-from markdown_vault_mcp.managers.citations import CitationManager
-from markdown_vault_mcp.scanner import parse_note_content
-from markdown_vault_mcp.types import NoteContent, ParsedNote
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.facets.reader import ReaderFacet
+from markdown_vault_core.fts_index import INDEX_SEMANTICS_VERSION
+from markdown_vault_core.managers.citations import CitationManager
+from markdown_vault_core.scanner import parse_note_content
+from markdown_vault_core.types import NoteContent, ParsedNote
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.fixtures.document_manager import document_manager
 from tests.fixtures.link_index import link_index
 from tests.fixtures.paths import ABSENT_DIR
@@ -36,8 +36,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from pathlib import Path
 
-    from markdown_vault_mcp.fts_index import FTSIndex
-    from markdown_vault_mcp.types import ListedNote
+    from markdown_vault_core.fts_index import FTSIndex
+    from markdown_vault_core.types import ListedNote
 
 
 def _note(sources: object, body: str) -> str:
@@ -390,8 +390,8 @@ def test_unresolved_labels_are_stored_once_per_note() -> None:
 
 @pytest.mark.small
 def test_citation_rows_follow_replacement_and_deletion() -> None:
-    from markdown_vault_mcp.fts_index import FTSIndex
-    from markdown_vault_mcp.scanner import parse_note_content
+    from markdown_vault_core.fts_index import FTSIndex
+    from markdown_vault_core.scanner import parse_note_content
 
     def parsed(text: str) -> ParsedNote:
         return parse_note_content(text.encode("utf-8"), "one.md", 0.0)
@@ -439,8 +439,8 @@ def test_citation_lookup_refuses_incompatible_semantics(
 ) -> None:
     import sqlite3
 
-    from markdown_vault_mcp.exceptions import IndexUnavailableError
-    from markdown_vault_mcp.fts_index import FTSIndex
+    from markdown_vault_core.exceptions import IndexUnavailableError
+    from markdown_vault_core.fts_index import FTSIndex
 
     db = tmp_path / "old.db"
     index = FTSIndex(db)
@@ -488,7 +488,7 @@ def test_citation_lookup_refuses_incompatible_semantics(
 def test_upgrade_reports_unconverted_after_unreadable_walk(
     tmp_path: Path, version: int
 ) -> None:
-    from markdown_vault_mcp.fts_index import FTSIndex
+    from markdown_vault_core.fts_index import FTSIndex
 
     root = tmp_path / "notes"
     root.mkdir()

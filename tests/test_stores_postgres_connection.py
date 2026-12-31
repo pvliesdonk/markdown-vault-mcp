@@ -16,14 +16,14 @@ from pgvector import Vector
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     StoreBusyError,
     StoreNotConfiguredError,
     StoreUnavailableError,
 )
-from markdown_vault_mcp.stores import _postgres as pg
-from markdown_vault_mcp.stores.postgres_vectors import PostgresVectorBackend
-from markdown_vault_mcp.types import EmbeddingIdentity
+from markdown_vault_core.stores import _postgres as pg
+from markdown_vault_core.stores.postgres_vectors import PostgresVectorBackend
+from markdown_vault_core.types import EmbeddingIdentity
 from tests.fixtures.postgres import OLD_PGVECTOR_ENV
 
 if TYPE_CHECKING:
@@ -47,7 +47,7 @@ def _connect_error(*, needs: bool, used: bool) -> psycopg.OperationalError:
 def test_unavailable_names_the_reason_and_logs_it(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    caplog.set_level(logging.WARNING, logger="markdown_vault_mcp.stores._postgres")
+    caplog.set_level(logging.WARNING, logger="markdown_vault_core.stores._postgres")
     exc = pg.unavailable("PostgreSQL refused.", reason="refused", schema=_SCHEMA)
     assert isinstance(exc, StoreUnavailableError)
     assert str(exc).endswith("(reason=refused)")

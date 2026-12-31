@@ -9,8 +9,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.types import (
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.types import (
     Chunk,
     LinkInfo,
     ParsedNote,

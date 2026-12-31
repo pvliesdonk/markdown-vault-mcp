@@ -12,9 +12,9 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pytest
 
-from markdown_vault_mcp.exceptions import StoreCorruptError
-from markdown_vault_mcp.stores.sqlite_vectors import SqliteVectorBackend
-from markdown_vault_mcp.types import (
+from markdown_vault_core.exceptions import StoreCorruptError
+from markdown_vault_core.stores.sqlite_vectors import SqliteVectorBackend
+from markdown_vault_core.types import (
     ANY_TOKEN,
     DocumentRows,
     EmbeddingIdentity,
@@ -30,8 +30,8 @@ _CHILD = textwrap.dedent(
     """
     import os, sys
     from pathlib import Path
-    from markdown_vault_mcp.stores import sqlite_vectors as sv
-    from markdown_vault_mcp.types import DocumentRows, EmbeddingIdentity, VectorRow
+    from markdown_vault_core.stores import sqlite_vectors as sv
+    from markdown_vault_core.types import DocumentRows, EmbeddingIdentity, VectorRow
 
     base, op, point = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
     ident = EmbeddingIdentity("fake", "m", "", "v1", 3)

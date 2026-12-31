@@ -70,7 +70,7 @@ async def test_the_server_searches_postgres_across_a_restart(
     _env(monkeypatch, tmp_path, postgres_schema.dsn, postgres_schema.name)
     provider = _Counting()
     with patch(
-        "markdown_vault_mcp.providers.get_embedding_provider", return_value=provider
+        "markdown_vault_core.providers.get_embedding_provider", return_value=provider
     ):
         async with Client(make_server()) as client:
             await wait_for_mcp_writer_drain(client)
@@ -101,13 +101,13 @@ async def test_a_search_while_postgres_is_unreachable_is_an_error(
 ) -> None:
     _env(monkeypatch, tmp_path, "host=127.0.0.1 port=1 connect_timeout=2", "vault_a")
     with patch(
-        "markdown_vault_mcp.providers.get_embedding_provider",
+        "markdown_vault_core.providers.get_embedding_provider",
         return_value=MockEmbeddingProvider(dim=16),
     ):
         async with Client(make_server()) as client:
             await wait_for_mcp_writer_drain(client)
             with (
-                caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.stores"),
+                caplog.at_level(logging.WARNING, logger="markdown_vault_core.stores"),
                 pytest.raises(ToolError, match="Retry later"),  # a fault, not []
             ):
                 await client.call_tool("search", {"query": "pears", "mode": "semantic"})
@@ -122,17 +122,10 @@ async def test_a_search_while_postgres_is_unreachable_is_an_error(
 
 @pytest.mark.medium
 def test_the_docker_image_installs_the_postgres_extra() -> None:
-    import tomllib
+    """``all`` carries it: test_postgres_harness.py follows that extra."""
     from pathlib import Path
 
     root = Path(__file__).resolve().parent.parent
-    extras = tomllib.loads((root / "pyproject.toml").read_text())["project"][
-        "optional-dependencies"
-    ]
-    packages = {
-        spec.split("[")[0].split(">")[0].split("=")[0].strip() for spec in extras["all"]
-    }
-    assert {"psycopg", "psycopg-pool", "pgvector"} <= packages
     dockerfile = (root / "Dockerfile").read_text()
     block = dockerfile.split("# DOCKERFILE-UV-EXTRAS-START", 1)[1].split(
         "# DOCKERFILE-UV-EXTRAS-END", 1

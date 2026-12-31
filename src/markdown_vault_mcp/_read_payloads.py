@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from markdown_vault_mcp.query_types import NoteGrouping, NoteQuery
+    from markdown_vault_core.query_types import NoteGrouping, NoteQuery
 
 
 class ReadPayloadError(ValueError):
@@ -106,7 +106,7 @@ def annotate_hits(
         Hits with native annotations; ordinary vaults remain unchanged.
     """
     if annotation is not None:
-        from markdown_vault_mcp.okf import is_bundle_member_path
+        from markdown_vault_core.okf import is_bundle_member_path
 
         for hit in results:
             path = str(hit.get("path", ""))
@@ -158,7 +158,7 @@ def query_request(
     Raises:
         ReadPayloadError: A query or grouping input is invalid.
     """
-    from markdown_vault_mcp.query_types import NoteGrouping, NoteQuery
+    from markdown_vault_core.query_types import NoteGrouping, NoteQuery
 
     values = dict(arguments)
     values.pop("wait_for_pending_writes", None)

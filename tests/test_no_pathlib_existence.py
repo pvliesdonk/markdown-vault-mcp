@@ -2,7 +2,7 @@
 
 On Python 3.14 ``Path.is_file()`` / ``is_dir()`` / ``exists()`` answer
 ``False`` for a path the process cannot stat, so a permission problem reads as
-"not there". ``markdown_vault_mcp.utils.fs`` decides existence instead; this
+"not there". ``markdown_vault_core.utils.fs`` decides existence instead; this
 guard keeps new calls from creeping back in. Each allowed site is a
 best-effort probe whose reason is written at the call.
 """
@@ -23,11 +23,11 @@ _ALLOWED = {
         "_derive_watch_roots",
     ): "an unwatched root is logged by the walk",
     (
-        "markdown_vault_mcp/git/_run.py",
+        "markdown_vault_core/git/_run.py",
         "_find_git_root",
     ): "falls back to the parent; git reports its own error",
     (
-        "markdown_vault_mcp/source_probe.py",
+        "markdown_vault_core/source_probe.py",
         "_is_folder",
     ): "os.walk's own rule for a DirEntry, which the content walk replaced",
 }
@@ -92,7 +92,7 @@ def test_no_pathlib_existence_predicates_outside_the_allowlist() -> None:
         if (rel, name) not in _ALLOWED
     ]
     assert not offenders, (
-        "decide existence with markdown_vault_mcp.utils.fs "
+        "decide existence with markdown_vault_core.utils.fs "
         f"(is_regular_file / is_directory / path_exists): {offenders}"
     )
 

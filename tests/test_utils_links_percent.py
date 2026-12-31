@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from markdown_vault_mcp.utils import (
+from markdown_vault_core.utils import (
     apply_link_replacement,
     compute_new_raw_target,
     decode_link_target,
@@ -201,7 +201,7 @@ class TestDecodeLinkTarget:
     def test_decodes_destination(
         self, written: str, path: str, fragment: str | None, refused: bool
     ) -> None:
-        from markdown_vault_mcp.utils.links import parse_markdown_destination
+        from markdown_vault_core.utils.links import parse_markdown_destination
 
         assert parse_markdown_destination(written) == (path, fragment, refused)
 

@@ -15,9 +15,9 @@ from unittest.mock import call
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp.conventions import ConventionEntry
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.types import NoteContext
+from markdown_vault_core.conventions import ConventionEntry
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.types import NoteContext
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:

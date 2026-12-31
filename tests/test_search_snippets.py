@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from markdown_vault_mcp.managers.search import _compute_snippet_for_semantic
+from markdown_vault_core.managers.search import _compute_snippet_for_semantic
 
 
 @pytest.mark.small

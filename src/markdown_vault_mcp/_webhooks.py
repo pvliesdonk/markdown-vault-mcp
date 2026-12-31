@@ -47,12 +47,12 @@ from typing import TYPE_CHECKING, Any
 
 from starlette.responses import JSONResponse
 
-from markdown_vault_mcp.domain import get_vault_singleton
-from markdown_vault_mcp.exceptions import ConfigurationError
-from markdown_vault_mcp.git.types import (
+from markdown_vault_core.exceptions import ConfigurationError
+from markdown_vault_core.git.types import (
     PULL_OUTCOME_NO_HISTORY,
     PULL_OUTCOME_PULL_DISABLED,
 )
+from markdown_vault_mcp.domain import get_vault_singleton
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -418,7 +418,7 @@ def _reconcile_after_pull(vault: Any, provider_name: str) -> None:
     which would trigger another pull on a potentially half-updated index).
 
     Args:
-        vault: Live :class:`~markdown_vault_mcp.vault.Vault`.
+        vault: Live :class:`~markdown_vault_core.vault.Vault`.
         provider_name: Log prefix identifying the host.
     """
     try:
@@ -445,7 +445,7 @@ def _retry_pending_push(vault: Any, provider_name: str) -> None:
     the delivery again; an unexpected error is logged at ERROR and dropped.
 
     Args:
-        vault: Live :class:`~markdown_vault_mcp.vault.Vault`.
+        vault: Live :class:`~markdown_vault_core.vault.Vault`.
         provider_name: Log prefix identifying the host.
     """
     try:
@@ -481,7 +481,7 @@ async def _process_push(vault: Any, name: str, delivery_id: str) -> JSONResponse
     every tick of the periodic pull is.  The answer is the pull's alone.
 
     Args:
-        vault: Live :class:`~markdown_vault_mcp.vault.Vault`.
+        vault: Live :class:`~markdown_vault_core.vault.Vault`.
         name: Provider name, used as the log prefix.
         delivery_id: The host's delivery id, for log correlation.
 

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.conftest import _parse_tool_data, wait_for_mcp_writer_drain
 
 if TYPE_CHECKING:
@@ -109,8 +109,8 @@ class TestWarmBootReconciliation:
         nothing — including files skipped for missing required frontmatter."""
         from unittest.mock import patch
 
-        import markdown_vault_mcp.managers.index as index_module
-        from markdown_vault_mcp.fts_index import FTSIndex
+        import markdown_vault_core.managers.index as index_module
+        from markdown_vault_core.fts_index import FTSIndex
         from markdown_vault_mcp.server import make_server
 
         vault = _make_vault_dir(tmp_path, n_docs=3)
@@ -217,7 +217,7 @@ class TestColdBootReconciliation:
         """
         from unittest.mock import patch
 
-        from markdown_vault_mcp.fts_index import FTSIndex
+        from markdown_vault_core.fts_index import FTSIndex
         from markdown_vault_mcp.server import make_server
 
         vault = _make_vault_dir(tmp_path, n_docs=4)

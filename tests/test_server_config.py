@@ -12,12 +12,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp._auth import build_bearer_auth
 from markdown_vault_mcp.config_sections.server import (
     ServerConfig,
     server_config_env_suffixes,
 )
-from markdown_vault_mcp.exceptions import ConfigurationError
 
 if TYPE_CHECKING:
     from collections.abc import Callable

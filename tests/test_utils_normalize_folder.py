@@ -1,10 +1,10 @@
-"""Tests for :func:`markdown_vault_mcp.utils.normalize_folder` (#1103, #1106)."""
+"""Tests for :func:`markdown_vault_core.utils.normalize_folder` (#1103, #1106)."""
 
 from __future__ import annotations
 
 import pytest
 
-from markdown_vault_mcp.utils import normalize_folder
+from markdown_vault_core.utils import normalize_folder
 
 pytestmark = pytest.mark.small
 

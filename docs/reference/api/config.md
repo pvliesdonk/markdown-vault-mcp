@@ -18,7 +18,7 @@ from markdown_vault_mcp.config_sections._assembly import (
     to_vault_instances,
     to_vault_settings,
 )
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core.vault import Vault
 
 os.environ["MARKDOWN_VAULT_MCP_SOURCE_DIR"] = "/path/to/vault"
 config = ProjectConfig.from_env()
@@ -40,12 +40,12 @@ The library's settings no longer depend on the server's configuration. Change th
 
 | Up to 8.x | Now |
 |---|---|
-| `markdown_vault_mcp.config_sections.VaultSettings` | `markdown_vault_mcp.vault.VaultSettings` |
-| `markdown_vault_mcp.config_sections.vault_settings.VaultSettings` | `markdown_vault_mcp.vault.VaultSettings` |
-| any other name in `markdown_vault_mcp.config_sections.vault_settings` | the same name in `markdown_vault_mcp.vault_settings` |
+| `markdown_vault_mcp.config_sections.VaultSettings` | `markdown_vault_core.vault.VaultSettings` |
+| `markdown_vault_mcp.config_sections.vault_settings.VaultSettings` | `markdown_vault_core.vault.VaultSettings` |
+| any other name in `markdown_vault_mcp.config_sections.vault_settings` | the same name in `markdown_vault_core.vault_settings` |
 | `VaultSettings.from_project_config(config)` | `markdown_vault_mcp.config_sections._assembly.settings_from_config(config)`, with the same `embedding_context_length` argument |
-| `markdown_vault_mcp.providers.get_embedding_provider(config)` | `get_embedding_provider(EmbeddingProviderSettings(...))`, both from `markdown_vault_mcp.providers` |
-| `markdown_vault_mcp.summarizer.get_summarizer(config)` | `get_summarizer(SummarizerSettings(...))`, both from `markdown_vault_mcp.summarizer` |
+| `markdown_vault_mcp.providers.get_embedding_provider(config)` | `get_embedding_provider(EmbeddingProviderSettings(...))`, both from `markdown_vault_core.providers` |
+| `markdown_vault_mcp.summarizer.get_summarizer(config)` | `get_summarizer(SummarizerSettings(...))`, both from `markdown_vault_core.summarizer` |
 | `markdown_vault_mcp.okf_bundle.build_okf_bundle(vault, config, folder=...)` | `build_okf_bundle(vault, folder=...)` |
 | `VaultSettings(report_unresolved_links=...)` and `Vault.report_unresolved_links` | removed: pass `report_unresolved_links=True` to `vault.writer.write`, `edit` or `append` |
 | `VaultSettings(max_attachment_size_mb=...)` and `Vault.max_attachment_size_mb` | removed: the library never applied this limit. To apply one, compare `vault.reader.attachment_size(path)` with it before reading |

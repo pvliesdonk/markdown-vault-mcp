@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.exceptions import StoreBusyError
-from markdown_vault_mcp.stores import _writer_lock
+from markdown_vault_core.exceptions import StoreBusyError
+from markdown_vault_core.stores import _writer_lock
 from tests.fixtures.windows_writer_lock import FakeMsvcrt
 
 if TYPE_CHECKING:

@@ -12,14 +12,14 @@ import itertools
 
 import pytest
 
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.scanner import (
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.scanner import (
     HeadingChunker,
     extract_section,
     list_section_headings,
     parse_note_content,
 )
-from markdown_vault_mcp.types import TocEntry
+from markdown_vault_core.types import TocEntry
 
 # (id, body, headings the body has)
 _CASES = [

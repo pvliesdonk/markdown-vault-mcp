@@ -17,10 +17,10 @@ from unittest.mock import Mock
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.okf_bundle import build_okf_bundle
-from markdown_vault_mcp.types import ContentEntry, ContentListing, ListedNote
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.okf_bundle import build_okf_bundle
+from markdown_vault_core.types import ContentEntry, ContentListing, ListedNote
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.conftest import _parse_tool_data, wait_for_mcp_writer_drain
 from tests.fixtures.link_index import link_index
 from tests.fixtures.okf import stub_detector
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from markdown_vault_mcp.managers.search import SearchManager
+    from markdown_vault_core.managers.search import SearchManager
 
 _FILES: dict[str, str | bytes] = {
     "index.md": '---\nokf_version: "0.3"\n---\n# Bundle\n',
@@ -220,7 +220,7 @@ def test_a_note_missing_a_required_field_is_not_admitted_and_read_once(
     REQUIRED_FIELDS decides index admission only (account holder, #1610,
     30 November 2026): such a note is an ordinary member, needing triage.
     """
-    import markdown_vault_mcp.inventory as inventory
+    import markdown_vault_core.inventory as inventory
 
     parses: list[str] = []
     real_parse = inventory.parse_frontmatter

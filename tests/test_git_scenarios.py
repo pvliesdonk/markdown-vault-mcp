@@ -15,16 +15,16 @@ from typing import TYPE_CHECKING
 import frontmatter
 import pytest
 
-from markdown_vault_mcp._commit_scope import bound_commit_scope
-from markdown_vault_mcp.config_sections.git import VERSION_CONTROL_VALUES
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.git import _engines
-from markdown_vault_mcp.git import strategy as strategy_module
-from markdown_vault_mcp.git.types import (
+from markdown_vault_core._commit_scope import bound_commit_scope
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.git import _engines
+from markdown_vault_core.git import strategy as strategy_module
+from markdown_vault_core.git.types import (
     PULL_OUTCOME_CONFLICTS_KEPT,
     RevisionQuery,
 )
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.vault import Vault, VaultSettings
+from markdown_vault_mcp.config_sections.git import VERSION_CONTROL_VALUES
 from tests.fixtures.git import (
     GitRepoPair,
     _git_clone,
@@ -43,9 +43,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from markdown_vault_mcp.facets.writer import WriterFacet
-    from markdown_vault_mcp.git._engine import Engine
-    from markdown_vault_mcp.git.strategy import GitWriteStrategy
+    from markdown_vault_core.facets.writer import WriterFacet
+    from markdown_vault_core.git._engine import Engine
+    from markdown_vault_core.git.strategy import GitWriteStrategy
 
 
 pytestmark = pytest.mark.medium
@@ -235,7 +235,7 @@ def test_divergence_without_a_conflict_keeps_both_files(
     remote = _publish_from_other(git_repo_pair, tmp_path, "remote.md")
     _git_commit(local, "local.md", "local\n", "local")
 
-    with caplog.at_level("INFO", logger="markdown_vault_mcp.git"):
+    with caplog.at_level("INFO", logger="markdown_vault_core.git"):
         assert store.sync_once(local)
 
     _run_git(local, "merge-base", "--is-ancestor", remote, "HEAD")
@@ -256,7 +256,7 @@ def test_divergence_in_one_note_keeps_both_versions(
     remote = _publish_from_other(git_repo_pair, tmp_path, "README.md")
     _git_commit(local, "README.md", "local\n", "local")
 
-    with caplog.at_level("INFO", logger="markdown_vault_mcp.git"):
+    with caplog.at_level("INFO", logger="markdown_vault_core.git"):
         assert store.sync_once(local)
 
     _run_git(local, "merge-base", "--is-ancestor", remote, "HEAD")
@@ -308,7 +308,7 @@ def test_a_note_with_an_unrecorded_edit_is_pulled_once_the_edit_is_put_aside(
     before = _git_head(local)
     files = served_bytes(local)
 
-    with caplog.at_level("INFO", logger="markdown_vault_mcp.git"):
+    with caplog.at_level("INFO", logger="markdown_vault_core.git"):
         assert not store.sync_once(local)
 
     assert _git_head(local) == before
