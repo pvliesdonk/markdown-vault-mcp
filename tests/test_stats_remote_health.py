@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 from contextlib import contextmanager
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
 
@@ -94,6 +95,21 @@ async def test_stats_reports_startup_dirt(
         assert resource["remote"] == tool["remote"]
 
 
+@pytest.mark.usefixtures("managed_vault")
+async def test_stats_dates_the_last_synchronization() -> None:
+    """The date is empty until the vault has synchronized (#3246)."""
+    async with Client(make_server()) as client:
+        tool, resource = await _both_surfaces(client)
+        assert tool["last_synchronized"] is None
+        assert resource["last_synchronized"] is None
+
+        await client.call_tool("sync_now", {"direction": "pull"})
+
+        tool, resource = await _both_surfaces(client)
+        assert datetime.fromisoformat(tool["last_synchronized"]).tzinfo is not None
+        assert resource["last_synchronized"] == tool["last_synchronized"]
+
+
 async def test_stats_without_version_control_has_no_remote(
     server: FastMCP, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -103,4 +119,6 @@ async def test_stats_without_version_control_has_no_remote(
             tool, resource = await _both_surfaces(client)
     assert "remote" not in tool
     assert "remote" not in resource
+    assert "last_synchronized" not in tool
+    assert "last_synchronized" not in resource
     assert "document_count" in tool

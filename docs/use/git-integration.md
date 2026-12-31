@@ -812,7 +812,7 @@ the client can keep its own copy instead of treating the note as saved.
 `stats://vault` resource carry the same `remote` object, so a monitor or a
 client can check for a problem without changing the vault. Reading it starts
 no sync of its own: it returns what the server last observed.
-That sets three limits:
+That sets three limits for `remote`:
 
 - An absent `remote` is not an all-clear. It means the server knows of no
   problem it tracks, not that the other copies hold this vault's changes.
@@ -826,8 +826,28 @@ That sets three limits:
   bring in or integrate what the other copy holds
   (`blocked_by_unrecorded_changes`, `not_combined` or `unrelated_history`). A
   copy that cannot be reached to
-  receive from (a pull that ends in `remote_unreachable`) is not reported, so a vault that makes no
-  writes can lose contact with the other copies while `stats` shows nothing.
+  receive from (a pull that ends in `remote_unreachable`) opens no `remote`
+  object. `last_synchronized` shows it.
+
+**`stats` dates the last synchronization.** Where the server pulls and pushes,
+`stats` and `stats://vault` also carry `last_synchronized`. It is the UTC time at which this
+copy was last known to hold all the changes on the remote.
+
+```json
+{"last_synchronized": "2026-12-31T07:12:33+00:00"}
+```
+
+- A pull moves it, also when there was nothing new, and so does a push the
+  remote accepted. While the remote cannot be reached, or refuses the token, it
+  stands still. The server log says which of the two it is
+  (`git_fetch_failed`).
+- With a pull interval set, a time much older than that interval means that
+  pulls are failing. A vault that pulls only on a webhook shows an old time
+  whenever nobody else pushes, so an old time is not a fault by itself.
+- Commits of this copy that cannot be pushed do not hold it back. The `remote`
+  object reports those.
+- It is `null` until the first pull or push after a start, and absent in
+  commit-only and no-git mode, where the server does not synchronize.
 
 **The log records the transition, not the cycle.** Entering that state logs
 once at `ERROR`:

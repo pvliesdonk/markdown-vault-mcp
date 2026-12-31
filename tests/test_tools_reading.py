@@ -9,7 +9,9 @@ the sources. ``test_cli_read.py`` has the payload of one read.
 from __future__ import annotations
 
 import base64
+import json
 from dataclasses import asdict
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from unittest.mock import call
 
@@ -189,6 +191,32 @@ async def test_the_counts_come_with_the_state_of_the_bundle(
     stub_tools.vault.okf_stats_report.return_value = report
     result = await stub_tools.call("stats")
     assert result.structured_content == {**asdict(_STATS), "okf": report}
+
+
+@pytest.mark.small
+@pytest.mark.parametrize(
+    ("last", "said"),
+    [
+        (None, None),
+        (datetime(2026, 1, 1, 7, 12, 33, 5, UTC), "2026-01-01T07:12:33+00:00"),
+    ],
+    ids=["not yet", "dated"],
+)
+async def test_stats_date_the_last_synchronization(
+    stub_tools: StubTools, last: datetime | None, said: str | None
+) -> None:
+    """The tool and the resource say the same (#3246)."""
+    vault = stub_tools.vault
+    vault.reader.stats.return_value = _STATS
+    vault.okf_stats_report.return_value = {}
+    vault.synchronizes, vault.last_synchronized = True, last
+
+    tool = (await stub_tools.call("stats")).structured_content
+    (resource,) = (await stub_tools.read("stats://vault")).contents
+
+    assert tool is not None
+    assert tool["last_synchronized"] == said
+    assert json.loads(resource.text)["last_synchronized"] == said
 
 
 @pytest.mark.small

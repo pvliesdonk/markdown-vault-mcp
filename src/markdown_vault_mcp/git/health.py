@@ -10,7 +10,9 @@ work it did not save.
 is reaching its remote and whether startup found uncommitted files. The git
 layer feeds it working-tree observations and the outcome of every push and
 pull; the MCP write path reads :meth:`SyncHealthTracker.snapshot` and, while
-the clone is unsynced, says so on the write's own result.
+the clone is unsynced, says so on the write's own result.  It also dates the
+last exchange that left this copy holding all the other copies had published
+(#3246), which a pull that cannot reach the remote leaves standing.
 
 Two properties matter for how it is used:
 
@@ -36,9 +38,9 @@ from __future__ import annotations
 import logging
 import threading
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
+from markdown_vault_mcp._clock import SYSTEM_CLOCK
 from markdown_vault_mcp.git._run import redact
 from markdown_vault_mcp.git.types import (
     HEALTH_REASON_UNRECORDED_CHANGES,
@@ -50,6 +52,11 @@ from markdown_vault_mcp.git.types import (
     REMOTE_STATE_UNSYNCED,
     PushOutcome,
 )
+
+if TYPE_CHECKING:
+    from datetime import datetime
+
+    from markdown_vault_mcp._clock import Clock
 
 logger = logging.getLogger(__name__)
 
@@ -211,8 +218,14 @@ class SyncHealthTracker:
     deferred push does) cannot deadlock.
     """
 
-    def __init__(self) -> None:
-        """Start out making no claim: nothing has been observed yet."""
+    def __init__(self, clock: Clock = SYSTEM_CLOCK) -> None:
+        """Start out making no claim: nothing has been observed yet.
+
+        Args:
+            clock: What dates an outage and a synchronization.
+        """
+        self._clock = clock
+        self._last_synchronized: datetime | None = None
         self._lock = threading.Lock()
         self._reasons: dict[_Kind, str] = {}
         self._outage_since: datetime | None = None
@@ -226,6 +239,14 @@ class SyncHealthTracker:
             free of startup dirt and known remote failures.
         """
         return self._snapshot
+
+    @property
+    def last_synchronized(self) -> datetime | None:
+        """When this copy last held all the other copies had published, in UTC.
+
+        ``None`` until an exchange has shown that since the server started.
+        """
+        return self._last_synchronized
 
     def worktree_dirty(self) -> bool:
         """Return whether the uncommitted-changes condition is open.
@@ -267,8 +288,18 @@ class SyncHealthTracker:
         if log_reason is not None:
             self._open("push", outcome, log_reason, detail=detail)
 
-    def push_succeeded(self) -> None:
-        """Record that local commits reached the remote."""
+    def push_succeeded(self, *, exchanged: bool = True) -> None:
+        """Record that local commits reached the remote.
+
+        A remote takes only commits that build on all it holds, so a push it
+        took also dates the last synchronization.
+
+        Args:
+            exchanged: ``False`` when there was nothing to publish and the
+                remote was not asked.
+        """
+        if exchanged:
+            self._last_synchronized = self._clock.now()
         self._close("push")
 
     def pull_failed(self, outcome: str, detail: str | None = None) -> None:
@@ -290,6 +321,7 @@ class SyncHealthTracker:
 
     def pull_succeeded(self) -> None:
         """Record that the clone reconciled with the remote."""
+        self._last_synchronized = self._clock.now()
         self._close("pull")
 
     def _open(
@@ -320,7 +352,7 @@ class SyncHealthTracker:
                 # The outage starts here and is not restarted by a second
                 # condition opening, nor by the first one closing while the
                 # other still holds (PR #1300).
-                self._outage_since = datetime.now(UTC)
+                self._outage_since = self._clock.now()
             self._reasons[kind] = reason
             self._recompute()
             if kind == "worktree":
