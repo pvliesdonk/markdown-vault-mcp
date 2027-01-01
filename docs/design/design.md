@@ -1751,12 +1751,13 @@ for a folder excluded as a whole, for one the server does not serve (by
 default every dot folder) and for a plain-named link into one (#2602). A dot
 folder the operator serves through `MARKDOWN_VAULT_MCP_NO_ACCESS`, such as
 `.claude/`, is watched as #828 intended. `source_dir` itself is watched
-non-recursively as a floor for root-level files. The floor is gated by `MARKDOWN_VAULT_MCP_FILE_WATCHER_ROOT_FLOOR` (default
-on); setting it false removes every `source_dir`-rooted registration, at
-the cost of root-level files being picked up only by scans. The vault's
-own state / index / embeddings directories and `.git` are never watched
-(#830): `reindex()` rewrites the state file on every run, so a watch on
-its directory would re-trigger the watcher into a self-feedback loop.
+non-recursively as a floor for root-level files. The floor is gated by
+`MARKDOWN_VAULT_MCP_FILE_WATCHER_ROOT_FLOOR` (default on); setting it false
+removes every `source_dir`-rooted registration, at the cost of root-level files
+being picked up only by scans. The vault's own state / index / embeddings
+directories and `.git` are never watched (#830): `reindex()` rewrites the state
+file on every run, so a watch on its directory would re-trigger the watcher
+into a self-feedback loop.
 Consequences: a top-level directory created after startup needs a restart
 to be watched, and a state/index/embeddings path configured beneath a
 content directory un-watches that whole top-level directory (keep those
@@ -2803,10 +2804,10 @@ direction.
   against the whole index exclusion. A closed path spelled as one is left to
   the caller's exclude filter, so the conventions resolver, which walks with
   the configured patterns only, still finds `.conventions.md`. The file watcher
-  schedules no top-level folder the server does not serve, or link into one,
-  as a watch root (`IndexFacet.leaves_out_folder`). No `INDEX_SEMANTICS_VERSION` bump:
-  this changes which paths the index admits, not how a row is derived from a
-  note's bytes.
+  schedules no top-level folder the server does not serve, or link into one, as
+  a watch root (`IndexFacet.leaves_out_folder`). No `INDEX_SEMANTICS_VERSION`
+  bump: this changes which paths the index admits, not how a row is derived
+  from a note's bytes.
 - **OKF works on what is served.** `audit_bundle` audits the notes of the
   content store's listing (`content`, #1442); the vault passes its
   `FileContentEnumerator`, built on its `PathPolicy`, so a file the server

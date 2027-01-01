@@ -259,14 +259,14 @@ def _derive_watch_roots(
 
     Each immediate child directory of ``source_dir`` that *leaves_out* does not
     name becomes a recursive watch root. The index leaves out a folder that is
-    excluded as a whole, one the server does not serve (by default a dot
-    folder) and a plain-named link into one (#2602). A dot folder the operator serves, such as ``.claude/``, is watched (#828). A
-    child that is, or contains, one of ``internal_dirs`` (the
-    vault's own state / index / embeddings dir or ``.git``) is skipped so the
-    watcher does not observe the writes ``reindex`` makes into them, which would
-    close a self-feedback reindex loop (#830). When ``root_floor`` is True
-    (default) the ``source_dir`` itself is appended last as a non-recursive
-    floor watch so root-level ``*.md`` changes still trigger.
+    excluded as a whole, one the server does not serve (by default a dot folder)
+    and a plain-named link into one (#2602). A dot folder the operator serves,
+    such as ``.claude/``, is watched (#828). A child that is, or contains, one
+    of ``internal_dirs`` (the vault's own state / index / embeddings dir or
+    ``.git``) is skipped so the watcher does not observe the writes ``reindex``
+    makes into them, which would close a self-feedback reindex loop (#830). When
+    ``root_floor`` is True (default) the ``source_dir`` itself is appended last
+    as a non-recursive floor watch so root-level ``*.md`` changes still trigger.
 
     When ``root_floor`` is False the floor is omitted, so no watch is rooted at
     ``source_dir`` (root-level files are then only picked up by scans). This is
