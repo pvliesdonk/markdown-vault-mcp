@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import ParseResult, parse_qs
 
 from markdown_vault_core import ConfigurationError
-from markdown_vault_core.utils.fs import is_directory
+from markdown_vault_mcp._files import is_directory
 from markdown_vault_mcp._url import UNPARSEABLE, parse_operator_url, try_parse_url
 
 if TYPE_CHECKING:

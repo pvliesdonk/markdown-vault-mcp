@@ -65,7 +65,6 @@ from markdown_vault_core.vault_settings import (
 from markdown_vault_core.vault_settings import (
     VaultSettings as VaultSettings,  # re-export: settings-first construction (#1158)
 )
-from markdown_vault_core.vault_settings import store_default_search
 from markdown_vault_core.write_callback import WriteCallbackDispatcher
 
 if TYPE_CHECKING:
@@ -187,7 +186,7 @@ def _configured_vector_backend(settings: VaultSettings) -> Any:
     """
     if settings.embedding_store == "postgres":
         return _postgres_backend(settings)
-    search = _search_mode(settings)
+    search = settings.effective_embedding_search()
     try:
         factory = get_backend("vector", settings.embedding_store)
     except LookupError as exc:
@@ -207,11 +206,6 @@ def _configured_vector_backend(settings: VaultSettings) -> Any:
         )
     except ValueError as exc:
         raise ConfigurationError(f"Vector search settings refused: {exc}") from exc
-
-
-def _search_mode(settings: VaultSettings) -> str:
-    """The search mode *settings* name, or the store's own when unset (#1900)."""
-    return settings.embedding_search or store_default_search(settings.embedding_store)
 
 
 def _postgres_backend(settings: VaultSettings) -> Any:
@@ -237,7 +231,7 @@ def _postgres_backend(settings: VaultSettings) -> Any:
             "EMBEDDING_STORE=postgres needs the postgres extra: "
             f"pip install 'markdown-vault-mcp[postgres]' ({exc})."
         ) from exc
-    if _search_mode(settings) != "streamed":
+    if settings.effective_embedding_search() != "streamed":
         raise ConfigurationError(
             "embedding_store='postgres' searches in the database: set "
             "embedding_search='streamed' (EMBEDDING_SEARCH=streamed), or "

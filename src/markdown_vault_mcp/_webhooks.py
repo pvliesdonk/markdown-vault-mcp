@@ -53,10 +53,6 @@ from starlette.background import BackgroundTask
 from starlette.responses import JSONResponse
 
 from markdown_vault_core import ConfigurationError
-from markdown_vault_core.git.types import (
-    PULL_OUTCOME_NO_HISTORY,
-    PULL_OUTCOME_PULL_DISABLED,
-)
 from markdown_vault_mcp.domain import get_vault_singleton
 
 if TYPE_CHECKING:
@@ -64,7 +60,13 @@ if TYPE_CHECKING:
 
     from starlette.requests import Request
 
+    from markdown_vault_core import PullOutcome
+
 logger = logging.getLogger(__name__)
+
+# Typed, so that mypy refuses a word the library no longer uses.
+_PULL_DISABLED: PullOutcome = "pull_disabled"
+_NO_HISTORY: PullOutcome = "no_history"
 
 #: How far `webhook-timestamp` may sit from now, in seconds, before a GitLab
 #: signing-token delivery is rejected. GitLab's documentation requires a
@@ -498,7 +500,7 @@ def _process_push(vault: Any, name: str, delivery_id: str) -> None:
         )
         return
 
-    if pull_result.outcome == PULL_OUTCOME_PULL_DISABLED:
+    if pull_result.outcome == _PULL_DISABLED:
         # A webhook credential set on a deployment with no managed remote
         # (#1128), or a vault a library caller built without a store
         # (#2504). Nothing was fetched and nothing can be. Set
@@ -509,7 +511,7 @@ def _process_push(vault: Any, name: str, delivery_id: str) -> None:
         )
         return
 
-    if pull_result.outcome == PULL_OUTCOME_NO_HISTORY:
+    if pull_result.outcome == _NO_HISTORY:
         # A webhook credential and a token on a vault that keeps no history
         # (#2748). There is nothing to receive, now or later.
         logger.warning("webhook_no_history kind=%s delivery_id=%s", name, delivery_id)

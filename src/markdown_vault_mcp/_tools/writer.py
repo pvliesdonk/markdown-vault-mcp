@@ -52,8 +52,8 @@ from markdown_vault_core._okf_write import (
     resolve_verify_subject,
 )
 from markdown_vault_core.utils import is_note
-from markdown_vault_core.utils.text import decode_utf8
 from markdown_vault_mcp._fetch import fetch_url
+from markdown_vault_mcp._files import decode_utf8
 from markdown_vault_mcp._tool_boundary import tool_boundary
 from markdown_vault_mcp._tools._outcomes import library_outcomes
 from markdown_vault_mcp.config import ProjectConfig

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from typing import get_args
 
-from markdown_vault_core import ConfigurationError
-from markdown_vault_core.embed_text import check_embed_input
+from markdown_vault_core import ConfigurationError, EmbedInput
 from markdown_vault_mcp._env import parse_bool
 
 logger = logging.getLogger(__name__)
@@ -73,10 +73,7 @@ class EmbeddingsConfig:
         object.__setattr__(self, "ollama_host", host)
         base = (self.openai_base_url or "https://api.openai.com/v1").rstrip("/")
         object.__setattr__(self, "openai_base_url", base)
-        try:
-            check_embed_input(self.embed_input, embed_context=self.embed_context)
-        except ValueError as exc:
-            raise ConfigurationError(str(exc)) from exc
+        self._check_embed_input()
         if self.embed_timeout_s <= 0:
             raise ConfigurationError(
                 f"embed_timeout_s must be > 0, got {self.embed_timeout_s!r}"
@@ -84,4 +81,29 @@ class EmbeddingsConfig:
         if self.embedding_batch_size < 1:
             raise ConfigurationError(
                 f"embedding_batch_size must be >= 1, got {self.embedding_batch_size!r}"
+            )
+
+    def _check_embed_input(self) -> None:
+        """Refuse an unknown ``EMBED_INPUT``, or ``body`` with ``EMBED_CONTEXT``.
+
+        ``EMBED_CONTEXT=true`` asserts that the note title and chunk heading
+        reach the provider, which ``body`` leaves out. ``false`` asserts
+        nothing, so it conflicts with no value.
+
+        Raises:
+            ConfigurationError: If the two settings cannot be honoured.
+        """
+        if self.embed_input is None:
+            return
+        if self.embed_input not in get_args(EmbedInput):
+            raise ConfigurationError(
+                "MARKDOWN_VAULT_MCP_EMBED_INPUT must be one of "
+                f"{', '.join(get_args(EmbedInput))}, got {self.embed_input!r}"
+            )
+        if self.embed_context and self.embed_input == "body":
+            raise ConfigurationError(
+                "MARKDOWN_VAULT_MCP_EMBED_CONTEXT=true conflicts with "
+                "MARKDOWN_VAULT_MCP_EMBED_INPUT=body: EMBED_CONTEXT adds the note "
+                "title and chunk heading, which body leaves out. Remove the "
+                "deprecated MARKDOWN_VAULT_MCP_EMBED_CONTEXT."
             )
