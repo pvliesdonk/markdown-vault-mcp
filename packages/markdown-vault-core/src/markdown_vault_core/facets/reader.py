@@ -28,6 +28,7 @@ from markdown_vault_core.exceptions import (
     InvalidRequestError,
     VaultUnavailableError,
 )
+from markdown_vault_core.managers.document import require_frontmatter
 from markdown_vault_core.okf_navigation import synthesize_navigation
 from markdown_vault_core.types import FolderNavigation, SubtreeToc
 from markdown_vault_core.utils import check_note_path, normalize_folder, reject_nul
@@ -256,10 +257,13 @@ class ReaderFacet:
         Returns:
             A :class:`~markdown_vault_core.types.NoteContent` instance, or ``None``
             if there is no file at *path* or *path* is closed to clients (#2602).
+            A note whose frontmatter does not parse is text, block included:
+            it has no ``frontmatter``, and the reason in ``frontmatter_error``
+            (#3253).
 
         Raises:
-            DocumentUnreadableError: If the file exists but cannot be read or
-                parsed (#1608).
+            DocumentUnreadableError: If the file exists but cannot be read
+                (#1608).
             DocumentNotFoundError: If *section* is given and there is no such
                 note, or *path* is closed to clients.
             InvalidRequestError: If *path* holds a NUL byte (#1636) or a
@@ -513,7 +517,9 @@ class ReaderFacet:
                 folded=True,
             )
         folder = normalize_folder(folder) or ""
-        authored = self.read(f"{folder}/index.md" if folder else "index.md")
+        authored = require_frontmatter(
+            self.read(f"{folder}/index.md" if folder else "index.md")
+        )
         if authored is not None:
             return FolderNavigation(folder, "authored", authored.content)
         notes = self._search_mgr.list_served_notes(folder=folder)

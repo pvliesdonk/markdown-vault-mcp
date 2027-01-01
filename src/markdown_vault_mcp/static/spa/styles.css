@@ -13,7 +13,7 @@
     /* Accent: ALWAYS Paper terracotta — never aliased to a host semantic slot,
        or the host's blue "info" color leaks into links/tabs/buttons. By SDK
        convention the host supplies the neutral/semantic ramp; the accent is the
-       app's own token (ext-apps ref theme: basic-server-*/global.css). */
+       app's own token (ext-apps ref theme: global.css in each basic-server example). */
     --accent:      #b25a35;
     --accent-ink:  #ffffff;
     --accent-soft: #f3e4d8;
@@ -404,6 +404,10 @@
   .preview-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 14px; }
   .preview-tags.collapsed .tag-extra { display: none; }
   .tag-toggle { padding: 0 4px; }
+  /* A frontmatter block that could not be read */
+  .preview-unread { margin-bottom: 14px; font-size: 12.5px; line-height: 1.5; }
+  .preview-unread p { margin-bottom: 6px; color: var(--warn); overflow-wrap: anywhere; }
+  .preview-unread pre { font-family: var(--font-mono); background: var(--panel-2); border: 1px solid var(--border-2); padding: 12px; border-radius: var(--radius-sm); overflow-x: auto; }
   /* Rendered markdown body */
   .preview-content { font-size: 14px; line-height: 1.65; color: var(--ink); }
   .preview-content h1, .preview-content h2, .preview-content h3 { font-family: var(--font-head); font-weight: 600; margin-top: 18px; margin-bottom: 8px; color: var(--ink); }

@@ -177,6 +177,7 @@ GraphView.truncated: bool = False
 GroupedResult
 GroupedResult.folder: str
 GroupedResult.frontmatter: dict[str, Any]
+GroupedResult.frontmatter_error: str | None = None
 GroupedResult.path: str
 GroupedResult.score: float
 GroupedResult.search_type: Literal['keyword', 'semantic', 'hybrid']
@@ -246,6 +247,7 @@ NoteContent.content: str
 NoteContent.etag: str | None = None
 NoteContent.folder: str
 NoteContent.frontmatter: dict[str, Any]
+NoteContent.frontmatter_error: str | None = None
 NoteContent.modified_at: float
 NoteContent.path: str
 NoteContent.title: str
@@ -254,6 +256,7 @@ NoteContext.backlinks: list[BacklinkInfo]
 NoteContext.folder: str
 NoteContext.folder_notes: list[str]
 NoteContext.frontmatter: dict[str, Any]
+NoteContext.frontmatter_error: str | None = None
 NoteContext.modified_at: float
 NoteContext.outlinks: list[OutlinkInfo]
 NoteContext.path: str
@@ -296,6 +299,7 @@ NoteQuery.snippet_words: int = 200
 NoteQueryItem(dict)
 NoteQueryItem.folder: str
 NoteQueryItem.frontmatter: dict[str, Any]
+NoteQueryItem.frontmatter_error: str | None
 NoteQueryItem.modified_at: float
 NoteQueryItem.path: str
 NoteQueryItem.score: float | None

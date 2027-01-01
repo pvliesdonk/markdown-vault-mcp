@@ -313,6 +313,7 @@ class TestAVaultAndItsServer:
                     "frontmatter": {},
                     "modified_at": 1700000000.0,
                     "etag": "",
+                    "frontmatter_error": None,
                 },
             ),
             (

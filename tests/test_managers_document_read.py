@@ -26,7 +26,10 @@ from markdown_vault_core.exceptions import (
     InvalidRequestError,
     NoteTooLargeError,
 )
-from markdown_vault_core.managers.document import DocumentManager
+from markdown_vault_core.managers.document import (
+    DocumentManager,
+    require_frontmatter,
+)
 from markdown_vault_core.scanner import WholeDocumentChunker
 from markdown_vault_core.types import FileEtag, NoteContent, SubtreeToc, TocEntry
 from tests.fixtures.document_manager import document_manager
@@ -68,6 +71,22 @@ def _indexed(notes: Mapping[str, str], root: Path = ABSENT_DIR) -> DocumentManag
         write_lock=threading.RLock(),
         chunk_strategy=WholeDocumentChunker(),
     )
+
+
+@pytest.mark.small
+class TestRequireFrontmatter:
+    """The refusal of callers that need what the block says (#3253)."""
+
+    @pytest.mark.parametrize("note", [None, NoteContent("a.md", "A", "", "", {}, 1.0)])
+    def test_a_readable_or_missing_note_passes(self, note: NoteContent | None) -> None:
+        assert require_frontmatter(note) is note
+
+    def test_a_block_that_did_not_parse_is_refused(self) -> None:
+        note = NoteContent("a.md", "A", "", "", {}, 1.0, frontmatter_error="line 2: x")
+        with pytest.raises(DocumentUnreadableError, match=r"a\.md.*line 2: x") as exc:
+            require_frontmatter(note)
+        # What makes a tool say that calling again will not help (#3224).
+        assert isinstance(exc.value.__cause__, yaml.YAMLError)
 
 
 @pytest.mark.medium
@@ -132,23 +151,43 @@ class TestWholeNote:
         )
         assert manager.read("a.md") is None
 
-    @pytest.mark.parametrize(
-        ("raw", "cause"),
-        [
-            (b"# caf\xe9\n", UnicodeDecodeError),
-            (b"---\ntitle: [open\n---\ntext\n", yaml.YAMLError),
-            (b"{\n  not json,\n}\ntext\n", yaml.YAMLError),
-        ],
-        ids=["not UTF-8", "bad YAML", "bad JSON"],
-    )
-    def test_a_note_that_does_not_parse_is_unreadable(
-        self, tmp_path: Path, raw: bytes, cause: type[Exception]
-    ) -> None:
+    def test_a_note_that_does_not_decode_is_unreadable(self, tmp_path: Path) -> None:
         """The cause decides what a tool advises, so it stays chained (#3224)."""
-        manager = document_manager(tmp_path, {"a.md": raw})
+        manager = document_manager(tmp_path, {"a.md": b"# caf\xe9\n"})
         with pytest.raises(DocumentUnreadableError, match=r"a\.md") as exc:
             manager.read("a.md")
-        assert isinstance(exc.value.__cause__, cause)
+        assert isinstance(exc.value.__cause__, UnicodeDecodeError)
+
+    def test_a_note_whose_frontmatter_does_not_parse_is_read_as_text(
+        self, tmp_path: Path
+    ) -> None:
+        """#3253: whole, so that the block can be repaired."""
+        raw = b"\xef\xbb\xbf---\r\ntitle: a: b\r\n---\r\n# Topic\r\n"
+        note = document_manager(tmp_path, {"sub/a.md": raw}).read("sub/a.md")
+        assert note == NoteContent(
+            path="sub/a.md",
+            title="Topic",
+            folder="sub",
+            content="---\ntitle: a: b\n---\n# Topic\n",
+            frontmatter={},
+            modified_at=(tmp_path / "sub/a.md").stat().st_mtime,
+            etag=hashlib.sha256(raw).hexdigest(),
+            frontmatter_error="line 2: mapping values are not allowed in this context",
+        )
+
+    def test_a_heading_inside_the_block_titles_the_note(self, tmp_path: Path) -> None:
+        """The block is text throughout; what it was meant as is not guessed."""
+        raw = "---\n# In the block\n**b** c\n---\n# Below\n"
+        note = document_manager(tmp_path, {"a.md": raw}).read("a.md")
+        assert note is not None
+        assert note.title == "In the block"
+
+    def test_such_a_note_without_a_heading_is_titled_by_its_file(
+        self, tmp_path: Path
+    ) -> None:
+        note = document_manager(tmp_path, {"a.md": "---\n**b** c\n---\n"}).read("a.md")
+        assert note is not None
+        assert (note.title, note.folder) == ("a", "")
 
     @needs_permissions
     @pytest.mark.parametrize("locked", ["sub", "sub/a.md"])
@@ -260,15 +299,22 @@ class TestSection:
         with pytest.raises(DocumentNotFoundError, match="no longer exists"):
             manager.read("sub/topic.md", section="Part")
 
-    @pytest.mark.parametrize(
-        "raw",
-        [b"## Part\n\xff\n", b"---\ntitle: [open\n---\n## Part\ntext\n"],
-        ids=["not UTF-8", "bad YAML"],
-    )
-    def test_a_note_broken_since_it_was_indexed_is_unreadable(
-        self, manager: DocumentManager, tmp_path: Path, raw: bytes
+    def test_a_section_of_a_note_with_unread_frontmatter(
+        self, manager: DocumentManager, tmp_path: Path
     ) -> None:
-        (tmp_path / "sub" / "topic.md").write_bytes(raw)
+        """#3225: by the headings the index has, one inside the block included."""
+        raw = "---\n# In the block\n**b** c\n---\n## Part\ntext\n"
+        (tmp_path / "sub" / "topic.md").write_text(raw)
+        part = manager.read("sub/topic.md", section="Part")
+        assert part is not None
+        assert part.content == "text"
+        with pytest.raises(InvalidRequestError, match="'In the block', 'Part'"):
+            manager.read("sub/topic.md", section="Nope")
+
+    def test_a_note_broken_since_it_was_indexed_is_unreadable(
+        self, manager: DocumentManager, tmp_path: Path
+    ) -> None:
+        (tmp_path / "sub" / "topic.md").write_bytes(b"## Part\n\xff\n")
         with pytest.raises(DocumentUnreadableError, match=r"topic\.md"):
             manager.read("sub/topic.md", section="Part")
 

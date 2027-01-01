@@ -231,7 +231,8 @@ def _context_annotations(vault: Vault, data: dict[str, Any], path: str) -> None:
         conventions = []
     if conventions:
         data["conventions"] = conventions
-    if vault.okf.state().active and is_bundle_member_path(path):
+    judged = data["frontmatter_error"] is None
+    if judged and vault.okf.state().active and is_bundle_member_path(path):
         data["okf"] = derive_annotation(data["frontmatter"], path=path)
 
 
@@ -282,7 +283,10 @@ def read_payload(
     if note is None:
         raise DocumentNotFoundError.note(path)
     data = asdict(note)
-    if section is None and vault.okf.state().active and is_bundle_member_path(path):
+    # Without its frontmatter a note has nothing to judge, and an annotation
+    # would report every record as missing (#3253).
+    judged = section is None and note.frontmatter_error is None
+    if judged and vault.okf.state().active and is_bundle_member_path(path):
         data["okf"] = derive_annotation(
             note.frontmatter, path=path, include_sources=True
         )

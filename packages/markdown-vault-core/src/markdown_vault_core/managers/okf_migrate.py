@@ -43,6 +43,7 @@ from markdown_vault_core.exceptions import (
     InvalidRequestError,
     VaultUnavailableError,
 )
+from markdown_vault_core.managers.document import require_frontmatter
 from markdown_vault_core.okf import (
     OKF_LOG_TITLE,
     OKF_ROOT_INDEX_TITLE,
@@ -141,6 +142,7 @@ class OkfMigrationManager:
         skipped = 0
         scanned = 0
         in_submodules = 0
+        unread = 0
         # Every write a transform issues is mechanical: it must not re-stamp
         # provenance or clear a human attestation, whichever entry point
         # called it (#1401).
@@ -159,6 +161,12 @@ class OkfMigrationManager:
                 new_content, n_conv, n_skip = convert_wikilinks_to_markdown(
                     note_content.content, outlinks
                 )
+                if note_content.frontmatter_error is not None:
+                    # A wikilink in the broken block may be a property's value,
+                    # so the note waits for its repair (#3225).
+                    unread += 1
+                    skipped += n_conv + n_skip
+                    continue
                 converted += n_conv
                 skipped += n_skip
                 if new_content != note_content.content:
@@ -168,6 +176,8 @@ class OkfMigrationManager:
             logger.info(
                 "okf_convert_links_submodule_notes_skipped notes=%d", in_submodules
             )
+        if unread:
+            logger.info("okf_convert_links_unread_notes_skipped notes=%d", unread)
         return OkfConvertResult(
             files_changed=files_changed,
             links_converted=converted,
@@ -300,7 +310,7 @@ class OkfMigrationManager:
             created += [child.path, *child.created]
 
         index_path = f"{folder}/index.md" if folder else "index.md"
-        existing = self._doc_mgr.read(index_path)
+        existing = require_frontmatter(self._doc_mgr.read(index_path))
         existing_fm = existing.frontmatter if existing is not None else None
         preserved = bool(existing_fm) or (
             existing is not None and has_comments_only(existing.content)

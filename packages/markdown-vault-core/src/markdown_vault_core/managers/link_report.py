@@ -19,8 +19,6 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-import yaml
-
 from markdown_vault_core.scanner import extract_links, note_body
 from markdown_vault_core.utils import validate_path
 from markdown_vault_core.utils.content_kind import effective_attachment_extensions
@@ -81,15 +79,15 @@ class UnresolvedLinkReporter:
             One key per link: inline links, then reference links, then
             wikilinks, each kind in document order (the order
             ``extract_links`` returns).  ``[]`` when no note is at *path*, or
-            when it cannot be read, decoded or its frontmatter parsed — the
-            indexer skips such a note, so it holds no links
-            ``get_broken_links`` sees.
+            when it cannot be read or decoded — the indexer skips such a
+            note, so it holds no links ``get_broken_links`` sees.
         """
         abs_path = validate_path(path, self._source_dir)
         try:
-            body = note_body(decode_utf8(abs_path.read_bytes()))
-        except (OSError, UnicodeDecodeError, yaml.YAMLError):
+            text = decode_utf8(abs_path.read_bytes())
+        except (OSError, UnicodeDecodeError):
             return []
+        body = note_body(text, unread_as_text=True)
         links = extract_links(
             body, self._index_path(path), attachment_extensions=self._extensions
         )

@@ -32,6 +32,7 @@ from tests.fixtures.index_manager import make_index_manager
 from tests.fixtures.vectors import metadata_by_path
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from markdown_vault_core.managers.index import IndexManager
@@ -46,10 +47,10 @@ NOTES = {
 }
 # One skip whose parse returned a hash, and one the manager has to hash itself.
 SKIPS = {
-    "missing_frontmatter": "# No title\n\nbody\n",
-    "parse_error": "---\ntitle: [unclosed\n---\nbody\n",
+    "missing_frontmatter": b"# No title\n\nbody\n",
+    "encoding_error": b"# Caf\xe9\n",
 }
-SKIP_DETAILS = {"missing_frontmatter": "title", "parse_error": "flow sequence"}
+SKIP_DETAILS = {"missing_frontmatter": "title", "encoding_error": "utf-8"}
 SCANS = ["build_index", "reindex"]
 
 
@@ -125,7 +126,7 @@ class TestBuildIndex:
         # The walk does not prune a pattern of this shape, so it yields the files.
         mgr, fts, _ = make_index_manager(root, tmp_path, exclude_patterns=["notes/*"])
         assert mgr.build_index().skipped == 0
-        (root / "notes/new.md").write_text(SKIPS["parse_error"], encoding="utf-8")
+        (root / "notes/new.md").write_bytes(SKIPS["encoding_error"])
         result = mgr.reindex()
         assert (result.added, result.skipped) == (0, 0)
         assert mgr.skipped_files() == []
@@ -209,7 +210,7 @@ class TestEveryScan:
         scan: str,
         category: str,
     ) -> None:
-        (root / "bad.md").write_text(SKIPS[category], encoding="utf-8")
+        (root / "bad.md").write_bytes(SKIPS[category])
         mgr, fts, _ = make_index_manager(root, tmp_path, required_frontmatter=["title"])
         assert getattr(mgr, scan)().skipped == 1
         (skip,) = mgr.skipped_files()
@@ -227,7 +228,7 @@ class TestEveryScan:
     def test_a_repaired_skip_is_indexed_and_forgotten(
         self, root: Path, tmp_path: Path, scan: str
     ) -> None:
-        (root / "bad.md").write_text(SKIPS["parse_error"], encoding="utf-8")
+        (root / "bad.md").write_bytes(SKIPS["encoding_error"])
         mgr, fts, _ = make_index_manager(root, tmp_path)
         getattr(mgr, scan)()
         (root / "bad.md").write_text("# Repaired\n", encoding="utf-8")
@@ -262,7 +263,7 @@ class TestEveryScan:
         caplog: pytest.LogCaptureFixture,
         scan: str,
     ) -> None:
-        (root / "bad.md").write_text(SKIPS["parse_error"], encoding="utf-8")
+        (root / "bad.md").write_bytes(SKIPS["encoding_error"])
         mgr, _, _ = make_index_manager(root, tmp_path)
         with monkeypatch.context() as patch:
             patch.setattr(
@@ -277,11 +278,66 @@ class TestEveryScan:
         assert [s.path for s in mgr.skipped_files()] == ["bad.md"]
 
 
+UNREAD = "---\ntitle: a: b\n---\nbody\n"
+UNREAD_REASON = "line 2: mapping values are not allowed in this context"
+REFRESHES: dict[str, Callable[[IndexManager], object]] = {
+    "build_index": lambda mgr: mgr.build_index(),
+    "reindex": lambda mgr: mgr.reindex(),
+    "dirty paths": lambda mgr: mgr.process_dirty_paths({"bad.md"}),
+}
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("refresh", REFRESHES.values(), ids=REFRESHES)
+class TestUnreadFrontmatter:
+    """#3225: every way into the index treats such a note alike."""
+
+    def test_the_note_is_indexed_as_text_until_its_block_is_repaired(
+        self,
+        root: Path,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+        refresh: Callable[[IndexManager], object],
+    ) -> None:
+        (root / "bad.md").write_text(UNREAD, encoding="utf-8")
+        mgr, fts, _ = make_index_manager(root, tmp_path)
+        refresh(mgr)
+        row = fts.get_note("bad.md")
+        assert row is not None
+        assert row["frontmatter_error"] == UNREAD_REASON
+        assert mgr.skipped_files() == []
+        assert len(_messages(caplog, "note_frontmatter_unread")) == 1
+
+        (root / "bad.md").write_text("---\ntitle: B\n---\nbody\n", encoding="utf-8")
+        refresh(mgr)
+        row = fts.get_note("bad.md")
+        assert row is not None
+        assert (row["title"], row["frontmatter_error"]) == ("B", None)
+
+    def test_a_vault_that_requires_fields_leaves_it_out_and_says_why(
+        self,
+        root: Path,
+        tmp_path: Path,
+        refresh: Callable[[IndexManager], object],
+    ) -> None:
+        for path in NOTES:
+            (root / path).unlink()
+        (root / "bad.md").write_text(UNREAD, encoding="utf-8")
+        mgr, fts, _ = make_index_manager(root, tmp_path, required_frontmatter=["title"])
+        refresh(mgr)
+        assert fts.get_note("bad.md") is None
+        (skip,) = mgr.skipped_files()
+        assert (skip.path, skip.category) == ("bad.md", "missing_frontmatter")
+        assert skip.detail == (
+            f"missing: ['title']; frontmatter could not be read: {UNREAD_REASON}"
+        )
+
+
 @pytest.mark.medium
 def test_a_reindex_logs_missing_frontmatter_once(
     root: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    (root / "bad.md").write_text(SKIPS["missing_frontmatter"], encoding="utf-8")
+    (root / "bad.md").write_bytes(SKIPS["missing_frontmatter"])
     mgr, _, _ = make_index_manager(root, tmp_path, required_frontmatter=["title"])
     with caplog.at_level(logging.INFO):
         mgr.reindex()
@@ -448,7 +504,7 @@ class TestBuildEmbeddings:
         provider = CountingProvider()
         mgr, _, _ = _embedding_manager(root, tmp_path, provider)
         mgr.build_index()
-        (root / "alpha.md").write_text(SKIPS["parse_error"], encoding="utf-8")
+        (root / "alpha.md").write_bytes(SKIPS["encoding_error"])
         assert mgr.build_embeddings(force=True) == 4
         assert "alpha.md" in _on_disk(tmp_path, provider)
 

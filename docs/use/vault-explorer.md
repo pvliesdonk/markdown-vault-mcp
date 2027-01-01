@@ -30,7 +30,9 @@ The heading reads "Context" while the first note loads, then shows the note's ti
 **Browser.** The vault's folder tree, with a search box that runs the vault's own search. Click a note to preview it.
 The search box keeps the accessible name "Search vault" after you type a query.
 
-**Note.** The rendered note, its frontmatter shown once, collapsed. You can:
+**Note.** The rendered note, its frontmatter shown once, collapsed.
+When the frontmatter can't be read, the view says why and shows it as typed.
+You can:
 
 - open a table of contents built from its headings;
 - copy the Markdown or the note's vault path;

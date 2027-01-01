@@ -7,6 +7,7 @@ be named as the reviewer, and the question to the user, belong to the server's
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock, create_autospec
 
@@ -15,6 +16,7 @@ import pytest
 from markdown_vault_core import (
     ConcurrentModificationError,
     DocumentNotFoundError,
+    DocumentUnreadableError,
     InvalidRequestError,
     NoteContent,
     OkfReviewResult,
@@ -138,6 +140,22 @@ def test_a_missing_note_takes_no_review(documents: Mock) -> None:
 
     writer = WriterFacet(documents)
     with pytest.raises(DocumentNotFoundError):
+        writer.okf_record_review("note.md", etag=_ETAG, reviewer="alice")
+
+    documents.write.assert_not_called()
+
+
+@pytest.mark.small
+def test_a_note_with_unread_frontmatter_takes_no_review(documents: Mock) -> None:
+    documents.read.return_value = replace(
+        documents.read.return_value,
+        content="---\ntype: [Playbook\n---\nBody\n",
+        frontmatter={},
+        frontmatter_error="line 2: bad",
+    )
+
+    writer = WriterFacet(documents)
+    with pytest.raises(DocumentUnreadableError, match="line 2: bad"):
         writer.okf_record_review("note.md", etag=_ETAG, reviewer="alice")
 
     documents.write.assert_not_called()

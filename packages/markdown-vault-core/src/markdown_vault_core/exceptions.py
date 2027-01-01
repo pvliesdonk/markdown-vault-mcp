@@ -132,10 +132,12 @@ class DocumentUnreadableError(MarkdownMCPError):
     """Raised when a document exists but the server cannot read or parse it.
 
     The file is there, so this is not "not found": the bytes are not valid
-    UTF-8, the frontmatter block does not parse, or the file system refused a
-    stat or a read. A revision read raises it too, when the note's content at
-    that revision is not valid UTF-8 or is a Git LFS pointer. Not a
-    ``ValueError``. The cause is chained as ``__cause__`` (#1608).
+    UTF-8, or the file system refused a stat or a read. A frontmatter block
+    that does not parse raises it only in a section read at a revision and in the OKF
+    tools that need the properties (#3253); any other read takes the file as text
+    (#3225). A revision read raises it too, when the note's content at that revision is
+    not valid UTF-8 or is a Git LFS pointer. Not a ``ValueError``. The cause is chained
+    as ``__cause__`` (#1608).
 
     Attributes:
         path: The vault-relative path that could not be read.

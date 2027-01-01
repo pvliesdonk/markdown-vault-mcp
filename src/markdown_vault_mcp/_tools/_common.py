@@ -154,8 +154,9 @@ async def attach_okf(
     non-OKF payloads byte-identical to the pre-OKF behavior. It is also
     omitted for a note whose ``data["path"]`` is not part of the bundle (a
     dot path, OKF 0.3 §3.2 rule 4): the server presents no bundle metadata
-    for a file the bundle does not hold (#2451). Mirrors
-    :func:`attach_conventions`.
+    for a file the bundle does not hold (#2451). A *data* that carries a
+    ``frontmatter_error`` gets none either: nothing is known to judge
+    (#3258). Mirrors :func:`attach_conventions`.
 
     Args:
         vault: The vault whose OKF detector to consult.
@@ -170,7 +171,8 @@ async def attach_okf(
         *data*, with the ``okf`` key added when active.
     """
     path = str(data.get("path", ""))
-    if await okf_active(vault) and is_bundle_member_path(path):
+    judged = data.get("frontmatter_error") is None
+    if judged and await okf_active(vault) and is_bundle_member_path(path):
         data["okf"] = derive_annotation(
             metadata or {}, path=path, include_sources=include_sources
         )

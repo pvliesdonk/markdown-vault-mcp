@@ -86,7 +86,7 @@ When every PR is settled and `gh api "repos/OWNER/REPO/stacks?pull_request=<top 
 - Give one table with a row per PR, bottom first: what its review found and what you did, and what GitHub reports now (state, checks, head commit).
 - Say that the whole stack can be merged at once, from the top PR.
 - Take any other statement about what a merge does from `docs/design/reference/github-stacks.md`, and cite the page. A claim the page marks `[unverified]` is not a fact: pass it on as unverified, or leave it out.
-- If the base gained commits since the bottom branch was cut (after `git fetch origin`, `git merge-base --is-ancestor origin/<base> origin/<bottom branch>` fails), say so. Add that GitHub's documentation calls such a stack not linear and wants it rebased before the merge, and that no stack here has been through it. The owner clicks "Rebase Stack" on the website, or asks you for the rebase.
+- If the base gained commits since the bottom branch was cut (after `git fetch origin`, `git merge-base --is-ancestor origin/<base> origin/<bottom branch>` fails), say so. Add that GitHub's documentation calls such a stack not linear and wants it rebased before the merge. The owner clicks "Rebase stack" on the website, or asks you for the rebase.
 - When asked for it, run `gh stack rebase`, or from the top branch `git fetch origin <base> && git rebase --update-refs origin/<base>`. Then push as in step 4 and wait for green CI.
 
 Never merge any of it yourself, with `gh stack merge` either. Once every PR of the stack is settled, never rebase or force-push one of them, or change its base, unless the owner asks for that action.

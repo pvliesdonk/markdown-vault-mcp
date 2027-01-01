@@ -1156,8 +1156,8 @@ def register(mcp: FastMCP) -> None:
 
             - files_changed (int): notes rewritten.
             - links_converted (int): wikilinks turned into Markdown links.
-            - links_skipped (int): wikilinks left as they are because the target
-              is not in the vault.
+            - links_skipped (int): wikilinks left as they are, because the target
+              is not in the vault or the note's frontmatter does not parse.
             - notes_scanned (int): notes examined.
             - remote (dict, optional): present only while the vault
               cannot reach its remote, with state, reason, since and detail; the

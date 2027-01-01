@@ -18,8 +18,6 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-import yaml
-
 from markdown_vault_core._clock import SYSTEM_CLOCK
 from markdown_vault_core._path_policy import is_canonical_vault_path, real_vault_path
 from markdown_vault_core.embed_text import EmbedTextBuilder
@@ -37,6 +35,7 @@ from markdown_vault_core.managers.embeddings import (
 )
 from markdown_vault_core.scanner import (
     CategorizedSkip,
+    missing_fields_skip,
     parse_note,
     parse_note_categorized,
     scan_directory,
@@ -399,15 +398,13 @@ class IndexManager:
         abs_path: Path,
         *,
         content_hash: str | None = None,
-        retry_on_error: bool = False,
     ) -> None:
         """Record a surfaced skip as an FTS tombstone row (#1129).
 
-        The single skip-recording choke point shared by all three pipelines
-        (:meth:`build_index`, :meth:`reindex`, :meth:`process_dirty_paths`),
-        so the hash/mtime provenance is computed consistently with
-        :meth:`_record_skip_hash`: a transient ``OSError`` while reading the
-        file records nothing — the file retries on the next scan, matching
+        The skip-recording choke point of the two scans (:meth:`build_index`,
+        :meth:`reindex`), so the hash/mtime provenance is computed consistently
+        with :meth:`_record_skip_hash`: a transient ``OSError`` while reading
+        the file records nothing — the file retries on the next scan, matching
         the tracker's transient policy. Any pre-existing row for the path
         (a stale live row included) is replaced inside the upsert.
 
@@ -417,8 +414,6 @@ class IndexManager:
                 *content_hash* needs computing.
             content_hash: Hash of the exact bytes that were evaluated, when
                 the caller already has it (avoids a second, raceable read).
-            retry_on_error: Propagate read failures so dirty-path jobs retain
-                their snapshot for retry instead of reporting stale rows as fresh.
         """
         try:
             if content_hash is None:
@@ -426,8 +421,6 @@ class IndexManager:
             modified_at = abs_path.stat().st_mtime
         except OSError as exc:
             logger.debug("tombstone_skip_read_failed path=%s err=%s", skip.path, exc)
-            if retry_on_error:
-                raise
             return
         self._fts.upsert_tombstone(
             skip, content_hash=content_hash, modified_at=modified_at
@@ -874,7 +867,7 @@ class IndexManager:
         # Resolve vault-wide wikilinks now that all documents are indexed.
         self._fts.resolve_vault_wikilinks()
 
-        # Record the surfaced skips (missing frontmatter, unparseable) in
+        # Record the surfaced skips (missing frontmatter, undecodable) in
         # tracker state too, so the first reindex() — including the boot
         # reconciliation pass after a cold build (#665) — does not re-report
         # them as added and re-log every skip.
@@ -1184,7 +1177,7 @@ class IndexManager:
                         "detail": sf.detail,
                     }
                     # Tombstone the skip in FTS (#1129). This *replaces* any
-                    # stale live row: a file that becomes unparseable stops
+                    # stale live row: a file that becomes undecodable stops
                     # serving its last-good content from search/read instead
                     # of serving it indefinitely. Reuses the hash recorded
                     # above so tracker and tombstone cover the same bytes.
@@ -1365,15 +1358,14 @@ class IndexManager:
         ``resolve_vault_wikilinks()``).
 
         Per-path file-read failures (``OSError``, ``UnicodeDecodeError``),
-        malformed-frontmatter errors (``yaml.YAMLError``), and chunker
-        validation failures (``ValueError``) are caught, logged at
+        and chunker validation failures (``ValueError``) are caught, logged at
         WARNING, and collected so a single bad note does not starve the
         remaining FTS updates. After processing the other paths, the first
         read/validation error fails the job and retains its snapshot for retry.
-        A ``yaml.YAMLError`` additionally replaces the note's stale row with
-        a ``parse_error`` tombstone, and a note missing required frontmatter
-        is tombstoned rather than deleted, so FTS absence keeps meaning
-        "not a candidate" (#1129). Successful refreshes update skip status (#1606);
+        A note whose frontmatter does not parse is indexed as text (#3225).
+        One missing required frontmatter is tombstoned rather than deleted, so
+        FTS absence keeps meaning "not a candidate" (#1129). Successful
+        refreshes update skip status (#1606);
         a tracker state file that cannot be read or saved leaves that status
         unchanged, logs a WARNING and marks it stale, without failing the
         refresh or holding back *on_refreshed* (#2616).
@@ -1510,23 +1502,20 @@ class IndexManager:
                     title_field=self._title_field,
                     attachment_extensions=self._attachment_extensions,
                 )
-                missing = [
-                    k
-                    for k in (self._required_frontmatter or [])
-                    if k not in (note.frontmatter or {})
-                ]
-                if missing:
+                if note.frontmatter_error is not None:
+                    logger.warning(
+                        "note_frontmatter_unread caller=dirty_path path=%s error=%s",
+                        path,
+                        note.frontmatter_error,
+                    )
+                skip = missing_fields_skip(note, self._required_frontmatter)
+                if skip is not None:
                     # Tombstone rather than delete (#1129): the file
                     # is still a candidate, so its row must stay
                     # present (invisibly) instead of becoming
                     # indistinguishable from a deletion. The parsed
                     # note's own hash/mtime cover the exact bytes
                     # that were evaluated (#888 pattern).
-                    skip = SkippedFile(
-                        path=path,
-                        category="missing_frontmatter",
-                        detail=f"missing: {missing}",
-                    )
                     self._fts.upsert_tombstone(
                         skip,
                         content_hash=note.content_hash,
@@ -1558,26 +1547,6 @@ class IndexManager:
                 self._update_skip_status(path, known_skips)
                 return
             raise
-        except yaml.YAMLError as exc:
-            logger.warning(
-                "dirty_path_parse_failed path=%s err=%s",
-                path,
-                exc,
-            )
-            # Tombstone instead of keeping the stale row (#1129): a
-            # note edited into unparseable frontmatter must stop
-            # serving its last-good content. A transient read failure
-            # must propagate so the writer retains its dirty snapshot.
-            skip = SkippedFile(path=path, category="parse_error", detail=str(exc))
-            self._tombstone_skip(
-                skip,
-                abs_path,
-                retry_on_error=True,
-            )
-            # The failed parse did not return its bytes. A later hash can
-            # describe a concurrent repair; keep the existing retry marker.
-            self._update_skip_status(path, known_skips, skip, content_hash="")
-            return
 
     def flush_dirty_embeddings(
         self, paths: set[str], *, retrying: Collection[str] = ()

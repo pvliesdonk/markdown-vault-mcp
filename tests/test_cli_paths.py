@@ -133,6 +133,7 @@ def test_a_vault_and_its_server_give_the_same_answer(
                 "path": "notes/alpine.md",
                 "title": "alpine",
                 "folder": "notes",
+                "frontmatter_error": None,
                 "frontmatter": {
                     "title": "alpine",
                     "tags": ["shared"],
