@@ -69,9 +69,7 @@ async def test_the_server_searches_postgres_across_a_restart(
 ) -> None:
     _env(monkeypatch, tmp_path, postgres_schema.dsn, postgres_schema.name)
     provider = _Counting()
-    with patch(
-        "markdown_vault_core.providers.get_embedding_provider", return_value=provider
-    ):
+    with patch("markdown_vault_core.get_embedding_provider", return_value=provider):
         async with Client(make_server()) as client:
             await wait_for_mcp_writer_drain(client)
             assert "alpha.md" in await _semantic(client, "pears")
@@ -101,7 +99,7 @@ async def test_a_search_while_postgres_is_unreachable_is_an_error(
 ) -> None:
     _env(monkeypatch, tmp_path, "host=127.0.0.1 port=1 connect_timeout=2", "vault_a")
     with patch(
-        "markdown_vault_core.providers.get_embedding_provider",
+        "markdown_vault_core.get_embedding_provider",
         return_value=MockEmbeddingProvider(dim=16),
     ):
         async with Client(make_server()) as client:

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from markdown_vault_core.query_types import NoteGrouping, NoteQuery
+    from markdown_vault_core import NoteGrouping, NoteQuery
 
 
 class ReadPayloadError(ValueError):
@@ -161,7 +161,7 @@ def query_request(
     Raises:
         ReadPayloadError: A query or grouping input is invalid.
     """
-    from markdown_vault_core.query_types import NoteGrouping, NoteQuery
+    from markdown_vault_core import NoteGrouping, NoteQuery
 
     values = dict(arguments)
     values.pop("wait_for_pending_writes", None)

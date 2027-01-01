@@ -287,7 +287,7 @@ def test_vectors_move_from_one_store_to_another(
     base = tmp_path / "index-db-embeddings"
     moved = f"from numpy:{base} into sqlite:{base}: 1 chunks, 1"
     with patch(
-        "markdown_vault_core.providers.get_embedding_provider",
+        "markdown_vault_core.get_embedding_provider",
         autospec=True,
         return_value=MockEmbeddingProvider(),
     ):

@@ -8,9 +8,7 @@ from typing import Any, Literal
 from fastmcp import FastMCP
 from fastmcp.dependencies import Depends
 
-from markdown_vault_core.exceptions import InvalidRequestError
-from markdown_vault_core.git import PullResult, PushResult
-from markdown_vault_core.vault import Vault
+from markdown_vault_core import InvalidRequestError, PullResult, PushResult, Vault
 from markdown_vault_mcp._tool_boundary import tool_boundary
 from markdown_vault_mcp._tools._outcomes import library_outcomes
 

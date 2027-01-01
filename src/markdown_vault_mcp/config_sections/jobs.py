@@ -16,7 +16,7 @@ import dataclasses
 from dataclasses import dataclass, field
 from math import isfinite
 
-from markdown_vault_core.exceptions import ConfigurationError
+from markdown_vault_core import ConfigurationError
 from markdown_vault_mcp._env import env_float, env_int
 
 _DEFAULT_SOFT_DEADLINE_S = 25.0

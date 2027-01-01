@@ -34,7 +34,7 @@ from __future__ import annotations
 import re
 from urllib.parse import ParseResult, urlparse
 
-from markdown_vault_core.exceptions import ConfigurationError
+from markdown_vault_core import ConfigurationError
 
 UNPARSEABLE = "<unparseable>"
 """Stand-in for a URL that could not be parsed, for logs and redactions."""

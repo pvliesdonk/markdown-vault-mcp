@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from markdown_vault_core.exceptions import ConfigurationError
+from markdown_vault_core import ConfigurationError
 from markdown_vault_core.vault_settings import store_default_search
 from markdown_vault_mcp.config_sections._helpers import opt_list
 

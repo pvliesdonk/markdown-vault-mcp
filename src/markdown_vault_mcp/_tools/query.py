@@ -11,11 +11,9 @@ from fastmcp.dependencies import Depends
 from pydantic import Field
 from typing_extensions import TypedDict
 
-from markdown_vault_core.exceptions import (
+from markdown_vault_core import (
     ExactQueriesNotSupportedError,
     InvalidRequestError,
-)
-from markdown_vault_core.query_types import (
     NoteAggregate,
     NoteCount,
     NoteGrouping,
@@ -25,8 +23,8 @@ from markdown_vault_core.query_types import (
     PathQuery,
     PathReason,
     PathSearchResult,
+    Vault,
 )
-from markdown_vault_core.vault import Vault
 from markdown_vault_mcp._icons import _TOOL_ICONS
 from markdown_vault_mcp._server_queryable import needs_queryable
 from markdown_vault_mcp._tool_boundary import tool_boundary

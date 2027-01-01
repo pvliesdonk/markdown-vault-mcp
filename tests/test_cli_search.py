@@ -185,9 +185,7 @@ class TestTheVault:
 def get_model(monkeypatch: pytest.MonkeyPatch) -> Iterator[Mock]:
     """Resolve the configured embedding provider to one that runs in-process."""
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER", "fastembed")
-    with patch(
-        "markdown_vault_core.providers.get_embedding_provider", autospec=True
-    ) as resolve:
+    with patch("markdown_vault_core.get_embedding_provider", autospec=True) as resolve:
         resolve.return_value = MockEmbeddingProvider()
         yield resolve
 

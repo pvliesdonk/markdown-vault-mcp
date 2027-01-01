@@ -241,7 +241,7 @@ class TestOnDisk:
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH", str(vectors))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER", "fastembed")
         with patch(
-            "markdown_vault_core.providers.get_embedding_provider",
+            "markdown_vault_core.get_embedding_provider",
             autospec=True,
             return_value=MockEmbeddingProvider(),
         ):

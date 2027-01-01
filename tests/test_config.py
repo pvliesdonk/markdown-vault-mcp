@@ -418,11 +418,11 @@ class TestVaultAssembly:
     def test_includes_all_vault_params(self, monkeypatch) -> None:
         # Monkeypatch the resolver so the test is deterministic (the old form
         # relied on a live FastEmbed model download and was flaky-xfail).
-        import markdown_vault_core.providers as providers_mod
+        import markdown_vault_core
 
         fake = MockEmbeddingProvider(context_length=512)
         monkeypatch.setattr(
-            providers_mod, "get_embedding_provider", lambda _config: fake
+            markdown_vault_core, "get_embedding_provider", lambda _config: fake
         )
         config = ProjectConfig(
             version_control="none",
@@ -500,12 +500,12 @@ class TestVaultInstancesProvider:
         self, monkeypatch, absent_dir, exc
     ) -> None:
         """An explicit provider that can't load fails hard (no silent degrade)."""
-        import markdown_vault_core.providers as providers_mod
+        import markdown_vault_core
 
         def _boom(_config):
             raise exc
 
-        monkeypatch.setattr(providers_mod, "get_embedding_provider", _boom)
+        monkeypatch.setattr(markdown_vault_core, "get_embedding_provider", _boom)
         config = self._config(provider="openai", absent_dir=absent_dir)
         with pytest.raises(ConfigurationError, match="openai"):
             to_vault_instances(config)
@@ -519,12 +519,12 @@ class TestVaultInstancesProvider:
     @pytest.mark.parametrize("exc", [ImportError("missing dep"), RuntimeError("none")])
     def test_autodetect_failure_degrades(self, monkeypatch, absent_dir, exc) -> None:
         """Auto-detection (no explicit provider) degrades to keyword-only, no raise."""
-        import markdown_vault_core.providers as providers_mod
+        import markdown_vault_core
 
         def _boom(_config):
             raise exc
 
-        monkeypatch.setattr(providers_mod, "get_embedding_provider", _boom)
+        monkeypatch.setattr(markdown_vault_core, "get_embedding_provider", _boom)
         config = self._config(provider=None, absent_dir=absent_dir)
         instances = to_vault_instances(config)
         settings = to_vault_settings(config, instances=instances)
@@ -536,11 +536,11 @@ class TestVaultInstancesProvider:
         self, monkeypatch, absent_dir
     ) -> None:
         """A configured provider turns semantic search on by itself (#1708)."""
-        import markdown_vault_core.providers as providers_mod
+        import markdown_vault_core
 
         fake = MockEmbeddingProvider(context_length=512)
         monkeypatch.setattr(
-            providers_mod, "get_embedding_provider", lambda _config: fake
+            markdown_vault_core, "get_embedding_provider", lambda _config: fake
         )
         config = ProjectConfig(
             version_control="none",
@@ -569,14 +569,14 @@ class TestVaultInstancesProvider:
         exc: Exception | None,
     ) -> None:
         """Before #1708 such a provider was never loaded; it must not stop startup."""
-        import markdown_vault_core.providers as providers_mod
+        import markdown_vault_core
 
         if exc is not None:
 
             def _boom(_config: object) -> None:
                 raise exc
 
-            monkeypatch.setattr(providers_mod, "get_embedding_provider", _boom)
+            monkeypatch.setattr(markdown_vault_core, "get_embedding_provider", _boom)
         config = ProjectConfig(
             version_control="none",
             source_dir=absent_dir,
@@ -594,12 +594,12 @@ class TestVaultInstancesProvider:
         self, monkeypatch, absent_dir
     ) -> None:
         """Without a provider or a path, detection never runs (#1708)."""
-        import markdown_vault_core.providers as providers_mod
+        import markdown_vault_core
 
         def _boom(_config):
             raise RuntimeError("should not be called")
 
-        monkeypatch.setattr(providers_mod, "get_embedding_provider", _boom)
+        monkeypatch.setattr(markdown_vault_core, "get_embedding_provider", _boom)
         config = ProjectConfig(
             version_control="none",
             source_dir=absent_dir,
@@ -612,10 +612,10 @@ class TestVaultInstancesProvider:
         self, monkeypatch, absent_dir
     ) -> None:
         """A database keeps the vectors as well as a file does (#1504)."""
-        import markdown_vault_core.providers as providers_mod
+        import markdown_vault_core
 
         monkeypatch.setattr(
-            providers_mod,
+            markdown_vault_core,
             "get_embedding_provider",
             lambda _config: MockEmbeddingProvider(context_length=512),
         )
@@ -654,11 +654,11 @@ class TestVaultInstancesProvider:
 
     def test_provider_loads_sets_instance(self, monkeypatch, absent_dir) -> None:
         """A successfully resolved provider is threaded into the instances."""
-        import markdown_vault_core.providers as providers_mod
+        import markdown_vault_core
 
         fake = MockEmbeddingProvider(context_length=512)
         monkeypatch.setattr(
-            providers_mod, "get_embedding_provider", lambda _config: fake
+            markdown_vault_core, "get_embedding_provider", lambda _config: fake
         )
         config = self._config(provider="openai", absent_dir=absent_dir)
         instances = to_vault_instances(config)

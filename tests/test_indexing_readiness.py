@@ -191,7 +191,7 @@ async def test_the_server_starts_without_waiting_for_its_builds(
     with (
         held_build() as held,
         patch(
-            "markdown_vault_core.providers.get_embedding_provider",
+            "markdown_vault_core.get_embedding_provider",
             return_value=MockEmbeddingProvider(),
         ),
     ):

@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from markdown_vault_core.exceptions import ConfigurationError
+from markdown_vault_core import ConfigurationError
 from markdown_vault_mcp._env import env
 from markdown_vault_mcp._tool_visibility import (
     effective_tool_names,

@@ -14,7 +14,7 @@ from unittest.mock import create_autospec
 
 import pytest
 
-from markdown_vault_core import providers, summarizer
+import markdown_vault_core
 from markdown_vault_core.providers import EmbeddingProvider, EmbeddingProviderSettings
 from markdown_vault_core.summarizer import Summarizer, SummarizerSettings
 from markdown_vault_mcp.config import ProjectConfig
@@ -39,12 +39,12 @@ def given(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
         return factory
 
-    for module, name, kind in (
-        (providers, "get_embedding_provider", EmbeddingProvider),
-        (summarizer, "get_summarizer", Summarizer),
+    for name, kind in (
+        ("get_embedding_provider", EmbeddingProvider),
+        ("get_summarizer", Summarizer),
     ):
         built = create_autospec(kind, instance=True)
-        monkeypatch.setattr(module, name, recorder(name, built))
+        monkeypatch.setattr(markdown_vault_core, name, recorder(name, built))
     return seen
 
 

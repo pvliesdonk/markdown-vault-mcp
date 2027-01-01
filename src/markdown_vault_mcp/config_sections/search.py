@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from markdown_vault_core.exceptions import ConfigurationError
+from markdown_vault_core import ConfigurationError
 from markdown_vault_core.types import DEFAULT_SEARCH_MODES
 from markdown_vault_core.types import FTS_COLUMNS as _FTS_COLUMNS
 

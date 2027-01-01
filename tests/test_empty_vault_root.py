@@ -168,11 +168,11 @@ def test_index_force_is_the_deliberate_way_to_empty_a_vault(
 ) -> None:
     from typer.testing import CliRunner
 
-    import markdown_vault_core.providers as providers_mod
+    import markdown_vault_core
     from markdown_vault_mcp.cli import _ENV_PREFIX, app
 
     monkeypatch.setattr(
-        providers_mod, "get_embedding_provider", lambda _c: CountingProvider()
+        markdown_vault_core, "get_embedding_provider", lambda _c: CountingProvider()
     )
     monkeypatch.setenv(f"{_ENV_PREFIX}_SOURCE_DIR", str(built))
     monkeypatch.setenv(f"{_ENV_PREFIX}_INDEX_PATH", str(tmp_path / "index.db"))

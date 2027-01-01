@@ -6,7 +6,7 @@ from typing import Literal
 
 import typer
 
-from markdown_vault_core.exceptions import ConfigurationError
+from markdown_vault_core import ConfigurationError
 from markdown_vault_mcp._debug import maybe_start_debugpy
 from markdown_vault_mcp._http_path import normalise_http_path
 from markdown_vault_mcp._kv_store import build_event_store
@@ -145,13 +145,11 @@ if TYPE_CHECKING:
         EmbeddingImportRefusal,
         EmbeddingImportRefused,
         EmbeddingImportReport,
-    )
-    from markdown_vault_core.exceptions import (
         StoreBusyError,
         StoreCorruptError,
         StoreIncompatibleError,
+        Vault,
     )
-    from markdown_vault_core.vault import Vault
     from markdown_vault_mcp.config_sections._assembly import VaultInstances
 
 
@@ -252,7 +250,7 @@ def _build_vault(
     import dataclasses
     from pathlib import Path
 
-    from markdown_vault_core.vault import Vault
+    from markdown_vault_core import Vault
     from markdown_vault_mcp.config_sections._assembly import (
         to_vault_instances,
         to_vault_settings,
@@ -312,7 +310,7 @@ def index(
     force: bool = typer.Option(False, help="Drop and rebuild the index from scratch."),
 ) -> None:
     """Build the full-text search index."""
-    from markdown_vault_core.exceptions import (
+    from markdown_vault_core import (
         EmbeddingsNotConfiguredError,
         EmbeddingsNotPublishedError,
         EmbeddingsRebuildFailedError,
@@ -390,7 +388,7 @@ def _build_owning_vault(
     Raises:
         typer.Exit: With code 1 when a store cannot be opened.
     """
-    from markdown_vault_core.exceptions import StoreBusyError, StoreOpenError
+    from markdown_vault_core import StoreBusyError, StoreOpenError
 
     try:
         return _build_vault(source_dir, index_path, **options)
@@ -442,7 +440,7 @@ def _unusable_vectors_message(exc: StoreCorruptError | StoreIncompatibleError) -
     Returns:
         The ``ERROR:`` line for stderr.
     """
-    from markdown_vault_core.exceptions import StoreIncompatibleError
+    from markdown_vault_core import StoreIncompatibleError
 
     if isinstance(exc, StoreIncompatibleError):
         remedy = "Search with the embedding settings that built them"
@@ -492,7 +490,7 @@ def _local_search(
     mode = arguments.get("mode")
     limit = arguments["limit"]
     folder = arguments["folder"]
-    from markdown_vault_core.exceptions import StoreCorruptError, StoreIncompatibleError
+    from markdown_vault_core import StoreCorruptError, StoreIncompatibleError
 
     # An in-memory index is empty until built, so build it, keeping its state
     # in memory too: STATE_PATH may be a running server's (#1691). An on-disk
@@ -568,7 +566,7 @@ def reindex(
     ),
 ) -> None:
     """Incrementally reindex the vault."""
-    from markdown_vault_core.exceptions import (
+    from markdown_vault_core import (
         EmbeddingsNotConfiguredError,
         StoreBusyError,
         StoreOpenError,

@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastmcp.exceptions import ToolError
 
-from markdown_vault_core.exceptions import (
+from markdown_vault_core import (
     DocumentExistsError,
     DocumentNotFoundError,
     InvalidRequestError,
@@ -62,7 +62,7 @@ logger = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-    from markdown_vault_core.vault import Vault
+    from markdown_vault_core import Vault
     from markdown_vault_mcp._transfer_contract import TransferKind
     from markdown_vault_mcp.config import ProjectConfig
 

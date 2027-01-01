@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING, Any, Literal
 from fastmcp.apps import AppConfig
 from fastmcp.dependencies import Depends
 
+from markdown_vault_core import Vault
 from markdown_vault_core.scanner import leading_block, strip_frontmatter_block
-from markdown_vault_core.vault import Vault
 from markdown_vault_mcp._icons import _TOOL_ICONS
 from markdown_vault_mcp._tool_boundary import tool_boundary
 from markdown_vault_mcp._tools._common import attach_okf
@@ -29,7 +29,7 @@ from markdown_vault_mcp.domain import get_vault
 if TYPE_CHECKING:
     from fastmcp import FastMCP
 
-    from markdown_vault_core.types import NoteContent
+    from markdown_vault_core import NoteContent
 
 ToolMeta = Callable[[str], dict[str, Any]]
 

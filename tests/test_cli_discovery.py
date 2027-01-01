@@ -446,7 +446,7 @@ def test_similar_notes_come_from_the_stored_vectors(
     command = "similar multi.md --chunks-per-file 1 --wait-for-pending-writes --json"
     with (
         patch(
-            "markdown_vault_core.providers.get_embedding_provider",
+            "markdown_vault_core.get_embedding_provider",
             autospec=True,
             return_value=MockEmbeddingProvider(),
         ),

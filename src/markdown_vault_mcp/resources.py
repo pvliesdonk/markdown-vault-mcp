@@ -24,8 +24,7 @@ from fastmcp.exceptions import ResourceError
 from fastmcp.resources import ResourceContent, ResourceResult
 from fastmcp.server.context import Context
 
-from markdown_vault_core.exceptions import InvalidRequestError
-from markdown_vault_core.vault import Vault
+from markdown_vault_core import InvalidRequestError, Vault
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.utils.serialization import toc_payload
 

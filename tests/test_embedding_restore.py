@@ -186,7 +186,7 @@ def test_a_restore_through_import_from_path_embeds_nothing(
     provider: CountingProvider,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import markdown_vault_core.providers as providers_mod
+    import markdown_vault_core
 
     _write_notes(tmp_path)
     _run(tmp_path, store, provider)
@@ -196,7 +196,9 @@ def test_a_restore_through_import_from_path_embeds_nothing(
         path.unlink()
     before = _sums(list(backup.iterdir()))
     provider.texts.clear()
-    monkeypatch.setattr(providers_mod, "get_embedding_provider", lambda _c: provider)
+    monkeypatch.setattr(
+        markdown_vault_core, "get_embedding_provider", lambda _c: provider
+    )
     env: dict[str, Any] = {
         "SOURCE_DIR": tmp_path / "vault",
         "INDEX_PATH": tmp_path / "index.db",
