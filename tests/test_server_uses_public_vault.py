@@ -9,7 +9,7 @@ hands out. It knows a vault by its name: ``vault``, a name that ends in
 escapes it.
 
 The other reports each import from the library that is not a supported name
-taken from the package itself, and each setting given that the library does not
+taken from the package itself, and each keyword argument the library does not
 support. ``NOT_YET_SUPPORTED`` lists what the server still uses; nothing may be
 added to it.
 """
