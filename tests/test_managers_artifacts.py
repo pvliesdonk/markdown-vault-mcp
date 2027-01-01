@@ -95,8 +95,10 @@ LOOKS = pytest.mark.parametrize(
 class TestValidatePath:
     def test_an_allowed_path_resolves_under_the_vault(self) -> None:
         files = _files()
-        path = _store(files).validate_path("assets/a.png")
-        assert path == files.root / "assets" / "a.png"
+        store, path = _store(files), files.root / "assets" / "a.png"
+        assert store.validate_path("assets/a.png") == path
+        # What a symbolic link points at: tests/test_reader_path_checks.py.
+        assert store.validate_link_target("assets/a.png") == path
 
     @pytest.mark.parametrize(
         ("path", "message"),

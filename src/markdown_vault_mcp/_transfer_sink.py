@@ -15,6 +15,9 @@ The sink is byte-oriented (``_transfer_routes`` materialises the whole body,
 bounded by the per-upload cap); it never interprets the ``/transfer`` route or the token store.
 Path validation runs at link-creation time in :meth:`VaultTransferSink.validate`
 (the ``TransferValidator``), so a bad ref is rejected before a token is minted.
+The vault decides whether a ref is acceptable (``ReaderFacet.check_file``,
+``ReaderFacet.check_folder``, ``WriterFacet.check_target``); the sink passes
+its refusal on.
 A rejection is a ``ToolError`` at INFO telling the model what to pass instead;
 anything else the hook raises is a server fault (#1623).
 The error and retry contract the routes apply is recorded in
@@ -36,18 +39,10 @@ from markdown_vault_core import (
     DocumentNotFoundError,
     InvalidRequestError,
     VaultUnavailableError,
-)
-from markdown_vault_core.okf_bundle import build_okf_bundle
-from markdown_vault_core.utils import (
-    artifact_suffix,
-    effective_attachment_extensions,
-    is_allowed_artifact_suffix,
+    build_okf_bundle,
     is_note,
-    reject_nul,
-    resolve_inside,
-    validate_path,
 )
-from markdown_vault_mcp._files import decode_utf8, is_directory, is_regular_file
+from markdown_vault_mcp._files import decode_utf8
 from markdown_vault_mcp._transfer_contract import (
     TransferReadResult,
     TransferResourceGoneError,
@@ -59,7 +54,7 @@ from markdown_vault_mcp.domain import get_vault_singleton
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Mapping
 
     from markdown_vault_core import Vault
     from markdown_vault_mcp._transfer_contract import TransferKind
@@ -92,98 +87,25 @@ _BUNDLE_FOLDER_HINT = (
 )
 
 
-def _inside(
-    path: str, source_dir: Path, *, note: bool, hint: str = _VAULT_PATH_HINT
-) -> Path:
-    """Resolve *path* inside the vault, rejecting an escape as the caller's to fix."""
-    try:
-        if note:
-            return validate_path(path, source_dir)
-        return resolve_inside(path, source_dir)
-    except ValueError as exc:
-        raise _reject(f"{exc}. {hint}") from None
-
-
-def _admit_ref(vault: Vault, ref: str, kind: TransferKind) -> str:
-    """Admit a link ref through the vault's path policy (#2605).
+def _refused(exc: InvalidRequestError, hint: str) -> ToolError:
+    """Pass the vault's refusal of a ref on to the model.
 
     Args:
-        vault: The live vault, whose policy admits client paths.
-        ref: A vault-relative path, or an ``okf-bundle`` ref.
-        kind: ``"download"`` admits for a read, ``"upload"`` for a write.
-
-    Returns:
-        *ref* in its canonical spelling; for a bundle ref, the bundle ref
-        rebuilt around the canonical folder scope.
-
-    Raises:
-        ToolError: At INFO, if *ref* or its bundle scope has a ``..`` segment,
-            or is closed to clients (#2602): a download is then rejected as
-            for a missing file or folder, an upload as a closed path.
+        exc: The refusal. Its text ends in a period when it already says what
+            to pass instead.
+        hint: What to pass instead, for a text that does not.
     """
-    policy = vault.path_policy
-    scope = _bundle_scope(ref) if kind == "download" else None
-    if scope is None:
-        try:
-            if kind == "upload":
-                return policy.admit_write(ref)
-            return policy.admit_read(
-                ref, check=_refuse_nul(_VAULT_PATH_HINT), missing=_source_missing
-            )
-        except InvalidRequestError as exc:
-            raise _reject(f"{exc}.") from None
+    text = str(exc)
+    return _reject(text if text.endswith(".") else f"{text}. {hint}")
+
+
+def _file_exists(vault: Vault, path: str) -> bool:
+    """Whether a file is at *path*, which ``check_target`` has accepted."""
     try:
-        scope = policy.admit_read(
-            scope,
-            check=_refuse_nul(_BUNDLE_FOLDER_HINT),
-            missing=lambda p: _bundle_folder_missing(p.strip("/")),
-        ).strip("/")
-    except InvalidRequestError as exc:
-        raise _reject(f"{exc}. {_BUNDLE_FOLDER_HINT}") from None
-    return f"{_OKF_BUNDLE_REF}:{scope}" if scope else _OKF_BUNDLE_REF
-
-
-def _refuse_nul(hint: str) -> Callable[[str], None]:
-    """The NUL refusal :func:`_inside` gives a ref, before anything is looked up."""
-
-    def check(path: str) -> None:
-        try:
-            reject_nul(path)
-        except InvalidRequestError as exc:
-            raise _reject(f"{exc}. {hint}") from None
-
-    return check
-
-
-def _source_missing(path: str) -> ToolError:
-    """Reject a download source that is not there."""
-    is_artifact = not is_note(path)
-    listing = (
-        "list_documents(include_attachments=True)"
-        if is_artifact
-        else "search or list_documents"
-    )
-    kind = "Attachment" if is_artifact else "Note"
-    return _reject(f"{kind} not found: {path}. Look the path up with {listing}.")
-
-
-def _bundle_folder_missing(scope: str) -> ToolError:
-    """Reject a bundle scope naming a folder that is not there."""
-    return _reject(f"Bundle folder not found: {scope}. {_BUNDLE_FOLDER_HINT}")
-
-
-def _extension_rejected(ext: str) -> ToolError:
-    """Reject an attachment extension the vault does not allow."""
-    # The operator's setting goes in the log, not the model's text (#1639).
-    logger.info(
-        "transfer_refused_extension extension=%s setting=%s",
-        ext,
-        "MARKDOWN_VAULT_MCP_ATTACHMENT_EXTENSIONS",
-    )
-    return _reject(
-        f"Attachment extension not allowed: .{ext}. Use a note (.md) or an "
-        "extension listed in stats' attachment_extensions."
-    )
+        vault.reader.check_file(path)
+    except DocumentNotFoundError:
+        return False
+    return True
 
 
 def _bundle_scope(ref: str) -> str | None:
@@ -198,67 +120,6 @@ def _bundle_scope(ref: str) -> str | None:
     if ref.startswith(prefix):
         return ref[len(prefix) :].strip("/")
     return None
-
-
-def _validate_destination(
-    path: str,
-    source_dir: Path,
-    attachment_extensions: Sequence[str] | None,
-) -> Path:
-    """Validate an upload destination path (a note or an allowed attachment).
-
-    Args:
-        path: Vault-relative destination path.
-        source_dir: Vault root.
-        attachment_extensions: Configured allowlist (``None`` = defaults).
-
-    Returns:
-        The validated absolute destination path.
-
-    Raises:
-        ToolError: At INFO, on path traversal or a disallowed attachment
-            extension.
-    """
-    if is_note(path):
-        return _inside(path, source_dir, note=True)
-    resolved = _inside(path, source_dir, note=False)
-    exts = effective_attachment_extensions(attachment_extensions)
-    ext = artifact_suffix(resolved)
-    if not is_allowed_artifact_suffix(ext, exts):
-        raise _extension_rejected(ext)
-    return resolved
-
-
-def _validate_source(
-    path: str,
-    source_dir: Path,
-    attachment_extensions: Sequence[str] | None,
-) -> None:
-    """Validate a download source path (stat-only — never reads the file).
-
-    Verifies existence without reading, so minting a download link for a large
-    attachment never loads it into memory.
-
-    Args:
-        path: Vault-relative source path.
-        source_dir: Vault root.
-        attachment_extensions: Configured allowlist (``None`` = defaults).
-
-    Raises:
-        ToolError: At INFO, on path traversal, a missing file, or a
-            disallowed attachment extension.
-        OSError: When the file cannot be checked. That is the server's
-            fault, not the ref's, so it is not a rejection.
-    """
-    is_artifact = not is_note(path)
-    resolved = _inside(path, source_dir, note=not is_artifact)
-    if not is_regular_file(resolved):
-        raise _source_missing(path)
-    if is_artifact:
-        exts = effective_attachment_extensions(attachment_extensions)
-        ext = artifact_suffix(resolved)
-        if not is_allowed_artifact_suffix(ext, exts):
-            raise _extension_rejected(ext)
 
 
 class VaultTransferSink:
@@ -276,11 +137,11 @@ class VaultTransferSink:
         config: ProjectConfig,
         vault_provider: Callable[[], Vault] = get_vault_singleton,
     ) -> None:
-        """Hold the config (for path validation) and a live-vault resolver.
+        """Hold the config and a live-vault resolver.
 
         Args:
-            config: The loaded project config — supplies the vault root and the
-                attachment-extension allowlist for validation.
+            config: The loaded project config: whether OKF is on, and whether
+                existing files are protected from overwriting.
             vault_provider: Resolves the live vault at request time (defaults to
                 the module singleton; injectable for tests).
         """
@@ -290,8 +151,8 @@ class VaultTransferSink:
     async def validate(self, ref: str, kind: TransferKind) -> str:
         """Validate a link ref; return the opaque sink handle or raise to reject.
 
-        The handle is the canonical vault-relative path. Download validation is
-        stat-only (existence without a read); upload validation checks the
+        The handle is the canonical vault-relative path. Download validation
+        looks at the file without reading it; upload validation checks the
         destination is a note or an allowed attachment outside git submodules
         and nested repositories and not an ``index.md`` the server generates,
         and rejects existing files when overwrite protection is enabled.
@@ -319,35 +180,31 @@ class VaultTransferSink:
                 minted that can only fail when followed.
         """
         vault = self._vault()  # refuse to mint against a vault that is not there
-        if kind == "download" and _bundle_scope(ref) is not None:
-            # Before admission, so a closed scope is refused as a missing one.
+        scope = _bundle_scope(ref) if kind == "download" else None
+        if scope is not None:
+            # Before the scope is looked at, so that a closed one is refused
+            # as a missing one.
             self._refuse_bundle_export_off()
-        ref = _admit_ref(vault, ref, kind)
-        source_dir = self._config.source_dir
-        exts = self._config.content.attachment_extensions
-        if kind == "download":
-            scope = _bundle_scope(ref)
-            if scope is not None:
-                self._validate_bundle_scope(scope)
-                return ref
-            _validate_source(ref, source_dir, exts)
-        else:
-            destination = _validate_destination(ref, source_dir, exts)
-            try:
-                await asyncio.to_thread(vault.writer.check_target, ref, "ref")
-            except InvalidRequestError as exc:
-                raise _reject(str(exc)) from None
-            if self._config.write_protect_existing and is_regular_file(destination):
-                logger.info(
-                    "transfer_upload_refused_protected ref=%s setting=%s",
-                    ref,
-                    "MARKDOWN_VAULT_MCP_WRITE_PROTECT_EXISTING",
-                )
-                raise _reject(
-                    f"{ref} exists; upload links require a new path while this "
-                    "vault protects existing files from blind overwrites. "
-                    "Choose a new path."
-                )
+            return await self._validate_bundle_scope(vault, scope)
+        try:
+            if kind == "download":
+                return await asyncio.to_thread(vault.reader.check_file, ref)
+            ref = await asyncio.to_thread(vault.writer.check_target, ref, "ref")
+        except InvalidRequestError as exc:
+            raise _refused(exc, _VAULT_PATH_HINT) from None
+        if self._config.write_protect_existing and await asyncio.to_thread(
+            _file_exists, vault, ref
+        ):
+            logger.info(
+                "transfer_upload_refused_protected ref=%s setting=%s",
+                ref,
+                "MARKDOWN_VAULT_MCP_WRITE_PROTECT_EXISTING",
+            )
+            raise _reject(
+                f"{ref} exists; upload links require a new path while this "
+                "vault protects existing files from blind overwrites. "
+                "Choose a new path."
+            )
         return ref
 
     def _refuse_bundle_export_off(self) -> None:
@@ -366,23 +223,25 @@ class VaultTransferSink:
                 "individual notes instead."
             )
 
-    def _validate_bundle_scope(self, scope: str) -> None:
-        """Validate an admitted OKF-bundle download scope at link-creation time.
+    async def _validate_bundle_scope(self, vault: Vault, scope: str) -> str:
+        """Validate an OKF-bundle download scope at link-creation time.
 
         Args:
+            vault: The live vault.
             scope: ``""`` for the whole vault, else a folder subtree.
+
+        Returns:
+            The bundle ref around the folder's canonical spelling.
 
         Raises:
             ToolError: At INFO, if the scope escapes the vault or names a
                 folder that does not exist.
         """
-        if not scope:
-            return
-        folder = _inside(
-            scope, self._config.source_dir, note=False, hint=_BUNDLE_FOLDER_HINT
-        )
-        if not is_directory(folder):
-            raise _bundle_folder_missing(scope)
+        try:
+            scope = await asyncio.to_thread(vault.reader.check_folder, scope)
+        except InvalidRequestError as exc:
+            raise _refused(exc, _BUNDLE_FOLDER_HINT) from None
+        return f"{_OKF_BUNDLE_REF}:{scope}" if scope else _OKF_BUNDLE_REF
 
     def _resolve_vault(self) -> Vault:
         """Resolve the live vault, or signal a retryable 503 if it is torn down.
@@ -471,13 +330,14 @@ class VaultTransferSink:
                 rather than serving an empty archive.
         """
         vault = self._resolve_vault()
-        if scope and not is_directory((self._config.source_dir / scope).resolve()):
+        try:
+            result = await asyncio.to_thread(build_okf_bundle, vault, folder=scope)
+        except InvalidRequestError as exc:
+            # The scope was a folder of the vault when the link was made.
             logger.warning("transfer_download_bundle_folder_gone scope=%s", scope)
             raise TransferResourceGoneError(
                 f"bundle folder no longer available: {scope}"
-            )
-        try:
-            result = await asyncio.to_thread(build_okf_bundle, vault, folder=scope)
+            ) from exc
         except VaultUnavailableError as exc:
             logger.warning(
                 "transfer_download_bundle_unavailable scope=%s", scope or "(root)"

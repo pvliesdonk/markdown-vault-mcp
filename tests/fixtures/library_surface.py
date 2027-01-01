@@ -16,7 +16,6 @@ UNSUPPORTED_MEMBERS = {
     "GitWriteSettings.engines": "choosing an engine of one's own: #2011",
     "Vault.conventions": "#2020",
     "Vault.okf": "#2020",
-    "Vault.path_policy": "#2020",
 }
 
 #: Supported classes of which only some members are supported: the rest is the

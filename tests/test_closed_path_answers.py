@@ -125,6 +125,8 @@ _ROUTES: dict[str, Callable[[Vault, str, str], Any]] = {
     "read": lambda v, _s, p: v.reader.read(p),
     "read, section": lambda v, _s, p: v.reader.read(p, section="W"),
     "read_etag": lambda v, _s, p: v.reader.read_etag(p),
+    "check_file": lambda v, _s, p: v.reader.check_file(p),
+    "check_folder": lambda v, _s, p: v.reader.check_folder(p),
     "read_revision": lambda v, s, p: v.reader.read_revision(p, s),
     "read_revision, unknown": lambda v, _s, p: v.reader.read_revision(p, _NO_COMMIT),
     "read_attachment": lambda v, _s, p: v.reader.read_attachment(p),

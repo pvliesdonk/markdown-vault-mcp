@@ -402,7 +402,7 @@ class DocumentManager:
         if is_note(path):
             self._validate_path(path)
         else:
-            self._artifacts.validate_path(path)
+            self._artifacts.validate_link_target(path)
         self.refuse_folder_in_submodule(path, argument)
 
     def in_submodule(self, path: str) -> bool:
@@ -912,6 +912,41 @@ class DocumentManager:
         if is_note(path):
             return DocumentNotFoundError.note(path)
         return DocumentNotFoundError.attachment(path)
+
+    def require_file(self, path: str) -> None:
+        """Refuse a path with no note or allowed attachment at it, reading nothing.
+
+        Args:
+            path: Relative note or attachment path.
+
+        Raises:
+            InvalidRequestError: If *path* escapes the source directory, holds
+                a NUL byte, or has an extension not in the attachment
+                allowlist.
+            DocumentNotFoundError: If no regular file is at *path*.
+            OSError: If the file system refuses the check.
+        """
+        if is_note(path):
+            abs_path = self._validate_path(path)
+        else:
+            abs_path = self._artifacts.validate_link_target(path)
+        if not is_regular_file(abs_path):
+            raise self.missing_file(path)
+
+    def require_folder(self, folder: str) -> None:
+        """Refuse a path with no folder at it.
+
+        Args:
+            folder: Relative folder path.
+
+        Raises:
+            InvalidRequestError: If *folder* escapes the source directory or
+                holds a NUL byte.
+            DocumentNotFoundError: If no folder is at *folder*.
+            OSError: If the file system refuses the check.
+        """
+        if not is_directory(resolve_inside(folder, self._source_dir)):
+            raise DocumentNotFoundError.folder(folder)
 
     def attachment_size(self, path: str) -> int:
         """Return the on-disk byte size of an attachment without reading it.

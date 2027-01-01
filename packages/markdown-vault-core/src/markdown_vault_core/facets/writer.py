@@ -161,9 +161,9 @@ class WriterFacet:
         Raises:
             InvalidRequestError: If the vault does not serve *path*, or a
                 write there would be refused: the path leaves the vault, has an
-                extension that is not allowed, lies inside a git submodule or
-                nested repository, or names an ``index.md`` the server
-                generates.
+                extension that is not allowed, for a symbolic link also that
+                of its target, lies inside a git submodule or nested
+                repository, or names an ``index.md`` the server generates.
         """
         path = self._paths.admit_write(path)
         self._doc_mgr.check_write_target(path, argument)

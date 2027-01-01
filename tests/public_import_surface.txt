@@ -345,6 +345,11 @@ OkfAuditReport.total_notes: int
 OkfAuditReport.unknown_status: OkfFinding
 OkfAuditReport.unparseable_frontmatter: OkfFinding
 OkfAuditReport.wikilink_files: OkfFinding
+OkfBundleResult
+OkfBundleResult.attachments: int
+OkfBundleResult.data: bytes
+OkfBundleResult.excluded: int
+OkfBundleResult.notes: int
 OkfConvertResult
 OkfConvertResult.files_changed: int
 OkfConvertResult.links_converted: int
@@ -452,6 +457,8 @@ ReadOnlyError(MarkdownMCPError)
 ReaderFacet
 ReaderFacet.aggregate_documents(spec: NoteQuery, grouping: NoteGrouping) -> NoteAggregate
 ReaderFacet.attachment_size(path: str) -> int
+ReaderFacet.check_file(path: str) -> str
+ReaderFacet.check_folder(folder: str) -> str
 ReaderFacet.count_documents_matching(spec: NoteQuery) -> NoteCount
 ReaderFacet.find_citing_notes(resource: str) -> dict[str, Any]
 ReaderFacet.get_context(path: str, *, similar_limit: int = 5, link_limit: int = 10) -> NoteContext
@@ -722,7 +729,9 @@ WriterFacet.refuse_generated_listing(path: str, argument: str = 'path') -> None
 WriterFacet.rename(old_path: str, new_path: str, if_match: str | None = None, *, update_links: bool = False, tolerate_link_rewrites: bool = False) -> RenameResult
 WriterFacet.write(path: str, content: str, frontmatter: dict[str, Any] | None = None, if_match: str | None = None, *, report_unresolved_links: bool = False) -> WriteResult
 WriterFacet.write_attachment(path: str, content: bytes, if_match: str | None = None) -> WriteResult
+build_okf_bundle(vault: Vault, *, folder: str = '') -> OkfBundleResult
 change_author(*, name: str | None = None, email: str | None = None) -> Iterator[None]
 get_embedding_provider(settings: EmbeddingProviderSettings | None = None) -> EmbeddingProvider
 get_summarizer(settings: SummarizerSettings) -> Summarizer
 import_embeddings(source: EmbeddingSource, *, source_dir: Path, settings: VaultSettings, embedding_provider: EmbeddingProvider | None, chunk_strategy: str | ChunkStrategy = 'heading', dry_run: bool = False) -> EmbeddingImportReport
+is_note(path: str) -> bool

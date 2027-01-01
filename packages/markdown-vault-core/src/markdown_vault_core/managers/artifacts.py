@@ -12,11 +12,7 @@ artifact writes serialising against note writes, and would leave
 Deliberately a plain class, not a Protocol. The seams in
 :mod:`markdown_vault_core.interfaces` earned theirs because several consumers
 wanted different subsets and a backend swap was a documented need; this has one
-implementation and one consumer. The one caller that might motivate an
-interface — ``VaultTransferSink`` — cannot hold a vault-owned object at all,
-since it validates at link-mint time from a ``ProjectConfig`` before any vault
-is resolved; it is served by the pure predicates in
-:mod:`markdown_vault_core.utils.content_kind` instead.
+implementation and one consumer.
 
 :meth:`unlink` and :meth:`move` return paths and fire nothing. In ``delete``
 and ``rename`` the manager fires one callback after the branch closes, for
@@ -196,6 +192,28 @@ class ArtifactStore:
         self.check_path(path)
         return resolve_inside(path, self._source_dir)
 
+    def validate_link_target(self, path: str) -> Path:
+        """Validate a path as :meth:`validate_path` does, and what it points at.
+
+        For the checks made before a read or a write. A symbolic link is
+        judged by its own name and by its target's, so ``link.pdf`` to
+        ``target.bin`` is refused where only ``pdf`` is allowed. The reads and
+        writes themselves judge the name alone (#1240).
+
+        Args:
+            path: Relative artifact path.
+
+        Returns:
+            The resolved absolute path.
+
+        Raises:
+            InvalidRequestError: If :meth:`validate_path` refuses *path*, or
+                it resolves to a file whose extension is not in the allowlist.
+        """
+        abs_path = self.validate_path(path)
+        self._check_extension(path, artifact_suffix(abs_path))
+        return abs_path
+
     def check_path(self, path: str) -> None:
         """Refuse what :meth:`validate_path` refuses from *path*'s spelling alone.
 
@@ -211,8 +229,12 @@ class ArtifactStore:
                 f"Path ends with '.md' — use the note read/write methods "
                 f"instead: {path}"
             )
+        self._check_extension(path, artifact_suffix(path))
+        reject_nul(path)  # refused by validate_path's traversal guard (#1636)
+
+    def _check_extension(self, path: str, suffix: str) -> None:
+        """Refuse *path* when *suffix* is not in the allowlist."""
         exts = self.extensions()
-        suffix = artifact_suffix(path)
         if not is_allowed_artifact_suffix(suffix, exts):
             allowed_str = ", ".join(f".{e}" for e in sorted(exts))
             logger.info(
@@ -225,7 +247,6 @@ class ArtifactStore:
                 f"Extension '.{suffix}' is not in the attachment allowlist, so "
                 f"this server does not serve it. Allowed: {allowed_str}."
             )
-        reject_nul(path)  # refused by validate_path's traversal guard (#1636)
 
     def size(self, path: str) -> int:
         """Return the on-disk byte size of an artifact without reading it.

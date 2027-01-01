@@ -6,9 +6,10 @@ and generic tools live in ``_transfer_routes``, ``_transfer_store`` and
 directly, covering the note/attachment split, path validation, and the failure
 paths the old in-memory subsystem's tests covered.
 
-The sink hands the vault's own work to ``asyncio.to_thread``, so a test that
-gets that far is medium and uses a real writable vault. What the sink decides
-before that is tested small, with ``pathless``.
+The vault decides whether a ref is acceptable, and the sink asks it on a
+thread, so those tests are medium and use a real writable vault, one for each
+answer the sink passes on. Which paths the vault refuses is tested in
+``test_reader_path_checks.py`` and ``test_facet_writer.py``.
 """
 
 from __future__ import annotations
@@ -17,13 +18,11 @@ import contextlib
 import logging
 import os
 from dataclasses import replace
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from fastmcp.exceptions import ToolError
 
-from markdown_vault_core._path_policy import PathPolicy
 from markdown_vault_core.exceptions import InvalidRequestError
 from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
 from markdown_vault_core.vault import Vault
@@ -41,6 +40,8 @@ from tests.fixtures.git import make_superproject
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+    from markdown_vault_mcp._transfer_contract import TransferKind
 
 _PNG = b"\x89PNG\r\n\x1a\nDATA"
 
@@ -86,21 +87,6 @@ def sink(config: ProjectConfig, vault: Vault) -> VaultTransferSink:
     return VaultTransferSink(config, vault_provider=lambda: vault)
 
 
-def _pathless_sink(config: ProjectConfig) -> VaultTransferSink:
-    """A sink over a vault that only admits paths.
-
-    Enough for every outcome the sink decides before it hands the vault work
-    on a thread, which is where a test stops being small.
-    """
-    vault = SimpleNamespace(path_policy=PathPolicy(config.source_dir))
-    return VaultTransferSink(config, vault_provider=lambda: cast("Vault", vault))
-
-
-@pytest.fixture
-def pathless(absent_dir: Path) -> VaultTransferSink:
-    return _pathless_sink(_config(absent_dir))
-
-
 # --- validate -------------------------------------------------------------
 
 
@@ -122,39 +108,39 @@ async def test_validate_download_attachment(sink: VaultTransferSink) -> None:
     assert await sink.validate("pic.png", "download") == "pic.png"
 
 
-@pytest.mark.small
+@pytest.mark.medium
 async def test_validate_download_missing_note_raises(
-    pathless: VaultTransferSink,
+    sink: VaultTransferSink,
 ) -> None:
     with _rejected("not found.*search or list_documents"):
-        await pathless.validate("ghost.md", "download")
-
-
-@pytest.mark.small
-async def test_validate_download_traversal_raises(pathless: VaultTransferSink) -> None:
-    with _rejected(r"traversal.*relative to the vault root"):
-        await pathless.validate("/secret.png", "download")
-
-
-@pytest.mark.small
-async def test_validate_download_missing_attachment_raises(
-    pathless: VaultTransferSink,
-) -> None:
-    # A non-.md path that does not exist is rejected as not found, not for its
-    # extension, and the text names the listing that includes attachments.
-    with _rejected(r"not found.*include_attachments"):
-        await pathless.validate("evil.exe", "download")
+        await sink.validate("ghost.md", "download")
 
 
 @pytest.mark.medium
-async def test_validate_download_existing_bad_extension_raises(
-    sink: VaultTransferSink, source_dir: Path
+async def test_validate_download_traversal_raises(sink: VaultTransferSink) -> None:
+    with _rejected(r"traversal.*relative to the vault root"):
+        await sink.validate("/secret.png", "download")
+
+
+@pytest.mark.medium
+async def test_validate_download_missing_attachment_raises(
+    sink: VaultTransferSink,
 ) -> None:
-    # An existing non-.md file whose extension is not allowed is rejected on the
-    # extension check (a path distinct from the missing-file rejection).
-    (source_dir / "data.bin").write_bytes(b"x")
-    with _rejected(r"extension"):
-        await sink.validate("data.bin", "download")
+    # The text names the listing that includes attachments.
+    with _rejected(r"not found.*include_attachments"):
+        await sink.validate("ghost.png", "download")
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("kind", ["download", "upload"])
+async def test_validate_bad_extension_raises(
+    sink: VaultTransferSink, caplog: pytest.LogCaptureFixture, kind: TransferKind
+) -> None:
+    allowed = "'.pdf' is not in the attachment allowlist.*Allowed: .png.$"
+    with caplog.at_level(logging.INFO), _rejected(allowed):
+        await sink.validate("report.pdf", kind)
+    # The operator's setting goes in the log, not the model's text (#1639).
+    assert "MARKDOWN_VAULT_MCP_ATTACHMENT_EXTENSIONS" in caplog.text
 
 
 @pytest.mark.medium
@@ -210,20 +196,10 @@ async def test_upload_overwrites_with_operator_opt_out(
         vault.close()
 
 
-@pytest.mark.small
-async def test_validate_upload_traversal_raises(pathless: VaultTransferSink) -> None:
+@pytest.mark.medium
+async def test_validate_upload_traversal_raises(sink: VaultTransferSink) -> None:
     with _rejected(r"traversal.*relative to the vault root"):
-        await pathless.validate("/evil.png", "upload")
-
-
-@pytest.mark.small
-async def test_validate_upload_bad_extension_raises(
-    pathless: VaultTransferSink, caplog: pytest.LogCaptureFixture
-) -> None:
-    with caplog.at_level(logging.INFO), _rejected("extension"):
-        await pathless.validate("report.pdf", "upload")
-    # The operator's setting goes in the log, not the model's text (#1639).
-    assert "MARKDOWN_VAULT_MCP_ATTACHMENT_EXTENSIONS" in caplog.text
+        await sink.validate("/evil.png", "upload")
 
 
 @pytest.mark.medium
@@ -410,9 +386,9 @@ async def test_write_vault_unavailable_raises_503(absent_dir: Path) -> None:
 # --- OKF bundle download ref (#963) ---------------------------------------
 
 
-@pytest.mark.small
-async def test_validate_bundle_ref_whole_vault(pathless: VaultTransferSink) -> None:
-    assert await pathless.validate("okf-bundle", "download") == "okf-bundle"
+@pytest.mark.medium
+async def test_validate_bundle_ref_whole_vault(sink: VaultTransferSink) -> None:
+    assert await sink.validate("okf-bundle", "download") == "okf-bundle"
 
 
 @pytest.mark.medium
@@ -423,25 +399,27 @@ async def test_validate_bundle_ref_folder(
     assert await sink.validate("okf-bundle:guides", "download") == "okf-bundle:guides"
 
 
-@pytest.mark.small
+@pytest.mark.medium
 async def test_validate_bundle_missing_folder_raises(
-    pathless: VaultTransferSink,
+    sink: VaultTransferSink,
 ) -> None:
     with _rejected(r"not found"):
-        await pathless.validate("okf-bundle:nope", "download")
+        await sink.validate("okf-bundle:nope", "download")
 
 
-@pytest.mark.small
-async def test_validate_bundle_traversal_raises(pathless: VaultTransferSink) -> None:
+@pytest.mark.medium
+async def test_validate_bundle_traversal_raises(sink: VaultTransferSink) -> None:
     with _rejected(r"'\.\.' segment.*list_folders"):
-        await pathless.validate("okf-bundle:../secret", "download")
+        await sink.validate("okf-bundle:../secret", "download")
 
 
 @pytest.mark.small
 async def test_validate_bundle_rejected_when_okf_off(
     absent_dir: Path,
 ) -> None:
-    sink = _pathless_sink(_config(absent_dir, okf_mode="off"))
+    config = _config(absent_dir, okf_mode="off")
+    # Refused before the vault is asked about the folder.
+    sink = VaultTransferSink(config, vault_provider=lambda: cast("Vault", object()))
     with pytest.raises(ToolError, match="not enabled") as exc:
         await sink.validate("okf-bundle", "download")
     assert exc.value.log_level == logging.INFO
@@ -461,14 +439,14 @@ async def test_read_bundle_serves_zip(sink: VaultTransferSink) -> None:
     assert "note.md" in names
 
 
-@pytest.mark.small
+@pytest.mark.medium
 async def test_read_bundle_missing_folder_raises_gone(
-    pathless: VaultTransferSink,
+    sink: VaultTransferSink,
 ) -> None:
     # A folder scope valid at mint time but deleted before the one-time download
     # yields 410 (matching the single-file path), not an empty zip.
     with pytest.raises(TransferResourceGoneError) as exc:
-        await pathless.read("okf-bundle:vanished")
+        await sink.read("okf-bundle:vanished")
     assert exc.value.status_code == 410
 
 

@@ -22,9 +22,9 @@ if TYPE_CHECKING:
 
 from fastmcp import FastMCP
 
-from markdown_vault_core import InvalidRequestError
+from markdown_vault_core import InvalidRequestError, is_note
 from markdown_vault_core.scanner import parse_frontmatter
-from markdown_vault_core.utils import is_note, resolve_inside
+from markdown_vault_core.utils import resolve_inside
 from markdown_vault_mcp._files import is_directory, is_regular_file, read_text_utf8
 
 from ._icons import _TOOL_ICONS

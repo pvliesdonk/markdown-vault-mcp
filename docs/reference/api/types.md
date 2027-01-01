@@ -87,6 +87,8 @@ from markdown_vault_core import NoteContent, GroupedResult, SectionHit, NoteCont
 ::: markdown_vault_core.AttachmentContent
 
 ::: markdown_vault_core.AttachmentInfo
+
+::: markdown_vault_core.is_note
 <!-- vale on -->
 
 ## Git Types

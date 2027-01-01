@@ -23,9 +23,8 @@ fixed or invented to make it conform, and conformance gaps are reported by
 could not read every folder in scope, or a member that cannot be read,
 refuses the export rather than leaving files out.
 
-It is served through ``create_download_link`` (``_transfer_links``) via an
-``okf-bundle`` download ref (:class:`~markdown_vault_mcp._transfer_sink.VaultTransferSink`), not
-a bespoke tool.
+The server serves it through ``create_download_link``, as an ``okf-bundle``
+download ref rather than a tool of its own.
 """
 
 from __future__ import annotations
@@ -142,6 +141,10 @@ def build_okf_bundle(vault: Vault, *, folder: str = "") -> OkfBundleResult:
         An :class:`OkfBundleResult` with the zip bytes and per-kind counts.
 
     Raises:
+        InvalidRequestError: If *folder* leaves the vault.
+        DocumentNotFoundError: If no folder is at *folder*, or the vault does
+            not serve it. A folder with nothing to export gives an empty
+            archive.
         VaultUnavailableError: If the store could not read every folder in
             scope, or a member could not be read: part of the bundle is
             unavailable, and an archive without it would claim less exists.
@@ -150,6 +153,7 @@ def build_okf_bundle(vault: Vault, *, folder: str = "") -> OkfBundleResult:
         Members are read raw from disk rather than through the note-read cap,
         so a large note exports in full. The build never writes to the vault.
     """
+    folder = vault.reader.check_folder(folder)
     entries = vault.reader.list_served_content(folder=folder or None)
     if entries is None:
         where = f"folder {folder!r}" if folder else "the whole vault"

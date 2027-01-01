@@ -964,15 +964,6 @@ class Vault:
     # ------------------------------------------------------------------
 
     @property
-    def path_policy(self) -> PathPolicy:
-        """The policy that admits every client-supplied vault path (#2605).
-
-        The facets call it on each path argument; a client route that takes a
-        path without a facet, such as a transfer link, calls it the same way.
-        """
-        return self._path_policy
-
-    @property
     def reader(self) -> ReaderFacet:
         """Read-only facet: search, read, list, toc, similar, stats, history."""
         return self._reader_facet

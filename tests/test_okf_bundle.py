@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from markdown_vault_core.exceptions import DocumentNotFoundError, VaultUnavailableError
 from markdown_vault_core.okf_bundle import _safe_abs, build_okf_bundle
 from markdown_vault_core.vault import Vault
 from markdown_vault_mcp.config import ProjectConfig
@@ -110,10 +111,26 @@ def test_bundle_preserves_frontmatter_and_nonconformant(vault: Vault):
 def test_bundle_folder_scope(vault: Vault):
     members = _members(build_okf_bundle(vault, folder="guides").data)
     assert members == {"guides/one.md"}
-    scoped = build_okf_bundle(vault, folder=".hidden")
-    assert not _members(scoped.data)
-    # No dot path is listed at all (#2602), so none is in scope to skip.
-    assert scoped.excluded == 0
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("folder", ["nowhere", ".hidden"])
+def test_bundle_of_a_folder_that_is_not_served_is_refused(vault: Vault, folder: str):
+    with pytest.raises(DocumentNotFoundError, match="Folder not found"):
+        build_okf_bundle(vault, folder=folder)
+
+
+@pytest.mark.medium
+def test_bundle_of_a_vault_that_is_away_is_unavailable_not_missing(vault: Vault):
+    vault.source_dir.rename(vault.source_dir.with_name("unmounted"))
+    with pytest.raises(VaultUnavailableError, match="could not be read"):
+        build_okf_bundle(vault)
+
+
+@pytest.mark.medium
+def test_bundle_of_an_empty_folder_is_empty(vault: Vault):
+    (vault.source_dir / "empty").mkdir()
+    assert not _members(build_okf_bundle(vault, folder="empty").data)
 
 
 @pytest.mark.medium
