@@ -1067,10 +1067,6 @@ class TestParseFrontmatter:
                 "---\na: !!float ''\n---\n",
                 "a value does not fit its type tag, such as a !!timestamp that is no date",
             ),
-            (
-                '{\n"a": ' + "[" * 100_000 + "]" * 100_000 + "\n}\n",
-                "the block is nested too deeply",
-            ),
         ],
         ids=[
             "mark",
@@ -1080,7 +1076,6 @@ class TestParseFrontmatter:
             "json",
             "timestamp",
             "empty float",
-            "deep json",
         ],
     )
     def test_the_reason_is_one_line_that_says_where(
@@ -1096,6 +1091,23 @@ class TestParseFrontmatter:
         with pytest.raises(yaml.YAMLError) as excinfo:
             parse_frontmatter(block)
         assert frontmatter_error_reason(excinfo.value) == reason
+
+    def test_a_block_nested_too_deeply_has_a_reason(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#3284: how deep the reader gets depends on the machine's stack."""
+        from markdown_vault_core.scanner import (
+            MalformedFrontmatterError,
+            parse_frontmatter,
+        )
+
+        def too_deep(*_args: object, **_kwargs: object) -> None:
+            raise RecursionError
+
+        monkeypatch.setattr("frontmatter.default_handlers.json.loads", too_deep)
+
+        with pytest.raises(MalformedFrontmatterError, match="nested too deeply"):
+            parse_frontmatter('{\n"a": [[1]]\n}\n')
 
     def test_malformed_yaml_still_raises_the_yaml_error_itself(self) -> None:
 
