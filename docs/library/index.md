@@ -17,7 +17,7 @@ The library needs Python 3.11 or newer. The plain package searches by keyword. [
 
 ## Use it
 
-Replace `/path/to/vault` with a folder that holds Markdown files. The example adds one note to it, `ideas/from-python.md`.
+Replace `/path/to/vault` with a folder that holds Markdown files. The example adds one note to it, `ideas/from-python.md`, so use a copy of your notes if you only want to try it.
 
 ```python { .run data-expect="found" }
 from pathlib import Path
@@ -41,7 +41,8 @@ vault.writer.write("ideas/from-python.md", "# From Python\n\nMy first scripted n
 vault.index.wait_for_drain(timeout=60)
 
 found = vault.reader.search("scripted")
-print(vault.reader.read("ideas/from-python.md").content)
+print(f"Found {found[0].path}")
+print(vault.reader.read(found[0].path).content)
 
 vault.close()
 ```
