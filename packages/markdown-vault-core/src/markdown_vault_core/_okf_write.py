@@ -5,7 +5,7 @@ writes, attributing it to the authenticated identity, and keeps ``verified`` as
 history (OKF 0.3 §5.3; #2405).
 The server reads that identity from the MCP request, so it is
 resolvable only inside a tool handler — but the write path runs deep under
-``asyncio.to_thread``. The actor (and a *suppress* flag for ``okf_verify``, which
+``asyncio.to_thread``. The actor (and a *suppress* flag for a recorded review, which
 records a verification and must not restamp ``generated``) therefore travel via
 a contextvar: ``asyncio.to_thread`` copies the current context into its worker, so
 a value set around the ``to_thread`` call is visible to the enricher. This mirrors
@@ -91,8 +91,9 @@ class OkfWriteIntent:
 
     Attributes:
         actor: The provenance actor to stamp (``human:<subject>`` or a tool actor).
-        suppress: When ``True`` the enricher is a no-op — used by ``okf_verify``,
-            which records a verification and must not restamp ``generated``.
+        suppress: When ``True`` the enricher is a no-op, for a write that must not
+            restamp ``generated``: a recorded review, a migration transform or
+            the upkeep of ``index.md`` and ``log.md``.
     """
 
     actor: str
@@ -123,7 +124,7 @@ def okf_write_suppressed() -> Iterator[None]:
     """Bind a suppressing intent so the enricher is a no-op for the duration.
 
     For writes that must not restamp ``generated`` — the one-shot migration
-    transforms (mechanical rewrites) and ``okf_verify`` (a verification, not a
+    transforms (mechanical rewrites) and a recorded review (a verification, not a
     generation; OKF 0.3 §5.2). Enter it **before** the ``asyncio.to_thread``
     write call.
     """
@@ -196,7 +197,7 @@ def build_okf_write_enrich(
     whatever the declaration says, #2487), stamps ``generated`` provenance and
     carries the stored note's ``verified`` across in place of the written
     text's — unless the current request carries a suppressing
-    :class:`OkfWriteIntent` (``okf_verify``). A concept is a non-reserved
+    :class:`OkfWriteIntent`. A concept is a non-reserved
     ``.md`` file whose written frontmatter has a non-empty ``type`` (OKF 0.3
     §3.2); every other file, reserved ones and files whose block does not
     parse included, is returned as given (#2486).

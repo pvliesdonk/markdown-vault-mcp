@@ -107,6 +107,23 @@ path before doing the work that leads up to it, such as a download, call
       filters: ["!^_[^_]"]
 <!-- vale on -->
 
+### Recording a human review
+
+`okf_record_review` adds a person's review to a note's `verified` list, which raises the note's trust tier to `human-reviewed`. Pass the `etag` of the text the person read:
+
+```python { .fragment }
+note = vault.reader.read("guides/playbook.md")
+print(note.content)  # let a person read it and confirm
+review = vault.writer.okf_record_review(note.path, etag=note.etag, reviewer="alice")
+print(f"Recorded {review.verifier}")  # human:alice
+```
+
+- **Your program vouches for the review.** The library asks nobody and can't tell whether a person looked. Call it only after a person confirmed.
+- **It records a review of the text that was read.** If the note changed since, it raises `ConcurrentModificationError` and writes nothing.
+- **It isn't a content change.** `generated` stays as it is, also on a vault that stamps its writes, so the review counts for the current text.
+
+[Recording a human review](../../use/okf.md#recording-a-human-review) describes the server's tool for this, which asks the person itself, and when a note doesn't reach the tier.
+
 ### Repairing an OKF log
 
 Versions 4.1.0 and 4.2.0-rc.0 could repeat the frontmatter block at the start of a `log.md`. `okf_preview_log_repair` shows the exact text a repair would remove, and `okf_apply_log_repair` removes it:

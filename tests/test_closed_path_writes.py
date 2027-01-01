@@ -104,6 +104,9 @@ _WRITES: dict[str, Callable[[Vault, str], Any]] = {
     "okf_apply_log_repair": lambda v, f: v.writer.okf_apply_log_repair(
         f"{f}/log.md", etag="x"
     ),
+    "okf_record_review": lambda v, f: v.writer.okf_record_review(
+        f"{f}/x.md", etag="x", reviewer="alice"
+    ),
     "okf_convert_links": lambda v, f: v.writer.okf_convert_links(folder=f),
     "okf_generate_index": lambda v, f: v.writer.okf_generate_index(folder=f),
     "okf_seed_log": lambda v, f: v.writer.okf_seed_log(folder=f),
