@@ -18,7 +18,7 @@ This module replaces both reads with a single resolution at the tool edge:
   Reading the request is the server's part, done once in
   :func:`markdown_vault_mcp._subject.resolve_mcp_principal`: this module
   belongs to the library, which never imports the server or its framework
-  (``docs/design/library-north-star.md``, #2018).
+  (``docs/design/design.md``, "Write identity", #2018).
 - :func:`bound_principal` / :func:`current_principal` carry the resolved value
   across ``asyncio.to_thread`` on a contextvar (the same pattern as
   ``_okf_write``'s intent), and

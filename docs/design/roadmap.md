@@ -211,8 +211,9 @@ version drops it, leaving shared protocol definitions ([#2015][2015]).
 a library free of FastMCP, `markdown-vault-mcp` as the server, and a remote
 client, all at one version with exact pins ([#2540][2540] records the names).
 This serves the end state in the [library north star](library-north-star.md).
-It needs release support for several distributions ([#3186][3186]), import independence
-(including [#2016][2016]) and a CLI whose local and remote paths are separate.
+It needs release support for several distributions ([#3186][3186]), import
+independence (including [#2016][2016]) and a CLI whose local and remote paths
+are separate.
 [Refinement #1472][1472] turned that into features under
 [epic #1471][1471]; GitHub holds them and their dependencies.
 
@@ -1777,7 +1778,7 @@ boundary far from the plan:
 - **One shape, two rules.** MCP payloads are the library's dataclasses, so
   one edit changes two surfaces under two compatibility rules.
 
-`derived` — The library north star ([#2540][2540]) was scoped to cover:
+`derived` — The library north star ([#2540][2540]) covers:
 - the Python caller surface;
 - packaging and distributions;
 - the CLI and client;
@@ -1812,7 +1813,7 @@ mcpb bundle points there (`release.yml`).
 built, generalized to a set of distributions released together, and settles
 those reversals in its rediscussion. The vision and
 [release-migration.md](release-migration.md) then become historical. It meets
-the library's packaging at the `==` pins between distributions.
+the library north star at the `==` pins between distributions.
 
 `stated` — On vault views: "The visual surface does not have an actual
 *vision*.  It has been created ad-hoc. The North star may just indicate there
@@ -2144,8 +2145,8 @@ recorded on [#2540][2540]). On the package:
 
 On the library: its name and import package, no shims for the old imports, a
 server that uses only the public surface, a declared list as the only
-compatibility promise, and the MCP surface's rule. [#2540][2540] records
-them.
+compatibility promise, and the MCP surface's rule. The
+[library north star](library-north-star.md) states them.
 
 `derived` — This settles the order the 29 November entry left open, with the
 library before release; documentation ([#2557][2557]) comes last. The split now
@@ -2198,6 +2199,12 @@ five adopted north stars follow in the same stack ([#3292][3292]), each
 talked through with the owner before it is drafted. The documentation north
 star ([#2557][2557]) waits for the rules, so that it does not copy the old
 shape.
+
+`derived` — The rewritten library north star no longer states the library's
+name and package, the end of the old imports, the declared list, the pins
+between distributions or the MCP surface's rule, as the earlier entries say it
+does. [#2540][2540] records those decisions, and `AGENTS.md` holds the rule for
+the MCP surface.
 
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859
