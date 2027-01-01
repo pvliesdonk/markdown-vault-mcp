@@ -3005,8 +3005,7 @@ package root shrank to a docstring and <code>__version__</code>, matching the sh
 template's minimal-skeleton convention
 (<a href="https://github.com/pvliesdonk/markdown-vault-mcp/issues/903">#903</a>,
 <a href="https://github.com/pvliesdonk/markdown-vault-mcp/pull/912">#912</a>). Import
-from the owning submodule instead: <code>from markdown_vault_mcp.vault import
-Vault</code>, <code>from markdown_vault_mcp.config import ProjectConfig</code>, and so on.
+from the owning submodule instead: <code>from markdown_vault_mcp.vault import Vault</code>, <code>from markdown_vault_mcp.config import ProjectConfig</code>, and so on.
 See the <a href="https://github.com/pvliesdonk/markdown-vault-mcp/blob/main/docs/design/module-map.md">source layout</a>
 for which submodule owns which name.</p>
 <p>This is a breaking change to the public library interface under this
@@ -3086,8 +3085,7 @@ Vault content may only ever advise, never authorize.</p>
   <code>off</code> hides the tool
   (<a href="https://github.com/pvliesdonk/markdown-vault-mcp/issues/990">#990</a>,
   <a href="https://github.com/pvliesdonk/markdown-vault-mcp/pull/1004">#1004</a>).</li>
-<li><strong>Ranking downweights</strong>, active only on a declared bundle: <code>status:
-  deprecated</code> scores at 0.5x, a stale note (past <code>stale_after</code>) at 0.75x,
+<li><strong>Ranking downweights</strong>, active only on a declared bundle: <code>status: deprecated</code> scores at 0.5x, a stale note (past <code>stale_after</code>) at 0.75x,
   and the reserved <code>index.md</code>/<code>log.md</code> files at 0.5x, applied across
   keyword, semantic, and hybrid search alike
   (<a href="https://github.com/pvliesdonk/markdown-vault-mcp/issues/965">#965</a>,
@@ -3165,8 +3163,7 @@ per-folder rank multiplier, longest-prefix-wins), and <code>FTS_WEIGHTS</code>
 <code>content</code>, and <code>summary</code>). All five default to an exact no-op: nothing
 changes for a vault that sets none of them.</p>
 <p>Two long-standing search gaps close alongside it. Keyword and hybrid search
-previously returned nothing for a hyphenated query term (<code>File-back Ingest
-Lint</code>) because FTS5 parses an unquoted hyphen as an operator, silently
+previously returned nothing for a hyphenated query term (<code>File-back Ingest Lint</code>) because FTS5 parses an unquoted hyphen as an operator, silently
 swallowed to an empty result, reported by
 <a href="https://github.com/vomos-ua">@vomos-ua</a>
 (<a href="https://github.com/pvliesdonk/markdown-vault-mcp/issues/866">#866</a>,

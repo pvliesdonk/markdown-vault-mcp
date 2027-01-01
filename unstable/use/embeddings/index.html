@@ -4090,8 +4090,7 @@ covers zero-byte files, notes that are nothing but frontmatter, and notes
 whose body is only whitespace. These notes hold no text to embed, so they
 carry no semantic signal either way.</p>
 <p>The server skips these notes deliberately. Embedding providers reject an empty
-input string with HTTP 400 (Voyage reports <code>Input cannot contain empty strings
-or empty lists</code>), and the rejection fails the whole request, so a single
+input string with HTTP 400 (Voyage reports <code>Input cannot contain empty strings or empty lists</code>), and the rejection fails the whole request, so a single
 body-less note used to stop a batch of unrelated notes from being embedded as
 well. On version 3.1.0 it could hold the entire index stale until the file was
 excluded. See issue <a href="https://github.com/pvliesdonk/markdown-vault-mcp/issues/1087">#1087</a>.</p>

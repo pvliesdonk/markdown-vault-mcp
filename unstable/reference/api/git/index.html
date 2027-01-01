@@ -5167,8 +5167,7 @@ writes are paused and the deferred-commit queue is drained (best-effort,
 time-bounded) so a write that landed just before the pull is committed
 first and the merge runs on a clean tree (#571). Skipped under
 <code>dry_run</code> (which only fetches and never touches the working tree).</p>
-<p>Divergent history is detected before the merge (<code>git merge-base
---is-ancestor</code>, #1292) and is integrated away from the served
+<p>Divergent history is detected before the merge (<code>git merge-base --is-ancestor</code>, #1292) and is integrated away from the served
 files (:meth:<code>_integrate_diverged</code>): with no conflict the pull
 records one merge revision, moves the vault to it in one step and
 reports <code>"merged"</code>.  Where the two conflict, the same merge

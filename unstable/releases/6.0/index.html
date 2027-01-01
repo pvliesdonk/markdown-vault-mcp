@@ -2966,8 +2966,7 @@ was about one risk: "Changing embedding storage risks unnecessary paid
 re-embedding or loss of usable state when an upgrade, import or recovery is
 interrupted."</p>
 <ul>
-<li><strong>Moving between stores.</strong> <code>markdown-vault-mcp embeddings import --from
-  numpy|sqlite|postgres</code> copies vectors from another store into the
+<li><strong>Moving between stores.</strong> <code>markdown-vault-mcp embeddings import --from numpy|sqlite|postgres</code> copies vectors from another store into the
   configured one, in any direction, and embeds only what the source lacks.
   <code>--dry-run</code> reports what it would copy and embed without writing or
   calling the provider. It reads the source only, and it refuses, with one

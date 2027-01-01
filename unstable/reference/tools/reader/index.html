@@ -3356,8 +3356,7 @@ empty {} when section= is provided; call read(path) without
 section= to get the full document's frontmatter),
 <code>modified_at</code> (Unix timestamp), etag (SHA-256 hex str or null), and
 <code>frontmatter_error</code> (str or null): why the note's frontmatter block
-could not be read, such as <code>"line 2: mapping values are not allowed
-in this context"</code>. content then still holds the whole file, block
+could not be read, such as <code>"line 2: mapping values are not allowed in this context"</code>. content then still holds the whole file, block
 included, frontmatter is empty, and there is no 'okf' dict.
 On an active OKF bundle, whole-document reads also carry
 an 'okf' dict (type, status, stale, <code>trust_tier</code> for recorded review

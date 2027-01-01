@@ -3178,8 +3178,7 @@ never blocks: the cut may still be intentional.</p>
 <ol>
 <li><strong>Trunk carries unfinished work</strong> that the release must exclude. The
    branch is cut from the last quiescent commit behind the head, release
-   candidates are cut there while fixes land, and a plain <code>channel:
-   stable</code> dispatch promotes the final <code>X.Y.Z</code>.</li>
+   candidates are cut there while fixes land, and a plain <code>channel: stable</code> dispatch promotes the final <code>X.Y.Z</code>.</li>
 <li><strong>A shipped release needs a patch</strong> while <code>main</code> has moved on. The
    branch can be created retroactively from the release tag, so no branch
    needs to exist in advance of the need.</li>

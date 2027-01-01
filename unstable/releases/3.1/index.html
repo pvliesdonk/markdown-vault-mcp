@@ -2980,8 +2980,7 @@ foundation, and two new tools landed.</p>
 <h3 id="vaultconfig-is-now-projectconfig-with-no-alias"><code>VaultConfig</code> is now <code>ProjectConfig</code>, with no alias<a class="headerlink" href="#vaultconfig-is-now-projectconfig-with-no-alias" title="Permanent link">&para;</a></h3>
 <p>The configuration dataclass was renamed from <code>VaultConfig</code> to <code>ProjectConfig</code>
 (<a href="https://github.com/pvliesdonk/markdown-vault-mcp/issues/767">#767</a>). No
-back-compatible alias was kept, so <code>from markdown_vault_mcp.config import
-VaultConfig</code> now raises <code>ImportError</code>. Only Python API consumers are affected.
+back-compatible alias was kept, so <code>from markdown_vault_mcp.config import VaultConfig</code> now raises <code>ImportError</code>. Only Python API consumers are affected.
 Environment variables, MCP tools and the CLI are unchanged.</p>
 <p>The rename was forced by an upstream template gate,
 <code>tests/test_config_wizard_drift.py</code>, which hard-imports <code>ProjectConfig</code> and
