@@ -898,6 +898,69 @@ class ReaderFacet:
         )
         return self._doc_mgr.read_etag(path)
 
+    def check_file(self, path: str) -> str:
+        """Check that a note or attachment is at *path* and could be read.
+
+        For a caller that has work to do before it reads, such as handing out
+        a link to the file. It looks at the path and reads nothing, so it
+        costs the same for a file of any size. The counterpart for a write is
+        :meth:`WriterFacet.check_target`.
+
+        Args:
+            path: Vault-relative path of a note or an attachment.
+
+        Returns:
+            The path in its canonical spelling.
+
+        Raises:
+            InvalidRequestError: If *path* leaves the vault or has an extension
+                that is not allowed, for a symbolic link also that of its
+                target. The extension is judged first, so the answer does not
+                say whether such a file exists.
+            DocumentNotFoundError: If no file is at *path*, or the vault does
+                not serve it.
+            OSError: If the file system refuses the check, so that whether
+                the file exists is unknown.
+        """
+        path = self._paths.admit_read(
+            path,
+            check=self._doc_mgr.check_file_path,
+            missing=self._doc_mgr.missing_file,
+        )
+        self._doc_mgr.require_file(path)
+        return path
+
+    def check_folder(self, folder: str) -> str:
+        """Check that *folder* is a folder of the vault.
+
+        An empty folder passes: nothing is said about what the folder holds.
+
+        Args:
+            folder: Vault-relative folder; ``""`` for the vault root, which
+                always passes. That the root cannot be reached now is for the
+                read that follows to say.
+
+        Returns:
+            The folder in its canonical spelling, without surrounding slashes.
+
+        Raises:
+            InvalidRequestError: If *folder* leaves the vault.
+            DocumentNotFoundError: If no folder is at *folder*, or the vault
+                does not serve it.
+            OSError: If the file system refuses the check, so that whether
+                the folder exists is unknown.
+        """
+        folder = self._paths.admit_read(
+            self._paths.fold_folder(folder),
+            check=reject_nul,
+            missing=lambda p: DocumentNotFoundError.folder(normalize_folder(p) or ""),
+            folded=True,
+        )
+        folder = normalize_folder(folder) or ""
+        if folder:
+            self._doc_mgr.require_folder(folder)
+        return folder
+
     def _admit_attachment(self, path: str) -> str:
         """Admit an attachment path as the attachment reads answer it (#2684)."""
         return self._paths.admit_read(

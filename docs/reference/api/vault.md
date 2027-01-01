@@ -142,6 +142,27 @@ The server offers the same import as a [command](../../use/embeddings.md).
 ::: markdown_vault_core.EmbeddingImportReport
 <!-- vale on -->
 
+## Exporting an OKF bundle
+
+`build_okf_bundle()` packs the vault, or one folder of it, into a zip archive in the Open Knowledge Format. It changes nothing in the vault:
+
+```python { .fragment }
+from pathlib import Path
+
+from markdown_vault_core import build_okf_bundle
+
+bundle = build_okf_bundle(vault, folder="guides")
+Path("guides.zip").write_bytes(bundle.data)
+```
+
+Build the index first: links between notes are rewritten to the form OKF recommends from what the index knows about them.
+
+<!-- vale off -->
+::: markdown_vault_core.build_okf_bundle
+
+::: markdown_vault_core.OkfBundleResult
+<!-- vale on -->
+
 ## Synchronising with a remote
 
 A vault whose store exchanges revisions with a remote does so on request too:
@@ -185,5 +206,5 @@ Link conversion, index generation, rename with `update_links=True`, and folder m
 
 ::: markdown_vault_core.Vault
     options:
-      filters: ["!^_[^_]", "!^(conventions|okf|path_policy)$"]
+      filters: ["!^_[^_]", "!^(conventions|okf)$"]
 <!-- vale on -->

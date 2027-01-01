@@ -43,6 +43,7 @@ from markdown_vault_core import (
     StalePlanError,
     Vault,
     change_author,
+    is_note,
 )
 from markdown_vault_core._okf_write import (
     OkfWriteIntent,
@@ -51,7 +52,6 @@ from markdown_vault_core._okf_write import (
     resolve_human_subject,
     resolve_verify_subject,
 )
-from markdown_vault_core.utils import is_note
 from markdown_vault_mcp._fetch import fetch_url
 from markdown_vault_mcp._files import decode_utf8
 from markdown_vault_mcp._tool_boundary import tool_boundary

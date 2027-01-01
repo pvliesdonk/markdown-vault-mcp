@@ -2600,7 +2600,10 @@ folders, and the folder of the OKF index, log and link-conversion tools.
 `WriterFacet.check_target` admits the same way: it answers whether a note or
 attachment could be written at a path, for a caller with work to do first.
 The `fetch` tool asks it before downloading and the transfer sink before
-issuing an upload link (#3199). Server upkeep (the
+issuing an upload link (#3199). `ReaderFacet.check_file` and `check_folder` are
+its counterparts for a read: they answer whether a file or folder is there, and
+the transfer sink asks them before issuing a download link (#2020). So no route
+outside the facets judges a client's path itself. Server upkeep (the
 OKF convention maintainer, migrations) calls the managers directly and is not
 subject to it.
 
@@ -3003,14 +3006,17 @@ upload, the fully-read (size-capped) body.
   after validation is preserved and the upload returns **409 Conflict**. A
   successful upload creates an existing destination, so a grace-window retry
   also returns 409 while protection is enabled.
-- **Validation** (`validate(ref, kind)`): runs at link creation. Download
-  validates existence stat-only, so minting a link for a large attachment never
-  reads it; upload validates the destination is a note or an allowed attachment
-  extension outside any git submodule and rejects an existing file when
-  `ProjectConfig.write_protect_existing` is true. Both reject path traversal.
-  Upload validation uses the live document manager's existing submodule guard
-  before minting a capability, naming the `ref` argument in an INFO rejection;
-  downloads remain available inside submodules. The locked upload write still
+- **Validation** (`validate(ref, kind)`): runs at link creation, and the vault
+  decides. A download asks `ReaderFacet.check_file`, which looks at the file
+  without reading it, so a link for a large attachment costs nothing; a bundle
+  ref asks `check_folder`. An upload asks `WriterFacet.check_target`, which
+  also refuses a destination inside a git submodule, and is rejected when the
+  file exists and `ProjectConfig.write_protect_existing` is true. The sink
+  passes the vault's own refusal text on, the same the `read` and `write`
+  tools give. An extension is judged before the file is looked for, and a
+  symbolic link by its own name and by its target's, where `read` and `write`
+  judge the name alone (#1240).
+  Downloads remain available inside submodules. The locked upload write still
   performs its own guard check in case the submodule boundary changes later.
   Setting `MARKDOWN_VAULT_MCP_WRITE_PROTECT_EXISTING=false` explicitly allows
   existing destinations at link creation and blind replacement during upload.
@@ -4555,7 +4561,7 @@ What stays off the list:
 
 - the backend protocols, and types that only those protocols exchange, such as
   `ParsedNote` (#2011);
-- the members that hand out an internal object, such as `Vault.path_policy`.
+- the members that hand out an internal object, such as `Vault.okf`.
   `UNSUPPORTED_MEMBERS` in `tests/fixtures/library_surface.py` names each with
   the issue that decides on it.
 
@@ -5357,9 +5363,7 @@ rather than editing six manager constructors.
 protocol, and the reasoning is the membership rule above read backwards: it has
 one implementation, one consumer, and no substitution need, so an interface
 would be a one-implementation abstraction — the thing this module warns
-against. The caller that looks like it would motivate one, `VaultTransferSink`,
-structurally cannot hold a vault-owned object; it is served by the pure
-predicates in `utils/content_kind.py`. Check both — several consumers wanting
+against. Check both — several consumers wanting
 different subsets, and a real backend-swap need — before adding a protocol
 here.
 
@@ -7892,9 +7896,10 @@ spellings.
   uses a third spelling and stays inline, because that method validates no
   extension at all — a file named `NOTE.MD` really does reach it.
 - *Resolution.* Some callers take the extension from the raw caller string
-  (before the traversal guard), others from the resolved path (after). Symlinks
-  make those differ, so nothing in `content_kind` resolves; each caller passes
-  the object whose extension it means.
+  (before the traversal guard), others from the resolved path (after), as the
+  checks made before a transfer link do. Symlinks make those differ, so nothing
+  in `content_kind` resolves; each caller passes the object whose extension it
+  means.
 
 `is_attachment()` is **not** the routing test: the tool layer routes on
 `not is_note(path)` alone, so a non-allowlisted file still reaches the
@@ -7910,11 +7915,8 @@ against note writes and `Vault.pause_writes` holds both still. `unlink` and
 their branch closes, for notes and artifacts alike.
 
 It is a plain class, not a protocol, under the membership rule in
-`interfaces.py`: one implementation, one consumer, no substitution need. The
-one caller that might motivate an interface, `VaultTransferSink`, cannot hold a
-vault-owned object at all — it validates from a `ProjectConfig` at link-mint
-time, before any vault is resolved — and is served by the pure predicates
-instead. Artifacts also get no facet and no `vault.artifacts` accessor:
+`interfaces.py`: one implementation, one consumer, no substitution need.
+Artifacts also get no facet and no `vault.artifacts` accessor:
 `read_attachment`/`write_attachment` are already reachable through
 `vault.reader`/`vault.writer`, and a second public route would recreate exactly
 the duplication this removed.

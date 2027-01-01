@@ -35,8 +35,9 @@ prose rather than in the type.
 * **Resolution.**  Some callers take the extension from the raw caller string
   (before the traversal guard), others from the ``.resolve()``d path (after).
   Symlinks make those differ: ``link.pdf -> target.bin`` is ``pdf`` by name and
-  ``bin`` by target.  Nothing here resolves — each caller passes the object
-  whose extension it means.
+  ``bin`` by target.  The reads and writes judge the name; the checks before
+  them (``ArtifactStore.validate_link_target``) judge both.  Nothing here
+  resolves — each caller passes the object whose extension it means.
 
 There is deliberately no ``is_attachment(path, extensions)`` helper. It reads
 like the routing test and is not one — the tool layer and the transfer sink
@@ -82,10 +83,10 @@ __all__ = [
 
 
 def is_note(path: str) -> bool:
-    """Return whether *path* names a markdown note.
+    """Return whether *path* names a markdown note, rather than an attachment.
 
-    The routing test: case-**sensitive**, matching every dispatch site in the
-    codebase.  Use :func:`has_md_suffix` where case-insensitivity is intended.
+    The test every vault operation that takes either one applies: a path that
+    ends in ``.md``, in lower case. ``NOTE.MD`` names an attachment.
 
     Args:
         path: A vault-relative path.

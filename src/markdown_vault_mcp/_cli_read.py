@@ -268,9 +268,8 @@ def read_payload(
     """
     from dataclasses import asdict
 
-    from markdown_vault_core import DocumentNotFoundError
+    from markdown_vault_core import DocumentNotFoundError, is_note
     from markdown_vault_core.okf import derive_annotation, is_bundle_member_path
-    from markdown_vault_core.utils import is_note
 
     if not include_content:
         return _etag_payload(vault, path, section=section, revision=revision)

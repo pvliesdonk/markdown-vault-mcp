@@ -42,7 +42,8 @@ The library's settings no longer depend on the server's configuration, so some n
 | `VaultSettings.from_project_config(config)` | `markdown_vault_mcp.config_sections._assembly.settings_from_config(config)`, with the same `embedding_context_length` argument. `config` is the server's, so this needs the server's package |
 | `markdown_vault_mcp.providers.get_embedding_provider(config)` | `get_embedding_provider(EmbeddingProviderSettings(...))`, both from `markdown_vault_core` |
 | `markdown_vault_mcp.summarizer.get_summarizer(config)` | `get_summarizer(SummarizerSettings(...))`, both from `markdown_vault_core` |
-| `markdown_vault_mcp.okf_bundle.build_okf_bundle(vault, config, folder=...)` | `build_okf_bundle(vault, folder=...)`, from `markdown_vault_core.okf_bundle`; not a supported name |
+| `markdown_vault_mcp.okf_bundle.build_okf_bundle(vault, config, folder=...)` | `build_okf_bundle(vault, folder=...)`, from `markdown_vault_core`. For a folder that isn't there it raises `DocumentNotFoundError`, where it used to return an empty archive |
+| `Vault.path_policy` | removed: to check a path before you use it, call `vault.reader.check_file`, `vault.reader.check_folder` or `vault.writer.check_target`. Each returns the path in its canonical spelling |
 | `VaultSettings(report_unresolved_links=...)` and `Vault.report_unresolved_links` | removed: pass `report_unresolved_links=True` to `vault.writer.write`, `edit` or `append` |
 | `VaultSettings(max_attachment_size_mb=...)` and `Vault.max_attachment_size_mb` | removed: the library never applied this limit. To apply one, compare `vault.reader.attachment_size(path)` with it before reading |
 | `VaultSettings(okf_verify=...)` | removed: it configured a tool of the server. `Vault.okf_capabilities()` and `Vault.okf_stats_report()` no longer have a `verify` entry |

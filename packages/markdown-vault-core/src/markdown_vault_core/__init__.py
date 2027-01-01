@@ -106,6 +106,10 @@ if TYPE_CHECKING:
         OkfRetrievalPolicy,
         OkfReviewResult,
     )
+    from markdown_vault_core.okf_bundle import (
+        OkfBundleResult,
+        build_okf_bundle,
+    )
     from markdown_vault_core.providers import (
         EmbeddingProviderSettings,
         FastEmbedProvider,
@@ -181,6 +185,9 @@ if TYPE_CHECKING:
         WriteCallback,
         WriteOperation,
         WriteResult,
+    )
+    from markdown_vault_core.utils.content_kind import (
+        is_note,
     )
     from markdown_vault_core.vault import (
         Vault,
@@ -265,6 +272,7 @@ __all__ = [
     "NoteStatus",
     "NoteTooLargeError",
     "OkfAuditReport",
+    "OkfBundleResult",
     "OkfConvertResult",
     "OkfFinding",
     "OkfIndexResult",
@@ -333,10 +341,12 @@ __all__ = [
     "WriteOperation",
     "WriteResult",
     "WriterFacet",
+    "build_okf_bundle",
     "change_author",
     "get_embedding_provider",
     "get_summarizer",
     "import_embeddings",
+    "is_note",
 ]
 
 _EMBEDDING_IMPORT = "managers.embedding_import"
@@ -412,6 +422,7 @@ _DEFINED_IN = {
     "NoteStatus": _TEXT_REPLACE,
     "NoteTooLargeError": "exceptions",
     "OkfAuditReport": "okf",
+    "OkfBundleResult": "okf_bundle",
     "OkfConvertResult": "okf",
     "OkfFinding": "okf",
     "OkfIndexResult": "okf",
@@ -480,10 +491,12 @@ _DEFINED_IN = {
     "WriteOperation": "types",
     "WriteResult": "types",
     "WriterFacet": "facets",
+    "build_okf_bundle": "okf_bundle",
     "change_author": "_identity",
     "get_embedding_provider": "providers",
     "get_summarizer": "summarizer",
     "import_embeddings": _EMBEDDING_IMPORT,
+    "is_note": "utils.content_kind",
 }
 
 

@@ -57,7 +57,9 @@ vault.index.reindex()
 
 Search, exact queries, read, listing, table-of-contents, similarity, context,
 history/diff, revision reads, and attachment reads. Use `read_attachment_bytes`
-for raw bytes; `read_attachment` returns base64 content and metadata. Exact
+for raw bytes; `read_attachment` returns base64 content and metadata. To find
+out whether a file or a folder is there without reading it, use `check_file` or
+`check_folder`. Exact
 query methods check library index readiness and raise `IndexUnavailableError`
 if unavailable; an unavailable index is never an exact zero. They accept the
 [query types](types.md#exact-query-types) and return the same projections as the
