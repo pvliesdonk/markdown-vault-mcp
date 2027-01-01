@@ -34,9 +34,10 @@ from markdown_vault_core.scanner import (
     parse_note_categorized,
     parse_note_content,
     scan_directory,
+    split_note,
     strip_frontmatter_block,
 )
-from markdown_vault_core.types import SKIP_CATEGORIES, Chunk, ParsedNote
+from markdown_vault_core.types import SKIP_CATEGORIES, Chunk, NoteParts, ParsedNote
 from tests.fixtures.vault_files import MemoryFiles
 
 if TYPE_CHECKING:
@@ -1368,3 +1369,44 @@ def test_a_tagged_value_is_read_or_refused_as_yaml(tag: str, value: str) -> None
     """#3284: no other error gets out, whatever PyYAML makes of the value."""
     with contextlib.suppress(yaml.YAMLError):
         parse_frontmatter(f"---\na: !!{tag} {value}\nb: !!{tag} '{value}'\n---\n")
+
+
+# --- a note's text in its parts ---
+
+
+@pytest.mark.small
+@pytest.mark.parametrize(
+    ("text", "parts"),
+    [
+        ("---\na: 1\n---\n\n    code\n", ({"a": 1}, "    code\n", "---\na: 1\n---")),
+        ("\ufeff---\r\na: 1\r\n---\r\nB", ({"a": 1}, "B", "---\r\na: 1\r\n---")),
+        ('{\n"a": 1\n}\n\nB\n', ({"a": 1}, "B\n", '{\n"a": 1\n}')),
+        ("---\n# why\n---\nB\n", ({}, "B\n", "---\n# why\n---")),
+        ("---\na: 1\n---", ({"a": 1}, "", "---\na: 1\n---")),
+        (_A_LIST, ({}, _A_LIST, "")),
+        ("\ufeff\nB\n", ({}, "\nB\n", "")),
+        ("---\na: 1\n", ({}, "---\na: 1\n", "")),
+    ],
+    ids=[
+        "properties",
+        "mark and crlf",
+        "json",
+        "comment",
+        "no body",
+        "list",
+        "no block",
+        "never closed",
+    ],
+)
+def test_a_note_is_split(text: str, parts: tuple[dict[str, object], str, str]) -> None:
+    assert split_note(text) == NoteParts(*parts)
+
+
+@pytest.mark.small
+def test_a_note_with_unread_frontmatter_is_split_and_says_why() -> None:
+    assert split_note("---\na: b: c\n---\n\nB\n") == NoteParts(
+        frontmatter={},
+        body="B\n",
+        frontmatter_block="---\na: b: c\n---",
+        frontmatter_error="line 2: mapping values are not allowed in this context",
+    )

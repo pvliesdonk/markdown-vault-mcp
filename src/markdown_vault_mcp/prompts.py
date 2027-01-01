@@ -22,8 +22,7 @@ if TYPE_CHECKING:
 
 from fastmcp import FastMCP
 
-from markdown_vault_core import InvalidRequestError, is_note
-from markdown_vault_core.scanner import parse_frontmatter
+from markdown_vault_core import InvalidRequestError, is_note, split_note
 from markdown_vault_core.utils import resolve_inside
 from markdown_vault_mcp._files import is_directory, is_regular_file, read_text_utf8
 
@@ -221,14 +220,20 @@ def _load_user_prompt_defs(prompts_folder: str | None) -> dict[str, dict[str, An
     for md_file in sorted(folder.glob("*.md")):
         name = md_file.stem
         try:
-            post = parse_frontmatter(read_text_utf8(md_file))
-        except Exception:
+            parts = split_note(read_text_utf8(md_file))
+        except (OSError, UnicodeDecodeError) as exc:
             logger.warning(
-                "user_prompt_parse_failed path=%r",
-                str(md_file),
-                exc_info=True,
+                "user_prompt_parse_failed path=%r error=%s", str(md_file), exc
             )
             continue
+        if parts.frontmatter_error is not None:
+            logger.warning(
+                "user_prompt_parse_failed path=%r error=%s",
+                str(md_file),
+                parts.frontmatter_error,
+            )
+            continue
+        post = parts.frontmatter
 
         description: str = str(post.get("description") or "")
         raw_arguments = post.get("arguments") or []
@@ -254,7 +259,7 @@ def _load_user_prompt_defs(prompts_folder: str | None) -> dict[str, dict[str, An
             "description": description,
             "arguments": arguments,
             "tags": tags,
-            "content": post.content,
+            "content": parts.body.strip(),
         }
         logger.debug("user_prompt_loaded name=%s file=%s", name, md_file.name)
 
@@ -331,15 +336,15 @@ def _load_builtin_prompt(name: str) -> dict[str, Any] | None:
     except FileNotFoundError:
         logger.warning("builtin_prompt_file_missing prompt=%s", name)
         return None
-    try:
-        post = parse_frontmatter(text)
-    except Exception:
+    parts = split_note(text)
+    if parts.frontmatter_error is not None:
         logger.warning(
-            "builtin_prompt_parse_failed prompt=%s",
+            "builtin_prompt_parse_failed prompt=%s error=%s",
             name,
-            exc_info=True,
+            parts.frontmatter_error,
         )
         return None
+    post = parts.frontmatter
     raw_arguments = post.get("arguments") or []
     if not isinstance(raw_arguments, list):
         raw_arguments = []
@@ -360,7 +365,7 @@ def _load_builtin_prompt(name: str) -> dict[str, Any] | None:
         "arguments": arguments,
         "tags": tags,
         "icons": str(post.get("icons", "")),
-        "content": post.content,
+        "content": parts.body.strip(),
     }
 
 

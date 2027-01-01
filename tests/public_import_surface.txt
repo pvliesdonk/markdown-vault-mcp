@@ -287,6 +287,11 @@ NoteOutcome
 NoteOutcome.path: str
 NoteOutcome.reason: str | None = None
 NoteOutcome.status: NoteStatus
+NoteParts
+NoteParts.body: str
+NoteParts.frontmatter: dict[str, Any]
+NoteParts.frontmatter_block: str = ''
+NoteParts.frontmatter_error: str | None = None
 NoteQuery
 NoteQuery.chunks_per_file: int = 2
 NoteQuery.filters: Mapping[str, str] = <factory>
@@ -750,3 +755,4 @@ import_embeddings(source: EmbeddingSource, *, source_dir: Path, settings: VaultS
 is_note(path: str) -> bool
 okf_annotation(path: str, frontmatter: dict[str, Any], *, frontmatter_error: str | None = None, include_sources: bool = False) -> dict[str, Any] | None
 okf_producer(by: str) -> Iterator[None]
+split_note(text: str) -> NoteParts

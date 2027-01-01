@@ -188,7 +188,10 @@ A block opens only on the first line of the file and, for YAML, only on a
 line that is exactly `---`; it closes on the next line that is exactly
 `---`, a CRLF ending included (OKF 0.3 §4, in every vault, #2452).
 `scanner.leading_block` decides this for `parse_frontmatter`,
-`strip_frontmatter_block` and the OKF audit's mapping check. The SPA note
+`strip_frontmatter_block` and the OKF audit's mapping check. A program that
+uses the library calls `split_note`, which puts these together and returns the
+reason instead of raising when a block does not parse. The server reads its
+prompt files and the note preview's text with it. The SPA note
 preview has no rule of its own: it draws the `body` that `vault_read` sends
 (#3223). A block after a blank line or a leading space, or fenced by `----` or
 `--- `, is body text.
