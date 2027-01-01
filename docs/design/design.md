@@ -54,10 +54,9 @@ vault becomes another.
    libraries (LangChain, LlamaIndex, and so on) may wrap `Vault` directly.
 
 The installed library advertises its inline annotations with
-`markdown_vault_mcp/py.typed` (#1911). The wheel must let a type checker accept
+`markdown_vault_core/py.typed` (#1911). The wheel must let a type checker accept
 a correctly typed `EmbeddingProvider` subclass and reject an incorrect return
-annotation in a consumer outside the source tree. This does not change the
-runtime import surface or split the distribution; the external packaging rule
+annotation in a consumer outside the source tree. The external packaging rule
 is recorded in [Python packaging boundaries](reference/python-packaging-boundaries.md).
 
 ## Shared Infrastructure
@@ -89,7 +88,6 @@ markdown-vault-mcp (new package)
 +-- config.py         -- template-owned skeleton: flat metadata-carrying ProjectConfig fields + section-view properties + from_env, in CONFIG-* sentinels (#900, #952)
 +-- config_sections/  -- domain-grouped sub-config VIEWS (git/indexing/embeddings/search/sync/content), assembled by ProjectConfig properties; no from_env of their own (#952)
 |   +-- _assembly.py   -- domain config-assembly kept out of template-owned config.py: to_vault_settings/to_vault_instances (#1225), derive_max_chunk_chars, git-strategy builder, from_env value resolvers (#900, #952)
-|   +-- vault_settings.py -- VaultSettings: frozen config-derived Vault construction settings + pure effective_* derivations (#1158)
 +-- server.py         -- template-owned skeleton; DOMAIN-WIRING calls _server_wiring.wire_domain (#901)
 +-- _instructions.py  -- contribute_instructions: domain snippets for the instructions builder (#901)
 +-- domain.py         -- Service: owns Vault lifecycle + get_vault/set_pending_config singleton (#902)
@@ -136,7 +134,7 @@ patterns to follow:
 | File | Reuse Strategy | Notes |
 |-|-|-|
 | `providers.py` | **Copy + adapt** | Rename env var prefix `IFCRAFTCORPUS_` to `MARKDOWN_VAULT_MCP_`. Fix hardcoded imports. |
-| `embeddings.py` | **Copy + adapt** | Rename to `vector_index.py`. The `load()` classmethod contains a hardcoded `from ifcraftcorpus.providers import get_embedding_provider`; change it to `from markdown_vault_mcp.providers import get_embedding_provider` or it will raise `ImportError` at runtime. |
+| `embeddings.py` | **Copy + adapt** | Rename to `vector_index.py`. The `load()` classmethod contains a hardcoded `from ifcraftcorpus.providers import get_embedding_provider`; change it to `from markdown_vault_core.providers import get_embedding_provider` or it will raise `ImportError` at runtime. |
 | `search.py` | **Adapt** | Pattern for `Vault` façade. Replace domain methods with generic API. |
 | `index.py` | **Adapt** | Pattern for `fts_index.py`. Replace corpus-specific schema. Fix hybrid score bug (see RRF section). |
 | `parser.py` | **Replace** | Replace with generic frontmatter + heading-based chunking using `python-frontmatter`. |
@@ -190,7 +188,10 @@ A block opens only on the first line of the file and, for YAML, only on a
 line that is exactly `---`; it closes on the next line that is exactly
 `---`, a CRLF ending included (OKF 0.3 §4, in every vault, #2452).
 `scanner.leading_block` decides this for `parse_frontmatter`,
-`strip_frontmatter_block` and the OKF audit's mapping check. The SPA note
+`strip_frontmatter_block` and the OKF audit's mapping check. A program that
+uses the library calls `split_note`, which puts these together and returns the
+reason instead of raising when a block does not parse. The server reads its
+prompt files and the note preview's text with it. The SPA note
 preview has no rule of its own: it draws the `body` that `vault_read` sends
 (#3223). A block after a blank line or a leading space, or fenced by `----` or
 `--- `, is body text.
@@ -226,10 +227,12 @@ of a property; its links count in `links_skipped`. Its title is the first
 heading in the file, one inside the block included: a heading in prose and a YAML comment look the same there, and
 the server does not guess which it was. `summarize` works from the text, so it
 includes the note. The `okf` annotation is left out, because it would report
-every record as missing. A value that does not fit its type tag, such as a
-`!!timestamp` that is no timestamp, can fail in PyYAML with an
-`AttributeError`; `parse_frontmatter` turns that into the same error as any
-other bad block.
+every record as missing. A parser can also fail with an error that is not its
+own: PyYAML raises an `AttributeError` for a `!!timestamp` that is no timestamp
+and an `IndexError` for an empty `!!float`, and a parser can raise a
+`RecursionError` for a block nested too deeply (#3284). `parse_frontmatter`
+turns any of them into the same error as any other bad block, without a list
+of the errors a parser may raise.
 
 The OKF audit still reports a list or a sentence between two `---` lines as
 `unparseable_frontmatter`: OKF 0.3 §4 asks the block to be a mapping, and
@@ -472,7 +475,8 @@ Four properties hold the resolution together:
 - **One predicate feeds both paths.** `_vectors_available` backs
   `_require_vectors` and `_resolve_mode` alike, so what an unqualified search
   lands on cannot disagree with what an explicit request may ask for.
-- **One accepted set feeds both boundaries.** `types.DEFAULT_SEARCH_MODES` is
+- **One accepted set feeds both boundaries.** The supported alias
+  `DefaultSearchMode` (`types.DEFAULT_SEARCH_MODES` holds its values) is
   validated by `SearchConfig.__post_init__` on the environment route and by
   `SearchManager.__init__` on the library route. They diverged once (#1205):
   the constructor stored an unrecognised value, `_resolve_mode` returned it
@@ -1640,7 +1644,7 @@ exactly the missing chunks rather than treating the index as complete.
 ### Thread Safety
 
 **Single-writer architecture (issue #559).** `Vault` owns exactly one
-worker thread, an :class:`~markdown_vault_mcp.indexing.IndexWriter`, that
+worker thread, an :class:`~markdown_vault_core.indexing.IndexWriter`, that
 serves every FTS and vector-index mutation through a FIFO job queue. The
 writer is constructed and `start()`ed in `Vault.__init__` and closed
 first inside `Vault.close()`, before any downstream resource teardown.
@@ -1745,20 +1749,20 @@ transport), it does not place a single recursive watch on `source_dir`,
 which on a home-directory vault
 would register an OS-level recursive stream over every unrelated subtree
 (and, on macOS, trigger repeated TCC consent prompts). Instead it derives
-its watch roots: each immediate child directory of `source_dir` that the
-index's own exclusion (`Vault.exclude_patterns`, the configured patterns with
-the conventions-file derivation) does not leave out is watched recursively,
-except a folder the server does not serve (by default every dot folder) or a
-plain-named link into one, since it is not indexed (#2602). A dot folder the
-operator serves through `MARKDOWN_VAULT_MCP_NO_ACCESS`, such as `.claude/`, is
-watched as #828 intended. `source_dir` itself is watched non-recursively as a
-floor for root-level files. The
-floor is gated by `MARKDOWN_VAULT_MCP_FILE_WATCHER_ROOT_FLOOR` (default
-on); setting it false removes every `source_dir`-rooted registration, at
-the cost of root-level files being picked up only by scans. The vault's
-own state / index / embeddings directories and `.git` are never watched
-(#830): `reindex()` rewrites the state file on every run, so a watch on
-its directory would re-trigger the watcher into a self-feedback loop.
+its watch roots: each immediate child directory of `source_dir` is watched
+recursively, unless the index leaves out everything below it. The index itself
+answers that, through the public `vault.index.leaves_out_folder()` (#2020): yes
+for a folder excluded as a whole, for one the server does not serve (by
+default every dot folder) and for a plain-named link into one (#2602). A dot
+folder the operator serves through `MARKDOWN_VAULT_MCP_NO_ACCESS`, such as
+`.claude/`, is watched as #828 intended. `source_dir` itself is watched
+non-recursively as a floor for root-level files. The floor is gated by
+`MARKDOWN_VAULT_MCP_FILE_WATCHER_ROOT_FLOOR` (default on); setting it false
+removes every `source_dir`-rooted registration, at the cost of root-level files
+being picked up only by scans. The vault's own state / index / embeddings
+directories and `.git` are never watched (#830): `reindex()` rewrites the state
+file on every run, so a watch on its directory would re-trigger the watcher
+into a self-feedback loop.
 Consequences: a top-level directory created after startup needs a restart
 to be watched, and a state/index/embeddings path configured beneath a
 content directory un-watches that whole top-level directory (keep those
@@ -1771,8 +1775,8 @@ filter must agree on the resolved form or `relative_to` raises and every
 event is silently dropped; this keeps a `source_dir` reached through a
 symlinked ancestor (`/var` resolving to `/private/var`) and symlink-farm
 vaults whose top-level children are symlinks to real directories from being
-watched but blind (edits seen only by scans). Prune rules still match the
-child's vault-visible name inside `source_dir`, not the resolved target's
+watched but blind (edits seen only by scans). The index is still asked about
+the child's vault-visible name inside `source_dir`, not the resolved target's
 basename, so exclude patterns keep working across the link. `Path.resolve`
 (`strict=False`) resolves best-effort and does not raise on a broken symlink or
 a missing component, so this is not about missing targets; when it does fail on
@@ -2214,6 +2218,12 @@ dot-directories. A note path resolves to its parent folder; the
 same `is_relative_to` traversal guard as `validate_path` applies. Disk-read
 resolution means conventions work before the index is built (relevant in
 managed-git mode, where the clone happens inside the server lifespan).
+A caller asks the vault itself, through `Vault.get_conventions(path)` and
+`Vault.list_convention_folders()`, and never holds the resolver (#2020).
+They are not on `ReaderFacet`, because conventions are metadata with a
+channel of their own ([storage north star](storage-north-star.md)) and every
+path argument of that facet is admitted through the `PathPolicy`, which this
+lookup is not ("Client path admission", below).
 
 **Index exclusion.** Convention files are excluded from the index but stay
 readable via `read` (which reads from disk). `Vault.__init__` itself derives
@@ -2360,8 +2370,12 @@ the spec itself says, dated and sourced, in
   `MARKDOWN_VAULT_MCP_OKF_MODE` (`auto` default / `off` / `on`); the
   vault-side declaration only ever enables *read* semantics — write
   behavior is a later, operator-gated phase.
-- **Annotations** (`okf.py::derive_annotation`, attached in
-  `_tools/_common.py` mirroring `attach_conventions`): when active,
+- **Annotations** (`okf.py::okf_annotation` over `derive_annotation`, attached
+  in `_tools/_common.py` mirroring `attach_conventions`): `okf_annotation`
+  alone decides which notes get none, a path outside the bundle (#2451) and
+  frontmatter that could not be read (#3258). It takes plain values and reads
+  nothing, so a caller asks `Vault.okf_state()` once for a whole list of hits
+  (#2020). When active,
   `search` hits, whole-document `read`s, and `get_context` carry an `okf`
   key — `type` (when declared), `status` (absent ⇒ `stable` per spec),
   `stale` (`now >= stale_after`; a date only is the start of that day in
@@ -2424,8 +2438,9 @@ the spec itself says, dated and sourced, in
   these counts but included in `okf_validate`). The section is always
   present and always carries `capabilities`, the configured-versus-effective
   report of #1432; the counts join it only while read semantics are active,
-  read from the same detection probe. The report, built once by
-  `Vault.okf_capabilities`, gives `stamp`, `maintain_index` (with its
+  read from the same detection probe. The report, built by
+  `Vault.okf_capabilities` and completed by the server with `verify` in
+  `_okf_report` (#3198), gives `stamp`, `maintain_index` (with its
   `generated_indexes`), `maintain_log` and `verify` each `configured`,
   `effective` and a `reason` (`active`, `okf_mode_off`, `not_granted`,
   `verify_off`, `read_only`, `no_designation`), plus `read_semantics` with
@@ -2600,7 +2615,10 @@ folders, and the folder of the OKF index, log and link-conversion tools.
 `WriterFacet.check_target` admits the same way: it answers whether a note or
 attachment could be written at a path, for a caller with work to do first.
 The `fetch` tool asks it before downloading and the transfer sink before
-issuing an upload link (#3199). Server upkeep (the
+issuing an upload link (#3199). `ReaderFacet.check_file` and `check_folder` are
+its counterparts for a read: they answer whether a file or folder is there, and
+the transfer sink asks them before issuing a download link (#2020). So no route
+outside the facets judges a client's path itself. Server upkeep (the
 OKF convention maintainer, migrations) calls the managers directly and is not
 subject to it.
 
@@ -2791,10 +2809,10 @@ direction.
   against the whole index exclusion. A closed path spelled as one is left to
   the caller's exclude filter, so the conventions resolver, which walks with
   the configured patterns only, still finds `.conventions.md`. The file watcher
-  schedules no top-level folder the server does not serve, or link into one,
-  as a watch root (`_is_closed_root`). No `INDEX_SEMANTICS_VERSION` bump:
-  this changes which paths the index admits, not how a row is derived from a
-  note's bytes.
+  schedules no top-level folder the server does not serve, or link into one, as
+  a watch root (`IndexFacet.leaves_out_folder`). No `INDEX_SEMANTICS_VERSION`
+  bump: this changes which paths the index admits, not how a row is derived
+  from a note's bytes.
 - **OKF works on what is served.** `audit_bundle` audits the notes of the
   content store's listing (`content`, #1442); the vault passes its
   `FileContentEnumerator`, built on its `PathPolicy`, so a file the server
@@ -2858,10 +2876,10 @@ resolved path escapes `source_dir`, it returns `None` instead of raising. A
 NUL byte is refused there too, as `InvalidRequestError`, before either mode
 touches the index or the disk.
 
-Existence is decided with `stat()`, through `utils.fs` (`is_regular_file`,
-`is_directory`, `path_exists`), never with `Path.is_file()`, `is_dir()` or
-`exists()`: on Python 3.14 those answer `False` for a path the process cannot
-stat, so a permission problem would read as "not found" (#1625). What pathlib
+Existence is decided with `stat()`, through `utils.fs` in the library and
+`_files` in the server (`is_regular_file`, `is_directory`, `path_exists`),
+never with `Path.is_file()`, `is_dir()` or `exists()`: on Python 3.14 those
+answer `False` for a path the process cannot stat, so a permission problem would read as "not found" (#1625). What pathlib
 counts as absent on every version stays absent (`ENOENT`, `ENOTDIR`, `EBADF`,
 a symlink loop's `ELOOP`); any other `OSError`, such as a refused permission,
 propagates as a fault. Code that acts on every file below a folder
@@ -2893,7 +2911,7 @@ call (#1625).
 
 `Vault.close()` must be called on shutdown to release what the vault opened:
 
-1. Closes the :class:`~markdown_vault_mcp.indexing.IndexWriter` first (30 s
+1. Closes the :class:`~markdown_vault_core.indexing.IndexWriter` first (30 s
    drain timeout). The writer drains any pending jobs, including the
    final `ProcessDirtyPaths`/`FlushDirtyEmbeddings` chain, so deferred FTS
    upserts and embedding flushes complete before downstream resources tear
@@ -3003,14 +3021,17 @@ upload, the fully-read (size-capped) body.
   after validation is preserved and the upload returns **409 Conflict**. A
   successful upload creates an existing destination, so a grace-window retry
   also returns 409 while protection is enabled.
-- **Validation** (`validate(ref, kind)`): runs at link creation. Download
-  validates existence stat-only, so minting a link for a large attachment never
-  reads it; upload validates the destination is a note or an allowed attachment
-  extension outside any git submodule and rejects an existing file when
-  `ProjectConfig.write_protect_existing` is true. Both reject path traversal.
-  Upload validation uses the live document manager's existing submodule guard
-  before minting a capability, naming the `ref` argument in an INFO rejection;
-  downloads remain available inside submodules. The locked upload write still
+- **Validation** (`validate(ref, kind)`): runs at link creation, and the vault
+  decides. A download asks `ReaderFacet.check_file`, which looks at the file
+  without reading it, so a link for a large attachment costs nothing; a bundle
+  ref asks `check_folder`. An upload asks `WriterFacet.check_target`, which
+  also refuses a destination inside a git submodule, and is rejected when the
+  file exists and `ProjectConfig.write_protect_existing` is true. The sink
+  passes the vault's own refusal text on, the same the `read` and `write`
+  tools give. An extension is judged before the file is looked for, and a
+  symbolic link by its own name and by its target's, where `read` and `write`
+  judge the name alone (#1240).
+  Downloads remain available inside submodules. The locked upload write still
   performs its own guard check in case the submodule boundary changes later.
   Setting `MARKDOWN_VAULT_MCP_WRITE_PROTECT_EXISTING=false` explicitly allows
   existing destinations at link creation and blind replacement during upload.
@@ -3176,7 +3197,7 @@ class GroupedResult:
 @dataclass
 class SearchResult:
     """Legacy single-chunk shape.  Retained for backward API compatibility
-    (importable from ``markdown_vault_mcp.types``); new code returns GroupedResult.  Not
+    (importable from ``markdown_vault_core.types``); new code returns GroupedResult.  Not
     directly returned by search()/get_similar()/get_context after v2.0.0.
     See GroupedResult."""
     path: str                         # document relative path
@@ -4519,19 +4540,65 @@ The MCP tool `get_connection_path` returns
 ## Module Design
 
 The sections below specify a handful of modules in depth. For the complete
-index — every file under `src/markdown_vault_mcp/` with a one-line
+index — every file of both packages with a one-line
 responsibility — see [`module-map.md`](module-map.md).
+
+### Two packages (#2019)
+
+| Distribution | Import package | Holds |
+|---|---|---|
+| `markdown-vault-core` | `markdown_vault_core`, in `packages/markdown-vault-core/` | The vault: storage, index, search, links, git, OKF, summaries |
+| `markdown-vault-mcp` | `markdown_vault_mcp`, in `src/` | The MCP server, the command line, and configuration from the environment |
+
+The server requires the library at exactly its own version, and the library
+never imports the server or its framework, not even inside a function
+(`tests/test_library_imports.py`). Each of the server's extras `embeddings-api`,
+`embeddings`, `summarize`, `postgres` and `all` passes on to the library's
+extra of the same name.
+
+A name that ends up in a user's files, database or logs did not follow the
+move, because stored data would stop matching it: the state folder
+`.markdown_vault_mcp`, the OKF actor and the default commit identity
+`markdown-vault-mcp`, the conflict headers `x-markdown-vault-mcp-conflict-*`,
+and PostgreSQL's `application_name`.
+
+### The library's supported names (#1436)
+
+`markdown_vault_core.__all__` is the supported surface the
+[library north star](library-north-star.md) asks for. It started from the names
+the API reference documented (account holder, 30 December 2026), and holds
+every type and exception a supported operation takes, returns or raises. The
+root imports a name's module when the name is first used (PEP 562), because
+importing the package has to stay light (next section). For type checkers it
+has the same imports under `TYPE_CHECKING`.
+
+What stays off the list:
+
+- the backend protocols, and types that only those protocols exchange, such as
+  `ParsedNote` (#2011). `EmbeddingProvider` and `Summarizer` are on the list as
+  names only: that each is a class is recorded, and no member is promised. They
+  are there because `get_embedding_provider` and `get_summarizer` return them
+  and a typed caller has to name what it holds
+  (the account holder, 1 January 2027, on #2020). `ONLY_MEMBERS` in
+  `tests/fixtures/library_surface.py` records it;
+- the members that hand out or take an internal object, such as
+  `GitWriteSettings.engines`.
+  `UNSUPPORTED_MEMBERS` in `tests/fixtures/library_surface.py` names each with
+  the issue that decides on it.
+
+`tests/test_import_surface.py` compares the surface, down to parameters,
+fields, defaults and allowed values, with `tests/public_import_surface.txt`. It
+also checks that a supported signature names no unsupported type without a
+recorded reason, and that every name is documented. The server's package has no
+such list: it is an application, not a library.
 
 ### `__init__.py`: Minimal Package Root (#665, #903)
 
-The package root is the bare template skeleton — a module docstring and
-``__version__`` — with no imports and no re-exports (it conforms to the
-``fastmcp-server-template`` skeleton, #903). Library consumers import from the
-defining submodule, e.g. ``from markdown_vault_mcp.vault import Vault`` and
-``from markdown_vault_mcp.config import ProjectConfig``; the root no longer
-re-exports these names. (Before #903 the root re-exported them lazily via a
-PEP 562 ``__getattr__`` map; that machinery existed only to keep the rich root
-import-light and was removed with it.)
+The server's package root holds a module docstring and ``__version__``, with
+no imports and no re-exports. The library's root re-exports the supported
+names, and importing it loads none of them until one is used. (#903 had removed
+such a map, when no name at the root was supported; #1436 brought it back for
+the library.)
 
 Rationale: an eager root pulled the full dependency tree (``config`` ->
 ``fastmcp_pvl_core`` -> ``beartype``; ``frontmatter`` -> PyYAML) into *any*
@@ -4540,7 +4607,7 @@ with ``importlib.util.find_spec`` inside a sys.modules-restoring context, so
 those dependencies were imported and then purged while their process-global
 side effects (beartype's claw entry in ``sys.path_hooks``, PyYAML's cached
 single-phase-init C extension) survived, breaking every subsequent import in
-the process. A bare root stays import-light by construction: it may not
+the process. So neither root may
 import (directly or transitively) ``fastmcp_pvl_core``, ``beartype``,
 ``frontmatter``, or ``yaml``. Regression tests live in
 ``tests/test_package_imports.py``.
@@ -4557,7 +4624,7 @@ operations to them. No manager holds a back-reference to Vault.
 |-|-|-|
 | ``LinkManager`` | Backlinks, outlinks, broken links, orphans, hubs, connection paths | ``FTSIndex``, ``source_dir`` |
 | ``SearchManager`` | Keyword/semantic/hybrid search, list, folders, tags, recent, similar, context, stats, get_metadata | ``FTSIndex``, ``source_dir``, embedding config, ``LinkManager`` |
-| ``IndexManager`` | build_index, reindex, process_dirty_paths; thin delegations for build_embeddings, embeddings_status, flush_dirty_embeddings | ``FTSIndex``, ``ChangeTracker``, ``source_dir``, chunk strategy, composed ``EmbeddingsManager`` (no lock; driven by the single-owner :class:`~markdown_vault_mcp.indexing.IndexWriter`, #559) |
+| ``IndexManager`` | build_index, reindex, process_dirty_paths; thin delegations for build_embeddings, embeddings_status, flush_dirty_embeddings | ``FTSIndex``, ``ChangeTracker``, ``source_dir``, chunk strategy, composed ``EmbeddingsManager`` (no lock; driven by the single-owner :class:`~markdown_vault_core.indexing.IndexWriter`, #559) |
 | ``EmbeddingsManager`` | Vector lifecycle: cold build, boot convergence, inline reindex embedding, deferred flush, embeddings_status (#1157) | ``FTSIndex``, ``source_dir``, embedding config, the vault's vector slot and an `EmbeddingReconciler`, injected ``_is_path_excluded`` / ``_discover_indexable_candidates`` callables (#736 precedent); constructed by ``IndexManager``, not wired from ``Vault`` |
 | ``DocumentManager`` | read, write, edit, append, delete, rename, attachments, TOC | ``FTSIndex``, ``source_dir``, ``_file_write_lock`` (file-mutation atomicity only; see #559), ``mark_paths_dirty`` hook, callbacks |
 | ``GitQueryManager`` | Git history / diff / revision reads (read-only, #610, #1137) | ``GitWriteStrategy`` (or ``None`` when not a git repo), ``source_dir``, ``max_note_read_bytes`` |
@@ -4643,7 +4710,7 @@ above.
 #### Settings-only construction (#1225)
 
 Construction passes keyword-only ``source_dir`` plus an optional frozen
-``VaultSettings`` (``config_sections/vault_settings.py``), carrying all 32
+``VaultSettings`` (``vault_settings.py``), carrying all 32
 configuration knobs and one switch only a library caller sets,
 ``owns_index_files`` (the CLI ``search`` turns it off, #1734, #1758). The five collaborators — ``embedding_provider``,
 ``summarizer``, ``git_strategy``, ``on_write``, and ``chunk_strategy`` — remain
@@ -4667,14 +4734,31 @@ On the served path, ``config_sections/_assembly.py`` resolves the two halves:
 ``to_vault_instances(config)`` builds the collaborators (embedding-provider /
 summarizer resolution with the explicit-vs-auto error posture, the three-mode
 git-strategy construction, and the *resolved* pull interval), and
-``to_vault_settings(config, instances=...)`` maps the config onto
-``VaultSettings`` (threading the provider's token context into the
-``max_chunk_chars`` derivation). ``domain.Service.start`` and the CLI's
+``to_vault_settings(config, instances=...)``, through
+``settings_from_config``, maps the config onto ``VaultSettings`` (threading
+the provider's token context into the ``max_chunk_chars`` derivation). ``domain.Service.start`` and the CLI's
 ``_build_vault`` construct from those two. The historical
 ``to_vault_kwargs(config)`` bridge and its ``config.py`` re-export are removed.
 Library consumers use the same two functions, passing the resolved instances
 to ``to_vault_settings`` to avoid repeating provider initialization. Settings
 overrides use ``dataclasses.replace``; collaborators stay explicit.
+
+The dependency points one way (#3198): the server's configuration imports
+``vault_settings.py``, and no field, method or annotation there names
+``ProjectConfig``. The mapping between the two is the server's, in
+``_assembly.py``. The backend factories follow the same rule:
+``get_embedding_provider`` takes ``EmbeddingProviderSettings`` and
+``get_summarizer`` takes ``SummarizerSettings``, each with every provider's
+settings and the server's defaults, so a caller names only what differs.
+``tests/test_library_imports.py`` follows the imports of the library's modules
+and fails when one of them names the server's configuration, in an annotation
+too.
+
+``VaultSettings`` holds only what the library acts on (#3198). A setting that
+only a tool or a command reads stays in the server's configuration, and the
+tool reads it there: the attachment size limit of ``read``, ``write`` and
+``fetch``, whether the write tools report unresolved links, and how
+``okf_verify`` attests a review.
 
 ```python
 class Vault:
@@ -5039,21 +5123,45 @@ above, and is why every caller in this repository names the old path.
 
 **Write identity: the `Principal` value (#1160, fixes #1218).** (How git
 reads `--author` and the committer: [`reference/git-staging-and-commits.md`](reference/git-staging-and-commits.md) § Committing and identity.) "Who is
-acting" is resolved **once, at the MCP tool edge**, into a frozen
-`Principal` (`_identity.py`: `subject`, `display_name`, `email`,
+acting" is resolved **once, at the MCP tool edge**, into the server's frozen
+`Principal` (`_token_identity.py`: `subject`, `display_name`, `email`,
 `kind: human|service|local`) — credentials (`GIT_TOKEN`) and permissions
 (`read_only`) deliberately stay off it; they are service configuration, not
 properties of the caller. `_subject.resolve_mcp_principal()` performs the single
 request-context read (`get_subject()` + `get_claims()`) and hands the result to
-`_identity.principal_from_claims()`, which classifies the caller and applies the
-claim keys registered at startup via `configure_identity_claims()`. The split
-follows the [library north star](library-north-star.md): `_identity.py` is
-library code and never imports the server or its framework, not even inside a
-function, and `tests/test_library_imports.py` checks that for every module the
-library reaches (#2018). The write tools bind the result on a
-contextvar (`write_identity_scope()` in `_tools/writer.py`) around
-their `asyncio.to_thread` call, together with the OKF write intent whose
-actor derives from the **same** Principal. OKF uses the subject classification;
+`_token_identity.principal_from_claims()`, which classifies the caller and
+applies the claim keys registered at startup via `configure_identity_claims()`.
+The split follows the [library north star](library-north-star.md):
+the library is never given the caller (#2020). It knows only what each of its
+operations is told: a name and email to record a change under, which is all its
+own `Principal` (`_identity.py`) holds, and the producer of a text. Library code never
+imports the server or its framework, not even inside a function;
+`tests/test_library_imports.py` checks that for every module the library reaches
+(#2018). Tokens, claim keys and service subjects are the server's, so the rules
+that read them live in the server (#3200). The write tools name the result's
+name and email as the author of the change (`write_identity_scope()` in
+`_tools/writer.py`) around their `asyncio.to_thread` call. When the change writes
+a note's text and the **same** Principal is a person, they also name
+`human:<subject>` as its producer. For any other caller they name none, and the
+library's default, the tool actor, stands. The OKF north star rules that
+`human:` default out; #1443 changes it here, in the server.
+
+The library's operation for naming an author is `change_author(name=, email=)`
+(#3200), and the server uses it like any caller. It is a function and not a
+method of `Vault`, because who asks for a change holds for every vault written
+in the block. It names only the author of the recorded change: the
+[OKF north star](okf-north-star.md) keeps the requester apart from the writer of
+the text, so the operation never reaches a `generated` stamp. Blank parts count
+as left out, so a blank claim falls back to the configured identity.
+
+The writer of the text is named with `okf_producer(by)` (#2020), a function for
+the same reason. It takes an OKF actor as a string, never a caller, and refuses
+one in neither of the two forms of OKF 0.3 §7, so the library writes no
+`generated.by` that it would itself report as malformed. Whether the named
+producer or a `generated.by` in the written text should win is #1443's to
+decide, and the docstring tells a caller not to rely on it.
+
+OKF uses the subject classification;
 Git independently uses the configured name/email claims or static fallback.
 
 Propagation to the deferred commit is **capture-at-fire**: the historical
@@ -5072,7 +5180,7 @@ the `old_path` opt-in above so third-party three-argument callbacks are
 untouched. `GitWriteStrategy.__call__` consumes the Principal's
 `display_name`/`email` as the commit `--author` (committer stays the static
 identity); the `git/` package imports nothing from `fastmcp` (guard-tested),
-so non-MCP drivers supply a `Principal` instead of faking request context.
+so a program without MCP names the author instead of faking request context.
 
 A configured claim the token does not carry is reported, not just fallen
 back from (#1331). `_resolve_claim()` logs `git_commit_claim_unusable`
@@ -5093,7 +5201,7 @@ that retains its identifier but stamps the tool actor. This covers single,
 custom and mapped bearer credentials, including their use alongside OIDC.
 Without an attributable token the principal is `local` with no subject.
 A real token `sub` spelled `local` is distinct from the no-auth sentinel.
-`resolve_human_subject(principal)` checks the kind, so `trust-auth` refuses service
+`Principal.human_subject` checks the kind, so `trust-auth` refuses service
 credentials; an affirmative elicitation instead records `human:local`.
 The external contract is in [authenticated subjects](reference/authenticated-subjects.md).
 OAuth `sub` can also identify a service. A token with a `sub` is a `service`
@@ -5107,11 +5215,7 @@ Every other `sub` keeps human attribution, an application
 assumption, as is the marker check itself where client and user IDs share a
 namespace (RFC 9700 §4.15.1 makes avoiding that the issuer's job). Keycloak, authentik and Zitadel issue client-credentials tokens
 to a service account with no marker, and those are recorded as human unless
-listed. Name/email claim extraction is independent. `_okf_write.py` used to re-derive them in a fallback branch that
-read `get_subject()` itself; its resolvers now take the `Principal` the tool
-resolved, so the rules cannot drift between two copies. The dead `resolve_write_actor()` went
-with that branch: since #1160 the write tools stamp
-`principal.okf_actor(...)` directly. Registering the claim keys likewise
+listed. Name/email claim extraction is independent. Registering the claim keys
 moved out of the git-strategy builder into `to_vault_instances`, so
 configuring identity is not the git builder's job.
 Background paths without an acting person — the pull-loop conflict commits,
@@ -5288,9 +5392,7 @@ rather than editing six manager constructors.
 protocol, and the reasoning is the membership rule above read backwards: it has
 one implementation, one consumer, and no substitution need, so an interface
 would be a one-implementation abstraction — the thing this module warns
-against. The caller that looks like it would motivate one, `VaultTransferSink`,
-structurally cannot hold a vault-owned object; it is served by the pure
-predicates in `utils/content_kind.py`. Check both — several consumers wanting
+against. Check both — several consumers wanting
 different subsets, and a real backend-swap need — before adding a protocol
 here.
 
@@ -6204,16 +6306,27 @@ when deleting them is safe. Until then the vectors exist twice, about
 import --from numpy|sqlite|postgres [--from-path BASE] [--from-schema
 SCHEMA] [--from-dsn-env VAR] [--dry-run]` (`cli.py`, a Typer group;
 `managers/embedding_import.py`) imports into the configured store from
-another one, and is the explicit switch of choice C.
+another one, and is the explicit switch of choice C. The command calls the
+library's public `import_embeddings()` (#3200).
 
+- **Its own vault.** The function builds the vault it imports into and closes
+  it; it is not an operation of an open `Vault`. It writes the store on the
+  caller's thread, which is safe only while nothing else writes (the storage
+  north star's "Writers"), and the writer locks keep out another process, not
+  a second vault in this one. It takes what that vault is built from,
+  `chunk_strategy` included: the index it brings up to date is the caller's,
+  and another strategy would leave it with chunks of two kinds. An index
+  another process writes is refused as `busy`, like the store.
 - **Source.** A numpy or SQLite source is found at `--from-path`, default
   the configured embeddings base (none with a PostgreSQL store configured,
   so it must be named). At a numpy base the donor is the numpy store when
   `{base}.v2.json` exists, else the released or edge-build `{base}.json`
-  through `NumpySidecarBackend(legacy_only=True)`. A PostgreSQL source's DSN
-  comes only from the environment variable `--from-dsn-env` names (default:
-  the configured DSN), never from the command line, and never reaches
-  output or a log; its backend is built like the configured one
+  through `NumpySidecarBackend(legacy_only=True)`. The command reads a
+  PostgreSQL source's DSN from the environment variable `--from-dsn-env`
+  names (default: the configured DSN), never from the command line, and
+  passes it as `EmbeddingSource.dsn`; the library reads no environment. An unset
+  variable is passed as a blank DSN, which is refused rather than taken for
+  the configured one. A DSN never reaches output, a `repr` or a log; its backend is built like the configured one
   (`vault._postgres_backend`). A source is named `<backend>:<location>`.
 - **Same store.** Source and destination are compared by backend and
   resolved location (a released sidecar is not the numpy store at the same
@@ -6224,11 +6337,10 @@ another one, and is the explicit switch of choice C.
   their writer lock's path, so `emb`, `emb.npy` and `emb.sqlite3` are one
   base, #819). A built-in destination's writer lock (`stores/_writer_lock.py`)
   is then taken for the whole import, so a running server refuses
-  it before anything is written (building the vault opens `index.db`, as
-  every command does), and the source is opened as a donor, refusing an
-  unknown or other identity, an empty or an unreadable source. The keyword
-  index is brought up to date (`build_index`, `reindex`) inside
-  `EmbeddingsManager.vectors_deferred()`, so no vector store is opened,
+  it before anything is written (building the vault opens `index.db`), and
+  the source is opened as a donor, refusing an unknown or other identity, an
+  empty or an unreadable source. The keyword index is brought up to date
+  (`build_index`, `reindex`) inside `EmbeddingsManager.vectors_deferred()`, so no vector store is opened,
   embedded into or purged (`store_for_purge` returns `None`); a vault that
   then holds no chunks, or whose folder that update found empty
   (`IndexManager.vault_root_empty`: the index kept its notes), is
@@ -6259,11 +6371,14 @@ another one, and is the explicit switch of choice C.
   `embeddings_import_previewed` or `embeddings_import_completed` (with
   `refused_rows` and `failed_batches`), beside the build's
   `embeddings_donor_used`.
-- **Refusals.** One `ERROR:` line naming the remedy, exit status 1, logged
-  once at WARNING `embeddings_import_refused reason=%s`: `not_configured`
-  (no provider, an unset DSN variable, no source base or schema, a missing
-  extra), `in_memory`, `same_store`, `busy` ("stop the server first"),
-  `vault_empty`,
+- **Refusals.** `EmbeddingImportRefused` says what is wrong and carries a
+  `reason`; the command adds the option, variable or command that fixes it
+  (`cli._IMPORT_REMEDIES`), prints one `ERROR:` line and exits with status 1.
+  The library logs each once at WARNING `embeddings_import_refused
+  reason=%s`: `no_provider`, `in_memory`, `same_store`, `busy` ("stop the
+  server first"), `vault_empty`, `no_source_path`, `no_source_schema`,
+  `no_source_dsn` (an unset or blank variable), `source_not_configured` (a missing
+  extra, a missing DSN, or a database without the store's prerequisites),
   `source_empty`, `identity_unknown`, `identity_differs`, `source_corrupt`,
   `source_unavailable`, `source_unsupported`. `index` and `reindex` report a
   busy store the same way. Two DSNs are the same server when their host,
@@ -6458,7 +6573,7 @@ opt-in, since it writes a whole vault into the database it is given.
 `--notes N` sets the vault size directly. It writes
 `DIR/<git sha>[-dirty]-<size>-<UTC time>.json` and prints the tables.
 
-The harness is strict-typed. Gate 3 (`uv run mypy src/ tests/`) checks it
+The harness is strict-typed. Gate 3 (`uv run mypy src/ packages/ tests/`) checks it
 through the tests' imports; on its own, check it as a package with
 `uv run mypy -p scripts.envelope`. The installed library exposes its
 annotations through its `py.typed` marker (#1911).
@@ -6595,10 +6710,10 @@ phase's leftovers.
 Decision (decision 37): with no `EMBEDDING_STORE` set, the vectors live in
 the SQLite store, and with no `EMBEDDING_SEARCH` set each store searches in
 its own mode: streamed for SQLite and PostgreSQL, resident for numpy
-(`config_sections/indexing.py:store_default_search`). `ProjectConfig`
-resolves an unset mode at construction; the library resolves an unset
-`VaultSettings.embedding_search` (`""`) where it builds the backend
-(`vault.py:_search_mode`), so `embedding_store="numpy"` alone still works and
+(`VaultSettings.effective_embedding_search`). `ProjectConfig`
+resolves an unset mode at construction by asking it; the library resolves an
+unset `VaultSettings.embedding_search` (`""`) where it builds the backend, so
+`embedding_store="numpy"` alone still works and
 `embedding_store="postgres"` no longer needs `streamed` spelled out. A store
 held in memory, with no index or embeddings path, is resident whatever the
 mode, as before.
@@ -7017,7 +7132,7 @@ repo as a side effect). The summarization backend sits behind a provider-neutral
 ``Summarizer`` abstraction (``summarizer.py``): ``OpenAISummarizer`` speaks the
 OpenAI-compatible chat-completions API (OpenAI, Ollama, Anthropic's compat
 endpoint, vLLM, ...) via a configurable base URL / API key / model, resolved by
-``get_summarizer(config)`` with the same explicit-provider-vs-auto-detect
+``get_summarizer(settings)`` with the same explicit-provider-vs-auto-detect
 posture as ``get_embedding_provider``. Enablement is key-or-base-URL: an API
 key (prefixed ``SUMMARIZE_OPENAI_API_KEY`` or bare ``OPENAI_API_KEY``) or an
 explicit ``SUMMARIZE_OPENAI_BASE_URL`` (keyless local endpoints such as
@@ -7467,45 +7582,47 @@ second environment read; a caller-supplied config is honored — #609).
 
 #### Template listing (#2608)
 
-Rendered without a ``template_name``, ``create_from_template`` lists the
-templates folder itself and puts the list in the prompt text, so the model
-picks a path and opens it with ``read``. The listing reads the folder from
-disk, the way the conventions resolver reads conventions files, so
-``INDEX_EXCLUDE`` patterns that match the folder do not hide its templates.
-Before this, the prompt told the model to call
-``list_documents(folder=<templates folder>)``, which lists only what the index
-admits and so returned nothing for an excluded templates folder.
+Rendered without a ``template_name``, ``create_from_template`` puts the
+vault's templates in the prompt text, so the model picks a path and opens it
+with ``read``. It gets them from ``Vault.list_templates()``, the channel
+templates have of their own, as conventions have ``get_conventions()``. That
+reads the folder from disk, the way the conventions resolver reads conventions
+files, so ``INDEX_EXCLUDE`` patterns that match the folder do not hide its
+templates. ``list_documents`` lists none: templates are vault metadata
+(#1442).
 
-- **What is listed.** Vault-relative paths of ``.md`` files under the folder,
-  sorted, at most 50; when there are more, the prompt says the list is cut
-  and tells the model to ask for the name. The walk reads directory entries
-  only, never file contents, and stops at the first file past the cap, so at
-  most 51 paths are collected; each directory it enters has its entries read
-  in full by `os.walk`, which bounds the paths returned, not the entries read. Dot files and dot
-  directories (relative to the templates folder) are skipped, symlinked
-  directories are not followed, a broken or looping symlink and a symlinked
-  file whose target lies outside the folder are skipped, and so is a name
-  with a backtick or a control character.
-- **When it falls back.** With no vault root, a missing folder, a folder that
-  resolves outside the vault, or a directory that cannot be listed, the prompt
-  has the model ask the user for the template's name: templates are vault
-  metadata, so ``list_documents`` lists none (#1442). The last two are the
-  operator's to fix and recur on every render, so each logs
-  ``template_listing_failed`` at WARNING once per process per folder and
-  reason (``reason=outside_vault`` or ``reason=unreadable``), with no
-  traceback.
-  A folder that exists but holds no templates is reported as empty.
+- **What the vault lists.** Vault-relative paths of all ``.md`` files under
+  the folder, in walk order, each folder's files by name. It reads directory
+  entries only, never file contents. Dot files and dot directories (relative
+  to the templates folder) are skipped, symlinked directories are not
+  followed, and a broken or looping symlink and a symlinked file whose target
+  lies outside the folder are skipped. The list is complete: the vault walks
+  the whole folder and has no limit, because the prompt leaves names out after
+  the vault has listed them. A folder of 10,000 templates takes about a third
+  of a second, in a worker thread.
+- **What it says when there is nothing.** ``None`` when no folder is
+  configured or the folder is missing, an empty list for a folder without
+  templates. It raises ``InvalidRequestError`` for a folder that resolves
+  outside the vault, and ``OSError`` for a directory that cannot be listed: an
+  unreadable folder is never reported as empty.
+- **What the prompt makes of it.** It shows at most 50 paths; when there are
+  more, it says the list is cut and tells the model to ask for the name. It
+  leaves out a name with a backtick or a control character, which could break
+  out of the prompt's code span. For ``None`` and for both errors it has the
+  model ask the user for the template's name. The errors are the operator's to
+  fix and recur on every render, so each logs ``template_listing_failed`` at
+  WARNING once per process per folder and reason (``reason=outside_vault`` or
+  ``reason=unreadable``), with no traceback. A folder that holds no templates
+  is reported as empty.
 - **With a ``template_name``.** The prompt keeps its ``read`` instruction and
   embeds no template content: ``read`` already serves an excluded path, caps
   the bytes a full-document read returns (``max_note_read_bytes``) and
   supplies the etag, so embedding would duplicate those bounds in the prompt.
 
-This is an interim. The account holder ruled templates vault metadata ("Yes,
-they are metadata too … we will *eventually* get there, not that we are
-immediately changing everything", on #1610) and, for this bug, "small fix
-now. Review after north star" (#2608). Templates are expected to get a channel
-of their own through the storage north star (#2538); this listing is reviewed
-once that north star is written.
+The account holder ruled templates vault metadata ("Yes, they are metadata
+too", on #1610). The storage north star has each kind of metadata reached
+through its own channel; ``list_templates()`` is that channel for the listing.
+The text of a template is still read with ``read``.
 
 **User-defined prompts**: when ``MARKDOWN_VAULT_MCP_PROMPTS_FOLDER`` is set,
 ``register_domain_prompts()`` scans the directory for ``.md`` files at startup
@@ -7594,7 +7711,7 @@ detached (#2240) and the generator's introspection moving into this project
 (#2289), the generator runs in the project's own environment instead, and the
 floor and `tests/test_config_import_floor.py` are gone (owner's choice, recorded
 on #2273). Function-local imports that kept `config_sections/` inside the floor
-(the `markdown_vault_mcp.git` edge in `_assembly.py`, the OKF edge in
+(the `markdown_vault_core.git` edge in `_assembly.py`, the OKF edge in
 `vault_settings.py`) stay: they also keep `import markdown_vault_mcp.config`
 cheap.
 
@@ -7810,9 +7927,10 @@ spellings.
   uses a third spelling and stays inline, because that method validates no
   extension at all — a file named `NOTE.MD` really does reach it.
 - *Resolution.* Some callers take the extension from the raw caller string
-  (before the traversal guard), others from the resolved path (after). Symlinks
-  make those differ, so nothing in `content_kind` resolves; each caller passes
-  the object whose extension it means.
+  (before the traversal guard), others from the resolved path (after), as the
+  checks made before a transfer link do. Symlinks make those differ, so nothing
+  in `content_kind` resolves; each caller passes the object whose extension it
+  means.
 
 `is_attachment()` is **not** the routing test: the tool layer routes on
 `not is_note(path)` alone, so a non-allowlisted file still reaches the
@@ -7828,11 +7946,8 @@ against note writes and `Vault.pause_writes` holds both still. `unlink` and
 their branch closes, for notes and artifacts alike.
 
 It is a plain class, not a protocol, under the membership rule in
-`interfaces.py`: one implementation, one consumer, no substitution need. The
-one caller that might motivate an interface, `VaultTransferSink`, cannot hold a
-vault-owned object at all — it validates from a `ProjectConfig` at link-mint
-time, before any vault is resolved — and is served by the pure predicates
-instead. Artifacts also get no facet and no `vault.artifacts` accessor:
+`interfaces.py`: one implementation, one consumer, no substitution need.
+Artifacts also get no facet and no `vault.artifacts` accessor:
 `read_attachment`/`write_attachment` are already reachable through
 `vault.reader`/`vault.writer`, and a second public route would recreate exactly
 the duplication this removed.
@@ -8111,16 +8226,27 @@ under that file's own path (`write: notes/one.md`), so ordinary writes read in
 it moves one file. What remains is the bulk case, which is
 the defect #1264 reports rather than a preference to configure.
 
-`CommitScopeMiddleware` (`_server_commit_scope.py`) binds a `CommitScope` —
-a process-unique token plus the tool name — for the duration of each
-`on_call_tool`, and `WriteCallbackDispatcher.fire` snapshots it into the queue
-item. The worker buffers writes by token and dispatches each group once, via
-`on_write_batch`, for a store that declares `accepts_batch` on the
-`Versioner` protocol and for a plain callback that set the attribute
-(`ACCEPTS_BATCH_ATTR`), producing one commit
-subject of the form `<tool>: N files` — or the single-file `<operation>: <path>`
-subject when the call staged exactly one path. Folder moves name their source
-and destination instead.
+The library's operation for this is `Vault.group_writes(label)`, a context
+manager that records the writes made inside it as one change (#3200).
+`CommitScopeMiddleware` (`_server_commit_scope.py`) runs each `on_call_tool`
+inside one, with the tool name as the label; when there is no vault to ask, the
+call runs without a group. The operation binds a `CommitScope` — a
+process-unique token, the label and the dispatcher that opened it — and
+`WriteCallbackDispatcher.fire` snapshots it into the queue item. The worker
+buffers writes by token and dispatches each group once, via `on_write_batch`,
+for a store that declares `accepts_batch` on the `Versioner` protocol and for a
+plain callback that set the attribute (`ACCEPTS_BATCH_ATTR`), producing one
+commit subject of the form `<label>: N files` — or the single-file
+`<operation>: <path>` subject when the call staged exactly one path. Folder
+moves name their source and destination instead.
+
+A recorded change has one author. When a write in a group has another author than
+the one before it, the dispatcher first dispatches what the group holds and
+starts a new batch with the same label (#3200). Every item of a batch therefore
+has the same author, for a store and for a plain callback alike. A group in
+which two authors take turns becomes one change per turn: merging per author
+instead would reorder writes to the same file. The server never reaches this,
+because one tool call has one caller.
 
 The bytes a write stored travel with it through a third opt-in,
 `ACCEPTS_WRITTEN_BYTES_ATTR` (`accepts_written_bytes`, #2726), so whatever
@@ -8172,17 +8298,19 @@ source and destination; callbacks without that path retain the destination-only
 subject. The primary item carries its old path through subject selection,
 without changing the callback tuple. A path fired more than once (a renamed
 note whose self-link is rewritten) counts as one primary path, named by its
-first item. A folder move records its validated source and destination in the
-scope before dispatching writes. The dispatcher binds only those captured
-roots on the worker during the batch callback, including through forwarding
-overrides, without assigning callback writes to the finished scope.
+first item. A folder move binds its validated source and destination around the
+writes it fires, and `fire` snapshots them beside each write. When one folder
+move made every write of the group outside maintenance, the dispatcher binds
+its roots on the worker during the batch callback, including through forwarding
+overrides, without assigning callback writes to the finished scope. A group
+that also did something else keeps its label and count (#3200).
 The Git batch writer renders each root relative to the Git worktree in the
 subject, or as an absolute path when it is outside that worktree, while
 committing all moved and derived files. Unusual roots are quoted and escaped
 on one line. Other batch callbacks keep their existing contract
 (#2139).
 
-Three properties this depends on:
+Four properties this depends on:
 
 - **The scope is captured in `fire`.** `fire` runs on the request's
   `to_thread` worker, whose copied context carries the contextvar. The
@@ -8191,6 +8319,12 @@ Three properties this depends on:
 - **Grouping is keyed by token, not by queue position.** The queue is FIFO, but
   a shared server interleaves concurrent tool calls, and position-based
   grouping would fold two unrelated calls into one commit.
+- **A write joins only an open scope of its own dispatcher.** The contextvar is
+  shared by every vault in the process and copied into work that can outlive
+  the block. A dispatcher that buffered under another's scope, or under one
+  whose end marker it had already passed, would hold the write until the next
+  drain. `current_commit_scope(owner)` skips both, and the write commits on its
+  own (#3200).
 - **A drain flushes open scopes.** `drain` is what the puller waits on before
   merging (#571); returning with a group still buffered would let the merge run
   over writes that are on disk but in no commit.
@@ -8497,12 +8631,12 @@ it declares them.
 That closes the three seams #1308 named: the push is an operation of the
 engine, the setting below chooses the engine, and batching is on the protocol.
 
-Config assembly returns `VersionedStore` through `_build_git_strategy`, the
+Config assembly returns a `GitWriteStrategy` through `_build_git_strategy`, the
 single construction point of the store. The engine inside the store has a
 single construction point of its own, the engine builder described below
-(#2749), and the operator setting `MARKDOWN_VAULT_MCP_VERSION_CONTROL` names
-the builder (#2516). What remains of backend selection is the libgit2 value
-of that setting (#1309).
+(#2749). `GitWriteSettings.version_control` names the builder, and the server
+fills it from `MARKDOWN_VAULT_MCP_VERSION_CONTROL` (#2516, #2020). What
+remains of backend selection is the libgit2 value of that setting (#1309).
 
 Below those caller-facing protocols sits the engine port (#2513), after the
 version-control north star's "Policy above the engines, mechanism below".
@@ -8724,14 +8858,16 @@ history: `history_root`, `clone`, `origin_address` and `runtime_version`.
 outside `git/_cli_engine.py` that reaches `GitCliEngine`; the structural
 test fails any other module that imports or names it.
 
-One operator setting names the builder (#2516), after the north star's
-"Which engine records that history is chosen per vault":
-`MARKDOWN_VAULT_MCP_VERSION_CONTROL`, with the values `git` (the default,
-`GIT_COMMAND_LINE`) and `none` (`NO_VERSION_CONTROL`). `engine_builder`
-maps a value to its builder from one registry, so a further engine is one
-entry there and one value in `config_sections.git.VERSION_CONTROL_VALUES`,
-which validation reads because configuration cannot import the `git`
-package; a test holds the two lists equal.
+One setting names the builder (#2516), after the north star's "Which engine
+records that history is chosen per vault": `GitWriteSettings.version_control`
+in the library (#2020), which the server fills from
+`MARKDOWN_VAULT_MCP_VERSION_CONTROL`. Its values are `git` (the default,
+`GIT_COMMAND_LINE`) and `none` (`NO_VERSION_CONTROL`), the type
+`VersionControl`; the settings refuse any other. `engine_builder` maps a value
+to its builder from one registry, so a further engine is one entry there and
+one value in `VersionControl`. The server repeats the values in
+`config_sections.git.VERSION_CONTROL_VALUES`, because its configuration
+cannot import the `git` package; a test holds the three lists equal.
 
 The real-repository scenarios hold every engine to the same behaviour
 (#2517, after the north star's "A rule written once holds for every
@@ -8771,8 +8907,9 @@ needs scenarios arranged for it.
 - `RepoBootstrap.engines` holds the vault's builder, one copy beside the
   root it memoises. `GitWriteStrategy._engines` and the push scheduler read
   it there, so replacing it on the strategy replaces it for every
-  collaborator. `GitWriteSettings.engines` carries the builder to the
-  bootstrap's constructor, so it is in place before the strategy's own
+  collaborator. The constructor hands the bootstrap the builder that
+  `version_control` names, or the one in `GitWriteSettings.engines` when a
+  test passes its own, so it is in place before the strategy's own
   constructor clones, reads `origin`, probes the version or inspects the
   working tree.
 - Inside the strategy every engine comes from one of three seams,
@@ -8927,6 +9064,9 @@ with nothing recorded and for a revision that cannot be read; `sync_now` passes
 repository as an empty one. `tests/test_server_uses_public_vault.py` fails when
 server code reads a private attribute of the vault. It knows a vault by the
 name of the variable, so one bound to another name escapes it.
+The same test fails when the server imports anything from the library but a
+supported name, taken from `markdown_vault_core` itself, or uses a member the
+library does not support (#2020). It has no list of exceptions.
 
 For private repos, HTTPS token auth uses:
 
@@ -9608,10 +9748,13 @@ distribution's name, project file, dependencies within the set, stamped
 manifests and artifacts, in publish order. `scripts/distributions.py` reads it
 for the stamper, the promotion guard, the port script and the build. knope
 cannot read it, so `versioned_files` repeats the project files and a test
-compares the two. The stamper refuses the release when a project's
-requirements within the set
-differ from the list, or when one is not an exact pin. That check is ours,
-because `uv lock --check` passes a stale pin between members of a workspace
+compares the two. The root `pyproject.toml` is the server's and holds the uv
+workspace; every other distribution is a folder under `packages/` with its own
+project file, `LICENSE` and `README.md`, so that each builds from its own
+folder. One `uv.lock` and one environment serve them all. The stamper refuses
+the release when a project's requirements within the set differ from the list,
+or when one is not an exact pin. That check is ours, because `uv lock --check`
+passes a stale pin between members of a workspace
 (`docs/design/reference/python-packaging-boundaries.md`).
 
 **Stable** runs the full pipeline: the merged release PR carries the
@@ -9621,7 +9764,7 @@ versioned files), in the pins between the distributions and in `uv.lock`
 committed pins of `server.json` plus the two Claude-plugin manifests
 (stamped by the same script on stable prepares only — fail-loud, never
 warn-and-continue); on merge, knope cuts the `vX.Y.Z`
-tag and GitHub release, PyPI receives the wheel + sdist, the Docker
+tag and GitHub release, PyPI receives the wheels + sdists, the Docker
 image publishes `:vX.Y.Z`
 plus the rolling `:latest`/`:vX`/`:vX.Y`, `.deb`/`.rpm` packages attach
 to the GitHub Release, the Claude Code catalog entry in
@@ -9648,11 +9791,11 @@ warns, leaves the milestone open and never fails the release.
 cuts a `vX.Y.Z-rc.N` tag and marks the GitHub Release as a pre-release,
 the Docker image publishes `:vX.Y.Z-rc.N` and moves the rolling `:rc` tag
 while the candidate is ahead of the newest stable (no
-`:latest`/`:vX.Y`/`:vX` movement), PyPI receives the wheel and sdist
+`:latest`/`:vX.Y`/`:vX` movement), PyPI receives the wheels and sdists
 because the rc's mcpb bundle installs from there, and the
 mcpb bundle and `.deb`/`.rpm` packages are built from the merge commit
 and attached for manual smoke-test (an rc package's postinstall pulls
-the wheel from the release itself, so it does not wait for PyPI).
+the wheels from the release itself, so it does not wait for PyPI).
 The Claude Code catalog publish and
 the MCP Registry publish are skipped; rc prepares leave the
 `server.json`/plugin pins untouched at the last published stable, since
@@ -9712,7 +9855,9 @@ four steps, each waiting for the one before:
    those jobs with `distributions.toml`. One job for all would use the
    publish action twice, which it does not support, and GitHub does not
    guarantee the order of a matrix.
-   `publish-pypi` stays in `release.yml` itself, because PyPI does not accept
+   `publish-pypi-core` uploads the library, and `publish-pypi` then the server,
+   which requires the library at exactly its own version. Both
+   stay in `release.yml` itself, because PyPI does not accept
    a [reusable workflow](https://docs.pypi.org/trusted-publishers/troubleshooting/)
    as a trusted publisher.
 
@@ -9747,7 +9892,7 @@ What the build checks:
 | --- | --- |
 | Wheel and `sdist` | `twine check` with the version the pinned PyPI publisher bundles (`scripts/check_publishable.sh`, which CI runs too); the wheels are installed with the locked dependencies and the command started, in a job that hands over no files |
 | Desktop bundle | The `build-mcpb` composite renders the version into the manifest, validates, packs and inspects the bundle; `packaging/pre-release-checks.sh` asserts the plugin manifests and the vault screen |
-| Plugin zip | The `build-plugin-zip` composite vendors the wheel and verifies the packed zip |
+| Plugin zip | The `build-plugin-zip` composite vendors the wheel of every distribution and verifies that the packed zip launches from them |
 | Linux packages | Name, service unit and the version in the post-install script are read from the package. They are not installed: the script installs a version that is not published yet |
 | Docker image | Built for both platforms into one OCI archive, and each platform's image is started |
 | Documentation | `mkdocs build --strict`; hands over no files |
@@ -9915,7 +10060,7 @@ marked `small` or `medium` fails collection (#2796).
 
 ### Interfaces
 
-- The package's export surface is strict: it is guarded by
+- The library's export surface is strict: it is guarded by
   `tests/public_import_surface.txt`, and the
   [library north star](library-north-star.md) says what belongs in it.
 - Internal units are tested too, including modules with a leading
@@ -9950,11 +10095,13 @@ marked `small` or `medium` fails collection (#2796).
   deadlines are not covered: they run on the real event loop (#2889).
 - Work run after a delay goes through `_scheduler.py`'s `Scheduler`, whose
   `call_later` returns a cancellable handle; `THREAD_SCHEDULER` starts a
-  daemon `threading.Timer` (#2890). `Debouncer` builds a debounce on it, and
-  the file watcher owns one; the git `PushScheduler` takes a `Scheduler`
-  directly. In a small test, `tests/fixtures/scheduler.py`'s `FakeScheduler`
-  runs the due callbacks on the test's own thread when the test advances its
-  `FakeClock`, so a debounce or expiry is tested without a thread or a wait.
+  daemon `threading.Timer` (#2890); the git `PushScheduler` takes one. The
+  server's file watcher waits through its own `_debounce.py`'s `Debouncer`,
+  which takes the function that starts the wait, because nothing in the
+  library debounces (#2020). In a small test, `tests/fixtures/scheduler.py`'s
+  `FakeScheduler` runs the due callbacks on the test's own thread when the test
+  advances its `FakeClock`, so a debounce or expiry is tested without a thread
+  or a wait.
 - A stub or an interaction assertion is used only where no fake fits, or
   where the interaction itself is the behaviour under test.
 - An asyncio deadline, timeout or sleep runs on a real event loop, and its
@@ -10142,7 +10289,7 @@ Later decisions (2026-10-22, #1505):
 |-|-|-|-|
 | 35 | Embedding transitions | A full build may consult a read-only donor store and copy a vector whose rebuilt embedding input matches the chunk's, under an equal and known identity, publishing one generation; the released v5.x sidecar upgrades into the configured built-in store automatically, every other switch goes through an explicit `embeddings import`; the released sidecar is never written again and is reported while unused; a missing identity never matches; permission, disk and availability failures never trigger a rebuild, removal or rename; an owned corrupt built-in store is moved aside before its rebuild, refining decision 31 (#1505). | The owner chose automatic only for the built-in upgrade and explicit otherwise (C), keeping the released sidecar (A), and the donor mechanism, on 2026-10-22. Only vectors matching current text are copied, so no stale or deleted note is imported; one mechanism serves the upgrade, a store switch and a restore; #1795's input rebuild is the matching rule already trusted for a store's own rows; the minor release needs the upgrade automatic. **Rejected:** a bulk copy of every row through the contract; converters per pair of stores; an automatic import on every store switch; deleting the released sidecar after the upgrade. |
 | 36 | One owner per keyword index | An owning on-disk open of the keyword index takes `{index}.lock` through the vector stores' writer lock, before any DDL, and holds it until the index closes or is collected (#1890). `index`, `reindex` and `embeddings import` refused by it exit 1 with the "Stop the server first" message and change neither store. A server refused by it logs ERROR `vault_unavailable reason=index_busy`, serves with the vault unavailable (every tool names the other process), retries every `_INDEX_BUSY_RETRY_S` (5 s), and opens the vault once the lock is free, logging `vault_available after=index_busy`. Windows uses the same writer exclusion (#1923). | Two processes owning one index each ran a writer and change detection over the same rows, and before this a CLI run beside a server rewrote the keyword index before the vector lock refused it (#1890). Refusing at the open is the only point before anything is written. A server that crashed instead would crash-loop under a restart policy while a second server ran; one that stayed unavailable for good would leave a deployment without a vault after a `reindex` overlapped a restart, so it waits for the lock instead. |
-| 37 | Default embedding store | With no store set the vectors live in the SQLite store; an unset search mode is the store's own, streamed for SQLite and PostgreSQL and resident for numpy, resolved by `store_default_search` in both the server config and the library; a 5.x install upgrades into it through the released-sidecar donor (#1900) | #1899 measured a one-note edit at about 0.27 MB against numpy's whole-store rewrite (106 MB to 1.06 GB) and 20–25 MB of search memory against numpy's 165 MB to 2.1 GB, at the cost of p95 latency (about 150 ms deployed, 1 s at growth); resident speed stays one setting away. Rejected: SQLite resident as the default (it holds every vector in memory, as numpy does, and #1899 did not measure it); PostgreSQL (it needs a service the built-in default must not) |
+| 37 | Default embedding store | With no store set the vectors live in the SQLite store; an unset search mode is the store's own, streamed for SQLite and PostgreSQL and resident for numpy, resolved by `VaultSettings.effective_embedding_search` for both the server config and the library; a 5.x install upgrades into it through the released-sidecar donor (#1900) | #1899 measured a one-note edit at about 0.27 MB against numpy's whole-store rewrite (106 MB to 1.06 GB) and 20–25 MB of search memory against numpy's 165 MB to 2.1 GB, at the cost of p95 latency (about 150 ms deployed, 1 s at growth); resident speed stays one setting away. Rejected: SQLite resident as the default (it holds every vector in memory, as numpy does, and #1899 did not measure it); PostgreSQL (it needs a service the built-in default must not) |
 | 38 | Outline source | The outline (`get_toc`, `toc://vault/{path}`, folder mode included) reads `note_headings`, filled at index time by `parse_note` with the same heading scan `read(path, section=...)` uses, never the chunk table; `INDEX_SEMANTICS_VERSION` 11 fills it on existing vaults. A read-only open of an index without the table (built by an older version) falls back to chunk headings and logs WARNING `toc_heading_table_missing` once. `schema_version` stays 1: the table is additive and an older version reads an index that has it (#2033). | `get_toc` read `sections` from its start (#97), so every heading the chunker gives no chunk was missing: all of a note of 30 lines or fewer, H3+ inside a section within budget, a heading with no body, and a parent re-split at its sub-headings with no text between. Outline and search chunks answer different questions, and tying one to the other let a chunker change silently change the outline. Storing the headings keeps folder mode one query over up to 200 notes. **Rejected:** parsing headings from disk per call, as `read(section=)` does (#741): no schema change, but folder mode would read up to 200 files per call. **Rejected:** making the chunker keep every heading: chunk boundaries serve search, and a row per heading would change ranking and embeddings. **Rejected:** bumping `schema_version`: an older version would then refuse an index it can read. |
 | 39 | Text replacement across notes | One literal or regex replacement covers note bodies only; a preview returns a plan token, per-note counts and bounded diffs and writes nothing; the token seals the arguments and holds a path tag and a path-and-etag tag per changed note; an apply refuses the whole call when the seal does not match its arguments, and otherwise writes each planned note still at its previewed etag through `edit`'s write path and upkeep, reporting it applied, skipped (changed since the preview, or not in it) or refused (#2592); fixed bounds refuse rather than truncate; a regex runs in an isolated process with a 3 s deadline; folder walks skip dot and excluded paths, named paths reach what `edit` reaches; the `replace_text` tool defaults to `dry_run=true` and writes only with a dry run's `plan` (#2031). | The account holder chose body-only matching and per-note outcomes on #2031. The plan digest, the isolated regex process and the refusing bounds come from the contributed #2187. The plan is stateless: the account holder selected "Go, lean rebuild (Recommended)" on [#2031](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2031#issuecomment-7241060214), then "Per-note skip, follow-up PR" on [#2031](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2031#issuecomment-7243916494), which needs the per-note entries the token now carries; 16 bytes a note keeps the echo to 4,292 characters at the 200-note bound. **Rejected:** a cache of previewed plans, which makes an apply depend on server state; an all-or-nothing apply, which #2582 built and #2592 replaced; one `log.md` entry per apply (#2381's editorial event); a token carrying each note's path, which names a deleted note but more than doubles the echo; writing a note that newly matches, whose diff nobody saw; diffing with `difflib`, whose cost grows with how far apart the matches are. |
 | 40 | Test shape | Tests are sized by the resources they use, using Google's definitions strictly; each condition is tested once at the lowest level that can observe it; MCP- and CLI-level tests check only that layer; units are tested through their own interface, with the export surface kept strict; I/O is replaced by shared fakes that pass the real implementations' contract suites; each bug fix adds a regression test; coverage is a floor, with the total measured over the whole suite and patch coverage measured from small tests once a subsystem is migrated; the policy follows the OpenSSF Best Practices test criteria (#2778) | Agents turned small tests into integration-scale tests against live data: MCP-client and CLI tests were 9% of tests and half the run time, and repeated conditions already checked lower down |

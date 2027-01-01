@@ -11,9 +11,9 @@ import datetime as dt
 
 import pytest
 
-from markdown_vault_mcp._trivial_edit import is_trivial_edit
-from markdown_vault_mcp.okf import apply_okf_write_stamp
-from markdown_vault_mcp.scanner import parse_frontmatter
+from markdown_vault_core._trivial_edit import is_trivial_edit
+from markdown_vault_core.okf import apply_okf_write_stamp
+from markdown_vault_core.scanner import parse_frontmatter
 
 HEAD = "---\ntitle: T\ntags: [a]\ngenerated: {by: old/1, at: '2026-01-01T00:00:00Z'}\n---\n"
 NOW = dt.datetime(2026, 11, 21, 12, 0, tzinfo=dt.UTC)

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, get_args
 
 import pytest
 
-from markdown_vault_mcp.git import (
+from markdown_vault_core.git import (
     GitWriteSettings,
     GitWriteStrategy,
     PullOutcome,
@@ -35,7 +35,7 @@ class TestPullOutcomes:
     """What a pull did is one of a closed set, and always said."""
 
     def test_the_set_is_closed(self) -> None:
-        from markdown_vault_mcp.git import types
+        from markdown_vault_core.git import types
 
         named = {
             value
@@ -94,7 +94,7 @@ class TestPushOutcomes:
     """What a push did is one of a closed set, and always said."""
 
     def test_the_set_is_closed(self) -> None:
-        from markdown_vault_mcp.git import types
+        from markdown_vault_core.git import types
 
         named = {
             value
@@ -131,7 +131,7 @@ class TestPushOutcomes:
             )
 
     def test_the_old_names_are_gone(self) -> None:
-        import markdown_vault_mcp.git as git
+        import markdown_vault_core.git as git
 
         assert not [name for name in vars(git) if name.startswith("PUSH_REASON_")]
 
@@ -144,7 +144,7 @@ class TestForcePull:
         self, git_repo_pair: GitRepoPair
     ) -> None:
         """A simple ff-only pull reports applied=True with the new commit count."""
-        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
+        from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
 
         _seed_remote_commit(
             git_repo_pair,
@@ -232,7 +232,7 @@ class TestPullDivergenceClassification:
         )
         head = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
 
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_core.git"):
             result = strategy.force_pull()
 
         assert result.applied is False
@@ -265,7 +265,7 @@ class TestForcePush:
 
     def test_clean_push_returns_applied(self, git_repo_pair: GitRepoPair) -> None:
         """One local commit ahead → push → applied=True, revisions_published=1."""
-        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
+        from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
 
         # Create a local commit not yet on origin.
         (git_repo_pair.local_path / "local.md").write_text("local change\n")
@@ -291,7 +291,7 @@ class TestForcePush:
 
     def test_remote_has_newer_returns_hint(self, git_repo_pair: GitRepoPair) -> None:
         """Remote moves ahead + local diverges → the push is rejected as behind."""
-        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
+        from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
 
         # Sibling clone advances the remote so origin/main has a commit
         # the local clone has never seen.
@@ -332,7 +332,7 @@ class TestForceMethodsErrorBranches:
     @pytest.mark.small
     def test_force_pull_without_repo_path_raises_runtime_error(self) -> None:
         """``force_pull`` requires ``repo_path`` set at construction time."""
-        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
+        from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
 
         strategy = GitWriteStrategy(
             GitWriteSettings(enable_pull=True, enable_push=False)
@@ -343,7 +343,7 @@ class TestForceMethodsErrorBranches:
     @pytest.mark.small
     def test_force_push_without_repo_path_raises_runtime_error(self) -> None:
         """``force_push`` requires ``repo_path`` set at construction time."""
-        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
+        from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
 
         strategy = GitWriteStrategy(
             GitWriteSettings(enable_pull=False, enable_push=True)
@@ -356,7 +356,7 @@ class TestForceMethodsErrorBranches:
         self, tmp_path: Path
     ) -> None:
         """Unreachable origin URL → ``applied=False``, ``remote_unreachable``."""
-        from markdown_vault_mcp.git import (
+        from markdown_vault_core.git import (
             PULL_OUTCOME_REMOTE_UNREACHABLE,
             GitWriteSettings,
             GitWriteStrategy,
@@ -403,7 +403,7 @@ class TestForceMethodsErrorBranches:
         * ``rev-parse origin/HEAD`` fails (the empty bare remote has no
           ``HEAD`` symbolic ref to populate ``origin/HEAD``).
         """
-        from markdown_vault_mcp.git import (
+        from markdown_vault_core.git import (
             PULL_OUTCOME_NO_REMOTE,
             GitWriteSettings,
             GitWriteStrategy,
@@ -443,7 +443,7 @@ class TestForceMethodsErrorBranches:
         Edits to the same file on both sides are kept apart instead;
         ``tests/test_git_conflicted_pull.py`` has those.
         """
-        from markdown_vault_mcp.git import (
+        from markdown_vault_core.git import (
             PULL_OUTCOME_MERGED,
             GitWriteSettings,
             GitWriteStrategy,
@@ -521,7 +521,7 @@ class TestForceMethodsErrorBranches:
         end states conflict, so the merge revision holds the remote's file
         and keeps the local one beside it.
         """
-        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
+        from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
 
         _seed_remote_commit(
             git_repo_pair,
@@ -601,7 +601,7 @@ class TestForceMethodsErrorBranches:
     @pytest.mark.medium
     def test_git_env_carries_the_commit_identity(self) -> None:
         """``git_env`` puts the identity in the env with or without a token."""
-        from markdown_vault_mcp.git._run import cleanup_git_env, git_env
+        from markdown_vault_core.git._run import cleanup_git_env, git_env
 
         assert git_env(None, "x-access-token") is None
 
@@ -638,7 +638,7 @@ class TestForceMethodsErrorBranches:
         """
         from pathlib import Path as RuntimePath
 
-        from markdown_vault_mcp.git._run import cleanup_git_env, git_env
+        from markdown_vault_core.git._run import cleanup_git_env, git_env
 
         operator_askpass = tmp_path / "operator_askpass.sh"
         operator_askpass.write_text("#!/bin/sh\n")

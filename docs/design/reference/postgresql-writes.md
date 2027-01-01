@@ -88,7 +88,7 @@ unchanged, and so are their dates.
 - Does not cover: streaming replication and replica read-after-write; crash and
   power-loss recovery; how a failed write is reported
   ([PostgreSQL connections](postgresql-connections.md)).
-- Depended on by: `src/markdown_vault_mcp/stores/_postgres_lease.py` (the writer
+- Depended on by: `packages/markdown-vault-core/src/markdown_vault_core/stores/_postgres_lease.py` (the writer
   lease), `_postgres_tables.py` (generations, resets, durability, the
   batched row read),
   `postgres_vectors.py` (read snapshots, the `fsync` warning) and

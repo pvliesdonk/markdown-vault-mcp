@@ -10,9 +10,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp._auth import build_auth
 from markdown_vault_mcp.config_sections.server import ServerConfig
-from markdown_vault_mcp.exceptions import ConfigurationError
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -7,15 +7,17 @@ from typing import Any, Literal
 from fastmcp import FastMCP
 from fastmcp.dependencies import Depends
 
+from markdown_vault_core import Vault
 from markdown_vault_mcp._cli_read import read_payload
+from markdown_vault_mcp._okf_report import stats_payload
 from markdown_vault_mcp._tool_boundary import tool_boundary
 from markdown_vault_mcp._tools._outcomes import library_outcomes
+from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.utils.serialization import toc_payload
-from markdown_vault_mcp.vault import Vault
 
 from .._icons import _TOOL_ICONS
 from .._server_queryable import needs_queryable
-from ..domain import get_vault
+from ..domain import get_config, get_vault
 from ._common import (
     _maybe_wait_for_drain,
     _staleness_result,
@@ -177,6 +179,7 @@ def register(mcp: FastMCP) -> None:
         section: str | None = None,
         revision: str | None = None,
         include_content: bool = True,
+        config: ProjectConfig = Depends(get_config),
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
         """Return a note's text, frontmatter and etag, or an attachment's bytes as
@@ -258,6 +261,7 @@ def register(mcp: FastMCP) -> None:
             read_payload,
             vault,
             path,
+            max_attachment_size_mb=config.content.max_attachment_size_mb,
             section=section,
             revision=revision,
             include_content=include_content,
@@ -567,6 +571,7 @@ def register(mcp: FastMCP) -> None:
     @library_outcomes
     async def stats(
         wait_for_pending_writes: _WaitForPendingWrites = False,
+        config: ProjectConfig = Depends(get_config),
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
         """Report the vault's size, link health and capabilities: the search modes it
@@ -648,7 +653,7 @@ def register(mcp: FastMCP) -> None:
         gen_before = vault.index.write_generation()
         result = await asyncio.to_thread(vault.reader.stats)
         payload = asdict(result)
-        payload["okf"] = await asyncio.to_thread(vault.okf_stats_report)
+        payload["okf"] = await asyncio.to_thread(stats_payload, vault, config)
         attach_sync_state(vault, payload)
         return _staleness_result(
             vault, payload, drained_on_request=drained, gen_before=gen_before
@@ -1068,10 +1073,10 @@ def register(mcp: FastMCP) -> None:
         """
 
         def _lookup() -> dict[str, Any]:
-            entries = [asdict(e) for e in vault.conventions.for_path(path)]
+            entries = [asdict(e) for e in vault.get_conventions(path)]
             data: dict[str, Any] = {"path": path, "conventions": entries}
             if not path:
-                data["convention_folders"] = vault.conventions.list_folders()
+                data["convention_folders"] = vault.list_convention_folders()
             return data
 
         return await asyncio.to_thread(_lookup)

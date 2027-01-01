@@ -2,7 +2,7 @@
 
 The template-owned ``_server_deps`` scaffold constructs a domain :class:`Service`
 (``start``/``stop``) and yields it to the request context. MVM's ``Service`` builds
-the :class:`~markdown_vault_mcp.vault.Vault`, submits the boot index/reindex/embeddings
+the :class:`~markdown_vault_core.Vault`, submits the boot index/reindex/embeddings
 jobs, and runs the file watcher — the lifecycle that used to live inline in
 ``_server_deps.make_vault_lifespan`` (#902, epic #898). ``get_vault`` / ``get_config``
 resolve the running service's vault/config for ``Depends``-injected handlers, and the
@@ -20,21 +20,18 @@ from typing import TYPE_CHECKING
 from fastmcp.dependencies import CurrentContext
 from fastmcp.server.context import Context
 
-from markdown_vault_mcp._path_policy import closed_patterns
+from markdown_vault_core import ConfigurationError, StoreBusyError, Vault
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections._assembly import (
     source_dir_problem,
     to_vault_instances,
     to_vault_settings,
 )
-from markdown_vault_mcp.exceptions import ConfigurationError, StoreBusyError
-from markdown_vault_mcp.utils.fs import ClosedPattern
-from markdown_vault_mcp.vault import Vault
 
 if TYPE_CHECKING:
+    from markdown_vault_core import VaultSettings
     from markdown_vault_mcp._file_watcher import VaultFileWatcher
     from markdown_vault_mcp.config_sections._assembly import VaultInstances
-    from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +96,7 @@ def set_vault_singleton(vault: Vault | None, *, unavailable: str | None = None) 
         vault: The live :class:`Vault`, or ``None`` to clear.
         unavailable: With ``vault=None``, why the lifespan built no vault;
             :func:`get_vault_singleton` then raises
-            :class:`~markdown_vault_mcp.exceptions.ConfigurationError` with it
+            :class:`~markdown_vault_core.ConfigurationError` with it
             instead of the not-started ``RuntimeError``.
     """
     global _vault_singleton, _vault_unavailable
@@ -386,12 +383,12 @@ class Service:
         config = self._config
         # File watcher — only when git pull and webhook are both inactive so the
         # watcher and git checkout don't race to trigger reindex (#558).
+        from markdown_vault_core import IndexUnavailableError
         from markdown_vault_mcp._file_watcher import (
             VaultFileWatcher,
             should_start_file_watcher,
         )
         from markdown_vault_mcp._webhooks import webhook_routes_active
-        from markdown_vault_mcp.exceptions import IndexUnavailableError
 
         # Use the *resolved* pull interval from the git assembly, not
         # config.git.pull_interval_s: the config default is 600 even on
@@ -440,13 +437,7 @@ class Service:
                 config.source_dir,
                 _on_file_change,
                 debounce_s=config.sync.file_watcher_debounce_s,
-                # The index's own exclusion, so the watcher ignores what the
-                # index leaves out; what the server does not serve is not
-                # watched (#2602).
-                exclude_patterns=[
-                    *(vault.exclude_patterns or []),
-                    *map(ClosedPattern, closed_patterns(settings.no_access_patterns)),
-                ],
+                leaves_out=vault.index.leaves_out_folder,
                 root_floor=config.sync.file_watcher_root_floor,
                 internal_dirs=internal_dirs,
             )

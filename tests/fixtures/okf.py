@@ -9,7 +9,7 @@ from unittest.mock import create_autospec
 
 import pytest
 
-from markdown_vault_mcp.okf import OkfDetector, OkfState
+from markdown_vault_core.okf import OkfDetector, OkfState
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -45,7 +45,7 @@ def stub_detector(*, active: bool = True, server_actions: bool = True) -> OkfDet
         mode="auto",
         declared_version=None,
         active=active and server_actions,
-        server_actions_active=server_actions,
+        own_actions_active=server_actions,
     )
     return detector
 

@@ -7,13 +7,13 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.config_sections import VaultSettings
-from markdown_vault_mcp.exceptions import EmbeddingsNotPublishedError
-from markdown_vault_mcp.indexing.donor import Donor
-from markdown_vault_mcp.indexing.embedding_reconciler import RebuildPreview
-from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
-from markdown_vault_mcp.types import ANY_TOKEN
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core.exceptions import EmbeddingsNotPublishedError
+from markdown_vault_core.indexing.donor import Donor
+from markdown_vault_core.indexing.embedding_reconciler import RebuildPreview
+from markdown_vault_core.stores.numpy_sidecar import NumpySidecarBackend
+from markdown_vault_core.types import ANY_TOKEN
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from tests.fixtures.embedding_provider import CountingProvider, MockEmbeddingProvider
 from tests.fixtures.sidecar_v5_1.notes import NOTES
 from tests.fixtures.vector_store_contract import doc

@@ -7,9 +7,9 @@ from unittest.mock import patch
 
 import pytest
 
-from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy, _cli_engine
-from markdown_vault_mcp.git._engine import EngineCommandError
-from markdown_vault_mcp.git.types import PullResult
+from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy, _cli_engine
+from markdown_vault_core.git._engine import EngineCommandError
+from markdown_vault_core.git.types import PullResult
 from tests.fixtures.git import (
     GitRepoPair,
     _git_clone,
@@ -42,7 +42,7 @@ def test_force_push_logs_one_line_but_preserves_hint(
 
     with (
         patch.object(_cli_engine, "run_git", side_effect=failing_push),
-        caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"),
+        caplog.at_level(logging.ERROR, logger="markdown_vault_core.git"),
     ):
         result = strategy.force_push()
 
@@ -79,7 +79,7 @@ def test_failed_integration_logs_one_redacted_line(
 
     with (
         patch.object(_cli_engine.GitCliEngine, "integrate", side_effect=failure),
-        caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"),
+        caplog.at_level(logging.WARNING, logger="markdown_vault_core.git"),
     ):
         result = strategy.force_pull()
 

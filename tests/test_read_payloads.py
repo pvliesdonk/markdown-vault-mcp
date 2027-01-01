@@ -11,6 +11,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from markdown_vault_core.query_types import NoteGrouping, NoteQuery
 from markdown_vault_mcp._read_payloads import (
     ReadPayloadError,
     SearchOptions,
@@ -19,7 +20,6 @@ from markdown_vault_mcp._read_payloads import (
     validate_query_payload,
     validate_search,
 )
-from markdown_vault_mcp.query_types import NoteGrouping, NoteQuery
 from tests.fixtures.hypothesis_budget import examples
 
 _HIT: dict[str, Any] = {"path": "a.md", "title": None, "score": 1.0}
@@ -403,7 +403,7 @@ class Deny(MetaPathFinder):
 sys.meta_path.insert(0, Deny())
 from markdown_vault_mcp._read_payloads import parse_filters, annotate_hits
 assert parse_filters(['tag=文=a']) == {'tag':'文=a'}
-assert annotate_hits([{'frontmatter':{}}], lambda _, path: {'status':'stable'}) == [{'frontmatter':{},'okf':{'status':'stable'}}]
+assert annotate_hits([{'frontmatter':{}}], active=True)[0]['okf']['status'] == 'stable'
 """
     result = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, timeout=30

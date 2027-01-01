@@ -10,12 +10,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     StoreBusyError,
     StoreCorruptError,
     StoreUnavailableError,
 )
-from markdown_vault_mcp.stores.sqlite_keyword import SqliteKeywordBackend
+from markdown_vault_core.stores.sqlite_keyword import SqliteKeywordBackend
 from tests.fixtures.keyword_index_holder import Holder
 
 if TYPE_CHECKING:
@@ -27,8 +27,8 @@ _PROBE = textwrap.dedent(
     """
     import sys
     from pathlib import Path
-    from markdown_vault_mcp.exceptions import StoreBusyError
-    from markdown_vault_mcp.stores.sqlite_keyword import SqliteKeywordBackend
+    from markdown_vault_core.exceptions import StoreBusyError
+    from markdown_vault_core.stores.sqlite_keyword import SqliteKeywordBackend
     try:
         SqliteKeywordBackend().open(Path(sys.argv[1])).close()
     except StoreBusyError:
@@ -197,8 +197,8 @@ def test_a_vault_that_fails_to_build_releases_the_lock(tmp_path: Path) -> None:
     import dataclasses
     import gc
 
-    from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
-    from markdown_vault_mcp.vault import Vault
+    from markdown_vault_core.vault import Vault
+    from markdown_vault_core.vault_settings import VaultSettings
 
     (tmp_path / "vault").mkdir()
     db = tmp_path / "index.db"

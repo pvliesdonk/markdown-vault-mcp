@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp._fts_connection import SqliteConnectionRegistry
+from markdown_vault_core._fts_connection import SqliteConnectionRegistry
 
 if TYPE_CHECKING:
     from collections.abc import Callable

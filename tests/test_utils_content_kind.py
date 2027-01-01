@@ -2,10 +2,10 @@
 
 Two of these are tripwires rather than ordinary coverage. The symlink tests
 pin that :func:`artifact_suffix` — the function every extension check shares —
-never resolves. The transfer sink deliberately passes an already-resolved path
-so it judges a symlink by its target, while ``ArtifactStore.validate_path``
-passes the raw string so it judges by name; a helper that resolved internally
-would silently change the sink's policy. And the ``has_md_suffix`` cases pin
+never resolves. ``ArtifactStore.validate_path`` passes the raw string so it
+judges a symlink by its name, and ``validate_link_target`` also passes the
+resolved path so it judges the target too; a helper that resolved internally
+would silently change the first. And the ``has_md_suffix`` cases pin
 that it is *not* :func:`is_note` with ``.lower()`` bolted on, so the two stay
 non-interchangeable.
 """
@@ -16,8 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from markdown_vault_mcp.types import DEFAULT_ATTACHMENT_EXTENSIONS
-from markdown_vault_mcp.utils.content_kind import (
+from markdown_vault_core.types import DEFAULT_ATTACHMENT_EXTENSIONS
+from markdown_vault_core.utils.content_kind import (
     artifact_suffix,
     effective_attachment_extensions,
     has_md_suffix,
@@ -119,9 +119,9 @@ class TestAllowlist:
     def test_does_not_resolve_symlinks(self, tmp_path: Path) -> None:
         """The caller chooses name-vs-target; the helper never resolves.
 
-        The transfer sink passes an already-resolved path and so tests the
-        symlink's *target*; DocumentManager passes the raw string and so tests
-        the *name*. Resolving here would silently change the sink's policy.
+        A read or write passes the raw string and so tests the symlink's
+        *name*; the check before it also passes the resolved path and so tests
+        the *target*. Resolving here would silently change the first.
         """
         target = tmp_path / "target.bin"
         target.write_bytes(b"x")

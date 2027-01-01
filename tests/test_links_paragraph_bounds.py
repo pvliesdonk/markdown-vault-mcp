@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import pytest
 
-from markdown_vault_mcp.scanner import extract_links
+from markdown_vault_core.scanner import extract_links
 
 SRC = "notes/source.md"
 

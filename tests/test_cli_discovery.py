@@ -16,11 +16,11 @@ import pytest
 from rich.text import Text
 from typer.testing import CliRunner
 
+from markdown_vault_core.exceptions import ConfigurationError, DocumentUnreadableError
 from markdown_vault_mcp._cli_client import ClientError, ClientOptions
 from markdown_vault_mcp._cli_remote import RemoteReply
 from markdown_vault_mcp._read_payloads import ReadPayloadError
 from markdown_vault_mcp.cli import app
-from markdown_vault_mcp.exceptions import ConfigurationError, DocumentUnreadableError
 from tests.fixtures.cli_discovery import reader_backend
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from pathlib import Path
     from unittest.mock import MagicMock
 
-    from markdown_vault_mcp.vault import Vault
+    from markdown_vault_core.vault import Vault
 
 _URL = "https://example.com/mcp"
 
@@ -446,7 +446,7 @@ def test_similar_notes_come_from_the_stored_vectors(
     command = "similar multi.md --chunks-per-file 1 --wait-for-pending-writes --json"
     with (
         patch(
-            "markdown_vault_mcp.providers.get_embedding_provider",
+            "markdown_vault_core.get_embedding_provider",
             autospec=True,
             return_value=MockEmbeddingProvider(),
         ),

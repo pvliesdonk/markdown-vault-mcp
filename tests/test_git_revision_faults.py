@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.exceptions import DocumentUnreadableError, InvalidRequestError
+from markdown_vault_core.exceptions import DocumentUnreadableError, InvalidRequestError
 from tests.test_git_revision import _commit, _git, _init, _read_at, _write
 
 if TYPE_CHECKING:

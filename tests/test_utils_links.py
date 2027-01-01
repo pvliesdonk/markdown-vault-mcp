@@ -1,10 +1,10 @@
-"""Tests for markdown_vault_mcp.utils.links."""
+"""Tests for markdown_vault_core.utils.links."""
 
 from __future__ import annotations
 
 import pytest
 
-from markdown_vault_mcp.utils.links import (
+from markdown_vault_core.utils.links import (
     apply_link_replacement,
     compute_new_raw_target,
 )
@@ -241,7 +241,7 @@ class TestApplyLinkReplacement:
 def test_batch_rewrites_swap_original_destinations(
     link_type: str, content: str, expected: str
 ) -> None:
-    from markdown_vault_mcp.utils.links import rewrite_link_destinations
+    from markdown_vault_core.utils.links import rewrite_link_destinations
 
     assert (
         rewrite_link_destinations(content, link_type, {"a.md": "b.md", "b.md": "a.md"})[

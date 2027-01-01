@@ -75,8 +75,8 @@ storage, are on [`sqlite-runtime-by-channel.md`](sqlite-runtime-by-channel.md).
   - multi-writer workloads, which this project does not support on one
     file.
 - **Depended on by:**
-  - `src/markdown_vault_mcp/stores/sqlite_vectors.py`;
-  - `src/markdown_vault_mcp/_fts_connection.py` (`synchronous` and
+  - `packages/markdown-vault-core/src/markdown_vault_core/stores/sqlite_vectors.py`;
+  - `packages/markdown-vault-core/src/markdown_vault_core/_fts_connection.py` (`synchronous` and
     `autocommit` on `SqliteConnectionRegistry`);
   - `docs/design/design.md` § the storage contract (the SQLite backend
     paragraph);

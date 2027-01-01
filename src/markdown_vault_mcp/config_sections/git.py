@@ -5,12 +5,13 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-from markdown_vault_mcp.exceptions import ConfigurationError
+from markdown_vault_core import ConfigurationError
 
 logger = logging.getLogger(__name__)
 
 #: The values of ``MARKDOWN_VAULT_MCP_VERSION_CONTROL``, default first.
-#: ``markdown_vault_mcp.git._engines`` maps each to the builder it names.
+#: They are the library's ``VersionControl``, listed here because looking that
+#: up imports its git package.
 VERSION_CONTROL_VALUES = ("git", "none")
 
 

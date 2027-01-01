@@ -13,14 +13,14 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fastmcp.exceptions import ToolError
 
-from markdown_vault_mcp._path_policy import PathPolicy
+from markdown_vault_core._path_policy import PathPolicy
+from markdown_vault_core.exceptions import DocumentNotFoundError, InvalidRequestError
+from markdown_vault_core.facets.writer import WriterFacet
+from markdown_vault_core.managers.text_replace import ReplaceRequest
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from markdown_vault_mcp._transfer_sink import VaultTransferSink
 from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
-from markdown_vault_mcp.exceptions import DocumentNotFoundError, InvalidRequestError
-from markdown_vault_mcp.facets.writer import WriterFacet
-from markdown_vault_mcp.managers.text_replace import ReplaceRequest
-from markdown_vault_mcp.vault import Vault
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -103,6 +103,9 @@ _WRITES: dict[str, Callable[[Vault, str], Any]] = {
     ),
     "okf_apply_log_repair": lambda v, f: v.writer.okf_apply_log_repair(
         f"{f}/log.md", etag="x"
+    ),
+    "okf_record_review": lambda v, f: v.writer.okf_record_review(
+        f"{f}/x.md", etag="x", reviewer="alice"
     ),
     "okf_convert_links": lambda v, f: v.writer.okf_convert_links(folder=f),
     "okf_generate_index": lambda v, f: v.writer.okf_generate_index(folder=f),

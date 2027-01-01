@@ -34,7 +34,7 @@ Each line links to the page that covers it.
 - **Summaries**: an optional `summarize` tool with a model you configure, or the `summarize-subtree` prompt with the client's own model. [Prompts](reference/prompts.md#summarize-subtree).
 - **Vault explorer**: interactive views in clients that render MCP Apps. [Vault explorer](use/vault-explorer.md).
 - **Transfer links**: one-time URLs that move a file into or out of the vault over HTTP. [Transfer links](deploy/transfer-links.md).
-- **A Python library**: the same engine for your own code. [Vault API](reference/api/vault.md).
+- **A Python library**: the same engine for your own code, without the server: `markdown-vault-core`. [Vault API](reference/api/vault.md).
 <!-- DOMAIN-INDEX-FEATURES-END -->
 
 <!-- DOMAIN-INDEX-USE-CASES-START -->

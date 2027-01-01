@@ -20,6 +20,8 @@ from unittest.mock import Mock, call, create_autospec
 
 import pytest
 
+from markdown_vault_core.exceptions import ConfigurationError, StoreBusyError
+from markdown_vault_core.vault import Vault
 from markdown_vault_mcp import domain
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.domain import (
@@ -27,8 +29,6 @@ from markdown_vault_mcp.domain import (
     get_vault_singleton,
     set_vault_singleton,
 )
-from markdown_vault_mcp.exceptions import ConfigurationError, StoreBusyError
-from markdown_vault_mcp.vault import Vault
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.keyword_index_holder import Holder
 

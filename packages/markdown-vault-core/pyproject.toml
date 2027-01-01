@@ -1,0 +1,58 @@
+[project]
+name = "markdown-vault-core"
+version = "8.0.0"
+description = "Markdown vault library: index, search, read and write a folder of notes"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+authors = [{ name = "Peter van Liesdonk", email = "pvliesdonk@users.noreply.github.com" }]
+keywords = ["markdown", "vault", "search", "fts5", "embeddings", "obsidian"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Topic :: Text Processing :: Markup :: Markdown",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Typing :: Typed",
+    "License :: OSI Approved :: MIT License",
+]
+dependencies = [
+    "python-frontmatter>=1.0",
+    # The library parses and writes frontmatter with yaml itself (#2018); it
+    # also arrives through python-frontmatter, which could drop it.
+    "pyyaml>=6",
+    # 4.4.0 is the floor: before it, a short crafted tag took exponential time (#3206).
+    "markdown-it-py>=4.4.0,<5",
+]
+
+[project.optional-dependencies]
+# numpy carries no bound here on purpose: the <2.5 ceiling lives in the
+# constraint-dependencies of the root pyproject.toml (single bound per package,
+# per scripts/check_pins.py), where Renovate's range rewriting cannot reach it
+# (#1216) — an extras cap got rewritten to >=2.5 by rangeStrategy
+# update-lockfile's out-of-range fallback.
+embeddings-api = ["httpx>=0.25", "numpy", "openai>=1.45"]
+embeddings = ["fastembed>=0.3", "numpy"]
+# LLM-backed summaries (OpenAI-compatible chat-completions backend:
+# OpenAI, Ollama, Anthropic's compat endpoint, vLLM, ...).
+summarize = ["openai>=1.45"]
+# PostgreSQL/pgvector embedding store (#1504): psycopg 3 and its pool, and
+# pgvector's adapter. numpy is unbounded here for the same reason as above.
+postgres = ["psycopg[binary]>=3.3.1", "psycopg-pool>=3.3", "pgvector>=0.5", "numpy"]
+all = ["markdown-vault-core[embeddings-api,embeddings,summarize,postgres]"]
+
+[project.urls]
+Repository = "https://github.com/pvliesdonk/markdown-vault-mcp"
+Documentation = "https://pvliesdonk.github.io/markdown-vault-mcp/"
+Issues = "https://github.com/pvliesdonk/markdown-vault-mcp/issues"
+Changelog = "https://github.com/pvliesdonk/markdown-vault-mcp/blob/main/CHANGELOG.md"
+
+[build-system]
+# The same bound as the server's pyproject.toml, which says why it is there.
+requires = ["hatchling>=1.33,<1.34"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/markdown_vault_core"]

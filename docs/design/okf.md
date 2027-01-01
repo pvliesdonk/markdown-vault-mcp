@@ -192,10 +192,12 @@ mode, declared version and active state.
 
 **Capability report (#1432).** One pure function,
 `_okf_capabilities.capability_report`, builds the configured-versus-effective
-report from the grants, `OKF_VERIFY`, the read-only flag and one `OkfState`
-snapshot; `Vault.okf_capabilities` serves it, and `config://vault`
-(`okf_capabilities`), the `stats` tool and the `stats` CLI (`okf.capabilities`)
-all carry its output, so they cannot disagree. `stats.okf` is always present
+report from the grants, the read-only flag and one `OkfState` snapshot, and
+`Vault.okf_capabilities` serves it. The `okf_verify` tool belongs to the
+server, not to the vault, so the server adds the `verify` entry from its own
+configuration (#3198). It does that in one place, `_okf_report`, from which
+`config://vault` (`okf_capabilities`), the `stats` tool and the `stats` CLI
+(`okf.capabilities`) all take the report, so they cannot disagree. `stats.okf` is always present
 and carries only the report while read semantics are off; its counts join
 from the same probe once they are on. Entries `stamp`, `maintain_index`
 (with the designated `generated_indexes`), `maintain_log` and `verify`
@@ -217,7 +219,7 @@ declaration, for the life of the process. A later probe that finds the
 declaration removed or unparseable leaves it on, so a mid-edit root
 `index.md` does not make the bundle flap; noticing the removal takes a
 restart. `declared_version` reports what the current probe read, so the two
-can disagree after a removal. `server_actions_active` gates the stamp and
+can disagree after a removal. `own_actions_active` gates the stamp and
 the reserved-file maintainer: under any mode but `off`, it is on when read
 semantics are, or when the operator grants an action (any of `OKF_WRITE`,
 `OKF_MAINTAIN_INDEX` and `OKF_MAINTAIN_LOG`, passed to the detector as
@@ -812,13 +814,18 @@ Tool tags following switches: #1412.
   and `append` already hold that text), and the stamp sets `verified` to
   the stored value exactly, or removes the key when the stored note has
   none, does not parse, is not UTF-8 or does not exist yet. A content write
-  therefore cannot add, alter or drop a review, and `okf_verify`, behind
-  its `OKF_VERIFY` gate, stays the only path that records one. Taking the
+  therefore cannot add, alter or drop a review. `Vault.writer.okf_record_review`
+  is the only path that records one, and `okf_verify`, behind its
+  `OKF_VERIFY` gate, is the only MCP tool that calls it. Taking the
   text's value instead would let any caller of `write` forge a
   `human-reviewed` event. Before #2405 the layer removed `verified` on every
   stamped write, so client-supplied events never landed then either.
 - **`okf_verify` tool** (general write policy, attribution per `OKF_VERIFY`; #2380): appends `{by: human:<subject>, at}` (`at` a UTC instant, #1372) to `verified`,
   promoting the note's tier. `destructiveHint=False`, `idempotentHint=False`.
+  The append is the library's `okf_record_review(path, etag=, reviewer=)`
+  (#3200), which takes the etag of the reviewed text and refuses when the
+  note is no longer that text. Whether a person reviewed it, and who, is the
+  caller's to establish: the gate below is the server's.
 
   The authenticated subject is *whose token* is in play, not evidence that a
   human reviewed the note. In an agentic session the model wields the human's
@@ -1062,7 +1069,9 @@ through the deliberate operation below.
 The repair is an operator command, `markdown-vault-mcp admin repair-log`, over
 library methods on `Vault.writer`. It is not an MCP tool: a one-off historical
 repair does not earn permanent tool surface, and the review it needs is a
-person reading the exact bytes, which a CLI run provides directly.
+person reading the exact bytes, which a CLI run provides directly. The methods
+and the types they return and raise are on the library's supported list
+(#3200), so another program can offer the same review.
 
 `okf_preview_log_repair(path)` reads one bounded raw UTF-8 snapshot of a
 vault-relative `log.md`. It recognizes an opening YAML mapping delimited by

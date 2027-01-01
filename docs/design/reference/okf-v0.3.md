@@ -49,7 +49,7 @@ where the account holder ruled that a departure from the standard is a bug.
 - Does not cover: Attested Computations (§10), the `usage_count` /
   `usage_window` credibility signals (§5.1), and Appendix A. Nothing in
   the server reads or writes them.
-- Depended on by: `src/markdown_vault_mcp/okf.py`, `_okf_write.py`,
+- Depended on by: `packages/markdown-vault-core/src/markdown_vault_core/okf.py`, `_okf_write.py`,
   `_okf_convention.py`, `okf_bundle.py`, `managers/okf_migrate.py`, the
   link resolver in `scanner.py`, and `utils/links.py` (written
   destinations); the served `okf-spec` skill ships this commit's `SPEC.md`

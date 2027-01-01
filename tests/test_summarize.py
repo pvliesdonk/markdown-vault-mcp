@@ -15,18 +15,22 @@ from unittest.mock import Mock, create_autospec
 
 import pytest
 
+from markdown_vault_core.exceptions import ConfigurationError, IndexUnavailableError
+from markdown_vault_core.facets.summarize import SummarizeFacet
+from markdown_vault_core.managers.summarize import SummarizeManager
+from markdown_vault_core.summarizer import (
+    OpenAISummarizer,
+    SummarizerSettings,
+    get_summarizer,
+)
+from markdown_vault_core.types import SummarySkip, SummarySource
+from markdown_vault_core.vault import Vault, VaultSettings
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections import SummarizeConfig
 from markdown_vault_mcp.config_sections._assembly import (
     to_vault_instances,
     to_vault_settings,
 )
-from markdown_vault_mcp.exceptions import ConfigurationError, IndexUnavailableError
-from markdown_vault_mcp.facets.summarize import SummarizeFacet
-from markdown_vault_mcp.managers.summarize import SummarizeManager
-from markdown_vault_mcp.summarizer import OpenAISummarizer, get_summarizer
-from markdown_vault_mcp.types import SummarySkip, SummarySource
-from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.fixtures.paths import ABSENT_DIR
 from tests.fixtures.summarizer import stub_summarizer
 
@@ -150,43 +154,32 @@ class TestSummarizeConfig:
 # ---------------------------------------------------------------------------
 
 
-def _config_with(summarize: SummarizeConfig) -> ProjectConfig:
-    """Build a ProjectConfig whose flat summarize_* fields mirror *summarize*."""
-    return ProjectConfig(
-        source_dir=ABSENT_DIR,
-        version_control="none",
-        summarize_provider=summarize.provider,
-        summarize_openai_api_key=summarize.openai_api_key,
-        summarize_openai_base_url=summarize.openai_base_url,
-        summarize_openai_model=summarize.openai_model,
-        summarize_max_tokens=summarize.max_tokens,
-        summarize_max_notes=summarize.max_notes,
-        summarize_max_input_chars=summarize.max_input_chars,
-        summarize_timeout=summarize.timeout,
-    )
-
-
 @pytest.mark.small
 class TestGetSummarizer:
     def test_no_backend_raises_runtime_error(self) -> None:
-        cfg = _config_with(SummarizeConfig())
+        cfg = SummarizerSettings()
         with pytest.raises(RuntimeError, match="No summarization backend"):
             get_summarizer(cfg)
 
+    @pytest.mark.parametrize("field", ["openai_api_key", "openai_base_url"])
+    def test_an_empty_value_names_no_backend(self, field: str) -> None:
+        with pytest.raises(RuntimeError, match="No summarization backend"):
+            get_summarizer(SummarizerSettings(**{field: ""}))
+
     def test_unknown_provider_raises_configuration_error(self) -> None:
-        cfg = _config_with(SummarizeConfig(provider="bogus", openai_api_key="k"))
+        cfg = SummarizerSettings(provider="bogus", openai_api_key="k")
         with pytest.raises(ConfigurationError, match="Unrecognised summarize"):
             get_summarizer(cfg)
 
     def test_removed_anthropic_provider_raises_migration_error(self) -> None:
-        cfg = _config_with(SummarizeConfig(provider="anthropic", openai_api_key="k"))
+        cfg = SummarizerSettings(provider="anthropic", openai_api_key="k")
         with pytest.raises(ConfigurationError, match="was removed"):
             get_summarizer(cfg)
 
     def test_explicit_openai_without_backend_raises_eagerly(self) -> None:
         # Explicit provider with no key and no base URL must fail at config
         # time, not at request time with a placeholder key.
-        cfg = _config_with(SummarizeConfig(provider="openai"))
+        cfg = SummarizerSettings(provider="openai")
         with pytest.raises(RuntimeError, match="no backend is configured"):
             get_summarizer(cfg)
 
@@ -195,7 +188,7 @@ class TestGetSummarizer:
     ) -> None:
         # Force `import openai` to fail regardless of install state.
         monkeypatch.setitem(sys.modules, "openai", None)
-        cfg = _config_with(SummarizeConfig(openai_api_key="k"))
+        cfg = SummarizerSettings(openai_api_key="k")
         with pytest.raises(ImportError, match="markdown-vault-mcp\\[summarize\\]"):
             get_summarizer(cfg)
 
@@ -401,7 +394,7 @@ class TestOpenAISummarizer:
             summ.summarize("s", "u")
         # The model can narrow the request, so it is a change of request (#1608),
         # still a RuntimeError for callers written against the old contract.
-        from markdown_vault_mcp.exceptions import InvalidRequestError
+        from markdown_vault_core.exceptions import InvalidRequestError
 
         assert isinstance(exc.value, InvalidRequestError)
         assert "MARKDOWN_VAULT_MCP" not in str(exc.value)
@@ -438,28 +431,28 @@ class TestOpenAISummarizer:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _install_fake_openai(monkeypatch)
-        cfg = _config_with(SummarizeConfig(openai_api_key="k"))
+        cfg = SummarizerSettings(openai_api_key="k")
         assert isinstance(get_summarizer(cfg), OpenAISummarizer)
 
     def test_get_summarizer_auto_detects_on_base_url(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _install_fake_openai(monkeypatch)
-        cfg = _config_with(SummarizeConfig(openai_base_url="http://localhost:11434/v1"))
+        cfg = SummarizerSettings(openai_base_url="http://localhost:11434/v1")
         assert isinstance(get_summarizer(cfg), OpenAISummarizer)
 
     def test_get_summarizer_passes_the_backend_settings(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         captured = _install_fake_openai(monkeypatch)
-        config = SummarizeConfig(
+        settings = SummarizerSettings(
             openai_api_key="k",
             openai_base_url="http://localhost:11434/v1",
             openai_model="llama3.2",
             max_tokens=99,
             timeout=42.0,
         )
-        get_summarizer(_config_with(config)).summarize("s", "u")
+        get_summarizer(settings).summarize("s", "u")
         assert captured["api_key"] == "k"
         assert captured["base_url"] == "http://localhost:11434/v1"
         assert captured["timeout"] == 42.0
@@ -471,7 +464,7 @@ class TestOpenAISummarizer:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _install_fake_openai(monkeypatch)
-        cfg = _config_with(SummarizeConfig(provider=" OpenAI ", openai_api_key="k"))
+        cfg = SummarizerSettings(provider=" OpenAI ", openai_api_key="k")
         assert isinstance(get_summarizer(cfg), OpenAISummarizer)
 
 
@@ -548,6 +541,22 @@ class TestVaultSummarizer:
 # ---------------------------------------------------------------------------
 # config.to_vault_instances summarizer gating
 # ---------------------------------------------------------------------------
+
+
+def _config_with(summarize: SummarizeConfig) -> ProjectConfig:
+    """Build a ProjectConfig whose flat summarize_* fields mirror *summarize*."""
+    return ProjectConfig(
+        source_dir=ABSENT_DIR,
+        version_control="none",
+        summarize_provider=summarize.provider,
+        summarize_openai_api_key=summarize.openai_api_key,
+        summarize_openai_base_url=summarize.openai_base_url,
+        summarize_openai_model=summarize.openai_model,
+        summarize_max_tokens=summarize.max_tokens,
+        summarize_max_notes=summarize.max_notes,
+        summarize_max_input_chars=summarize.max_input_chars,
+        summarize_timeout=summarize.timeout,
+    )
 
 
 @pytest.mark.small

@@ -14,7 +14,7 @@ import hashlib
 
 import numpy as np
 
-from markdown_vault_mcp.providers import EmbeddingProvider
+from markdown_vault_core.providers import EmbeddingProvider
 
 
 class MockEmbeddingProvider(EmbeddingProvider):

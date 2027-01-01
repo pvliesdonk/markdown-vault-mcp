@@ -12,16 +12,16 @@ from unittest.mock import create_autospec
 
 import pytest
 
-from markdown_vault_mcp._okf_convention import ConventionMaintainer
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core._okf_convention import ConventionMaintainer
+from markdown_vault_core.exceptions import (
     InvalidRequestError,
     ReadOnlyError,
     SubmodulePathError,
 )
-from markdown_vault_mcp.facets.writer import WriterFacet
-from markdown_vault_mcp.git.submodules import SubmoduleGuard
-from markdown_vault_mcp.managers.document import DocumentManager
-from markdown_vault_mcp.types import WriteResult
+from markdown_vault_core.facets.writer import WriterFacet
+from markdown_vault_core.git.submodules import SubmoduleGuard
+from markdown_vault_core.managers.document import DocumentManager
+from markdown_vault_core.types import WriteResult
 from tests.fixtures.document_manager import document_manager
 
 if TYPE_CHECKING:

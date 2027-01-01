@@ -10,10 +10,10 @@ import pytest
 from rich.text import Text
 from typer.testing import CliRunner
 
+from markdown_vault_core.exceptions import InvalidRequestError
 from markdown_vault_mcp._cli_client import ClientError, ClientSettings
 from markdown_vault_mcp._cli_remote import RemoteReply
 from markdown_vault_mcp.cli import app
-from markdown_vault_mcp.exceptions import InvalidRequestError
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

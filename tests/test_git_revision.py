@@ -14,13 +14,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     DocumentUnreadableError,
     InvalidRequestError,
 )
-from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.git.types import RevisionQuery
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.git.strategy import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git.types import RevisionQuery
+from markdown_vault_core.vault import Vault, VaultSettings
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -788,8 +788,8 @@ class TestWalkRules:
 
     def test_unrecognised_record_refuses(self) -> None:
         """An unfamiliar status is not evidence of continuity."""
-        from markdown_vault_mcp.git._cli_engine import _iter_name_status
-        from markdown_vault_mcp.git.query import _path_at_ref
+        from markdown_vault_core.git._cli_engine import _iter_name_status
+        from markdown_vault_core.git.query import _path_at_ref
 
         stream = "\x1eSHA\0\nU\0note.md\0"
         with pytest.raises(InvalidRequestError, match="does not establish"):
@@ -797,8 +797,8 @@ class TestWalkRules:
 
     def test_record_for_another_path_refuses(self) -> None:
         """A record about a file the walk is not tracking proves nothing."""
-        from markdown_vault_mcp.git._cli_engine import _iter_name_status
-        from markdown_vault_mcp.git.query import _path_at_ref
+        from markdown_vault_core.git._cli_engine import _iter_name_status
+        from markdown_vault_core.git.query import _path_at_ref
 
         stream = "\x1eSHA\0\nM\0other.md\0"
         with pytest.raises(InvalidRequestError, match="does not establish"):
@@ -806,7 +806,7 @@ class TestWalkRules:
 
     def test_truncated_record_ends_the_walk(self) -> None:
         """A rename record missing its second path is dropped, not guessed at."""
-        from markdown_vault_mcp.git._cli_engine import _iter_name_status
+        from markdown_vault_core.git._cli_engine import _iter_name_status
 
         assert list(_iter_name_status("\x1eSHA\0\nR100\0only-one-path\0")) == []
 
@@ -818,8 +818,8 @@ class TestWalkRules:
         write it back (#1336). The sibling ``A`` branch already pointed at
         'get_history'; this one now does too.
         """
-        from markdown_vault_mcp.git._cli_engine import _iter_name_status
-        from markdown_vault_mcp.git.query import _path_at_ref
+        from markdown_vault_core.git._cli_engine import _iter_name_status
+        from markdown_vault_core.git.query import _path_at_ref
 
         stream = "\x1eSHA\0\nC85\0unrelated.md\0note.md\0"
         with pytest.raises(InvalidRequestError) as exc:
@@ -835,8 +835,8 @@ class TestWalkRules:
 
     def test_edits_and_deletes_carry_the_identity_forward(self) -> None:
         """The walk survives the record classes that keep a note's identity."""
-        from markdown_vault_mcp.git._cli_engine import _iter_name_status
-        from markdown_vault_mcp.git.query import _path_at_ref
+        from markdown_vault_core.git._cli_engine import _iter_name_status
+        from markdown_vault_core.git.query import _path_at_ref
 
         stream = "\x1eA\0\nM\0new.md\0\x1eB\0\nR100\0old.md\0new.md\0"
         assert _path_at_ref(_iter_name_status(stream), "new.md", "abc123") == "old.md"

@@ -5,25 +5,24 @@ What an import does is tested in ``test_embedding_import.py``.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 import pytest
 from rich.text import Text
 from typer.testing import CliRunner
 
-from markdown_vault_mcp.cli import app
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core import (
+    EmbeddingImportRefused,
+    EmbeddingImportReport,
     EmbeddingsNotPublishedError,
+    EmbeddingSource,
     EmbeddingsRebuildFailedError,
     StoreUnavailableError,
 )
-from markdown_vault_mcp.managers.embedding_import import (
-    ImportRefused,
-    ImportReport,
-    ImportSource,
-)
+from markdown_vault_mcp.cli import app
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 
 if TYPE_CHECKING:
@@ -31,14 +30,12 @@ if TYPE_CHECKING:
 
     from click.testing import Result
 
-    from tests.fixtures.cli_vault import BuiltVault
-
 
 def _import(options: str) -> Result:
     return CliRunner().invoke(app, ["admin", "embeddings", "import", *options.split()])
 
 
-def _report(**changes: Any) -> ImportReport:
+def _report(**changes: Any) -> EmbeddingImportReport:
     """The report of an import that copied and embedded, except for *changes*."""
     fields: dict[str, Any] = {
         "source": "numpy:a",
@@ -50,14 +47,16 @@ def _report(**changes: Any) -> ImportReport:
         "dry_run": False,
         "published": True,
     }
-    return ImportReport(**(fields | changes))
+    return EmbeddingImportReport(**(fields | changes))
 
 
 @pytest.fixture
-def run_import() -> Iterator[Mock]:
-    """Report an import, and run none."""
+def run_import(
+    resolved_instances: Mock,  # noqa: ARG001 - the configuration it stands on
+) -> Iterator[Mock]:
+    """Report an import, and run none; the configuration is the real one."""
     with patch(
-        "markdown_vault_mcp.managers.embedding_import.import_embeddings",
+        "markdown_vault_core.import_embeddings",
         autospec=True,
         return_value=_report(),
     ) as run:
@@ -69,41 +68,48 @@ class TestTheRequest:
     @pytest.mark.parametrize(
         ("options", "source"),
         [
-            ("--from numpy", ImportSource("numpy")),
+            ("--from numpy", EmbeddingSource("numpy")),
             (
                 "--from sqlite --from-path old/emb",
-                ImportSource("sqlite", path=Path("old/emb")),
+                EmbeddingSource("sqlite", path=Path("old/emb")),
             ),
             (
                 "--from postgres --from-schema v --from-dsn-env OLD_DSN",
-                ImportSource("postgres", schema="v", dsn_env="OLD_DSN"),
+                EmbeddingSource("postgres", schema="v", dsn="host=old dbname=x"),
+            ),
+            (
+                "--from postgres --from-dsn-env UNSET_DSN",
+                EmbeddingSource("postgres", dsn=""),
             ),
         ],
-        ids=["the-configured-place", "a-path", "a-server"],
+        ids=["the-configured-place", "a-path", "a-server", "an-unset-variable"],
     )
     def test_the_options_name_the_source(
         self,
-        built_vault: BuiltVault,
+        resolved_instances: Mock,
         run_import: Mock,
+        monkeypatch: pytest.MonkeyPatch,
         options: str,
-        source: ImportSource,
+        source: EmbeddingSource,
     ) -> None:
+        monkeypatch.setenv("OLD_DSN", "host=old dbname=x")
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_STORE", "sqlite")
+        monkeypatch.delenv("UNSET_DSN", raising=False)
         result = _import(options)
         assert result.exit_code == 0, result.output
         run_import.assert_called_once_with(
-            built_vault.vault, built_vault.settings, source, dry_run=False
+            source,
+            source_dir=Path(os.environ["MARKDOWN_VAULT_MCP_SOURCE_DIR"]),
+            settings=ANY,
+            embedding_provider=resolved_instances.return_value.embedding_provider,
+            dry_run=False,
         )
-        built_vault.build.assert_called_once_with(
-            None, None, in_memory_vectors=True, scratch_index=False
-        )
+        assert run_import.call_args.kwargs["settings"].embedding_store == "sqlite"
 
-    def test_a_dry_run_gets_a_vault_that_writes_nothing(
-        self, built_vault: BuiltVault, run_import: Mock
-    ) -> None:
+    def test_a_dry_run_is_asked_for(self, run_import: Mock) -> None:
         result = _import("--from numpy --dry-run")
         assert result.exit_code == 0, result.output
-        assert run_import.call_args.kwargs == {"dry_run": True}
-        assert built_vault.build.call_args.kwargs["scratch_index"] is True
+        assert run_import.call_args.kwargs["dry_run"] is True
 
     @pytest.mark.parametrize(
         ("options", "said"),
@@ -111,17 +117,16 @@ class TestTheRequest:
         ids=["none", "unknown"],
     )
     def test_the_source_has_to_be_a_known_kind_of_store(
-        self, built_vault: BuiltVault, options: str, said: str
+        self, run_import: Mock, options: str, said: str
     ) -> None:
         result = _import(options)
         assert result.exit_code == 2
         # On GitHub Actions the usage error is coloured, also inside an option name.
         assert said in Text.from_ansi(result.stderr).plain
-        built_vault.build.assert_not_called()
+        run_import.assert_not_called()
 
 
 @pytest.mark.small
-@pytest.mark.usefixtures("built_vault")
 class TestTheReport:
     @pytest.mark.parametrize(
         ("changes", "rows"),
@@ -181,7 +186,10 @@ class TestAFault:
     @pytest.mark.parametrize(
         ("fault", "said"),
         [
-            (ImportRefused("numpy:a is empty.", reason="source_empty"), "{fault}"),
+            (
+                EmbeddingImportRefused("numpy:a is empty.", reason="source_empty"),
+                "{fault}",
+            ),
             (
                 EmbeddingsNotPublishedError(failed_batches=1),
                 "{fault} Retry when the provider recovers.",
@@ -192,29 +200,81 @@ class TestAFault:
             ),
             (
                 StoreUnavailableError("no route", backend="postgres", location="v"),
-                "the configured store cannot be opened: {fault}",
+                "postgres:v cannot be opened: {fault}",
             ),
         ],
         ids=["refused", "old-vectors-kept", "changed-model", "no-store"],
     )
     def test_an_import_that_could_not_run_is_one_line(
-        self, built_vault: BuiltVault, run_import: Mock, fault: Exception, said: str
+        self, resolved_instances: Mock, run_import: Mock, fault: Exception, said: str
     ) -> None:
         run_import.side_effect = fault
         result = _import("--from numpy")
         assert result.exit_code == 1
         assert result.stderr == f"ERROR: {said.format(fault=fault)}\n"
         assert result.stdout == ""
-        built_vault.vault.close.assert_called_once_with()
+        resolved_instances.return_value.close.assert_called_once_with()
+
+    @pytest.mark.parametrize(
+        ("reason", "remedy"),
+        [
+            ("no_provider", "Set MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER."),
+            (
+                "in_memory",
+                "Set MARKDOWN_VAULT_MCP_INDEX_PATH or "
+                "MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH.",
+            ),
+            (
+                "same_store",
+                "Name another source with --from, --from-path or --from-schema.",
+            ),
+            ("busy", "Stop the server first, then run the import again."),
+            ("vault_empty", "Check MARKDOWN_VAULT_MCP_SOURCE_DIR."),
+            ("no_source_path", "Name it with --from-path."),
+            ("no_source_schema", "Name it with --from-schema."),
+            (
+                "no_source_dsn",
+                "--from-dsn-env names OLD_DSN, which is not set or is blank. "
+                "Export the source's connection string in it.",
+            ),
+            (
+                "identity_unknown",
+                "Run admin index to embed with the configured provider.",
+            ),
+            (
+                "identity_differs",
+                "Configure that provider to import, or run admin index to embed "
+                "with this one.",
+            ),
+        ],
+    )
+    def test_a_refusal_says_what_to_do(
+        self, run_import: Mock, reason: Any, remedy: str
+    ) -> None:
+        run_import.side_effect = EmbeddingImportRefused("It is refused.", reason=reason)
+        result = _import("--from postgres --from-dsn-env OLD_DSN")
+        assert result.exit_code == 1
+        assert result.stderr == f"ERROR: It is refused. {remedy}\n"
 
     def test_a_fault_that_nobody_foresaw_is_not_hidden(
-        self, built_vault: BuiltVault, run_import: Mock
+        self, resolved_instances: Mock, run_import: Mock
     ) -> None:
         run_import.side_effect = OSError("disk full")
         result = _import("--from numpy")
         assert result.exception is run_import.side_effect
-        built_vault.vault.close.assert_called_once_with()
-        built_vault.instances.close.assert_called_once_with()
+        resolved_instances.return_value.close.assert_called_once_with()
+
+    def test_the_old_name_runs_the_command_and_names_the_new_form(
+        self, run_import: Mock
+    ) -> None:
+        run_import.side_effect = EmbeddingImportRefused("busy.", reason="busy")
+        result = CliRunner().invoke(app, ["embeddings", "import", "--from", "numpy"])
+        assert result.exit_code == 1
+        note, refusal = result.stderr.splitlines()
+        assert note == (
+            "Note: this command is now 'markdown-vault-mcp admin embeddings import'."
+        )
+        assert refusal.endswith("then run the import again.")
 
 
 @pytest.mark.medium  # The notes, the index and both stores are files.
@@ -227,7 +287,7 @@ def test_vectors_move_from_one_store_to_another(
     base = tmp_path / "index-db-embeddings"
     moved = f"from numpy:{base} into sqlite:{base}: 1 chunks, 1"
     with patch(
-        "markdown_vault_mcp.providers.get_embedding_provider",
+        "markdown_vault_core.get_embedding_provider",
         autospec=True,
         return_value=MockEmbeddingProvider(),
     ):

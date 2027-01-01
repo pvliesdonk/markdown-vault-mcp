@@ -11,9 +11,9 @@ import typer
 from typer.main import get_command
 from typer.testing import CliRunner
 
+from markdown_vault_core.exceptions import StoreBusyError
 from markdown_vault_mcp._cli_reader import register_read_commands
 from markdown_vault_mcp.cli import app
-from markdown_vault_mcp.exceptions import StoreBusyError
 
 if TYPE_CHECKING:
     from tests.fixtures.cli_vault import BuiltVault
@@ -111,7 +111,6 @@ def test_a_bare_invocation_shows_the_help_and_fails() -> None:
     [
         ("index", "admin index"),
         ("reindex", "admin reindex"),
-        ("embeddings import --from numpy", "admin embeddings import"),
     ],
 )
 def test_an_old_name_runs_the_command_and_names_the_new_form(

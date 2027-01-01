@@ -17,7 +17,7 @@ from tests.fixtures.embedding_provider import MockEmbeddingProvider
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from markdown_vault_mcp.config_sections import VaultSettings
+    from markdown_vault_core.vault_settings import VaultSettings
 
 pytestmark = pytest.mark.small
 
@@ -57,7 +57,7 @@ def assembly(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Assembly]:
                 MockEmbeddingProvider(), Mock(), Mock(), Mock(), 0
             ),
         ) as resolve,
-        patch("markdown_vault_mcp.vault.Vault", autospec=True) as construct,
+        patch("markdown_vault_core.Vault", autospec=True) as construct,
     ):
         yield _Assembly(resolve, construct)
 
@@ -72,7 +72,7 @@ def test_the_vault_gets_its_settings_and_collaborators(
     instances = assembly.resolve.return_value
     assembly.construct.assert_called_once_with(
         source_dir=_FOLDER,
-        settings=built.settings,
+        settings=assembly.settings,
         embedding_provider=instances.embedding_provider,
         summarizer=instances.summarizer,
         git_strategy=instances.git_strategy,
@@ -126,22 +126,6 @@ def test_shared_files_leave_a_synchronised_checkout_as_it_is(
     assert assembly.config.git.synchronises
     _build_vault(shared_files=True)
     assert not assembly.config.git.synchronises
-
-
-def test_a_scratch_index_reads_the_vectors_beside_the_configured_one(
-    assembly: _Assembly, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
-) -> None:
-    """A dry run writes nothing, and still finds what an import would reuse (#1505)."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_INDEX_PATH", str(absent_dir / "i.db"))
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_STATE_PATH", str(absent_dir / "s.json"))
-    _build_vault()
-    beside = assembly.settings.effective_embeddings_path()
-    assert beside is not None
-    _build_vault(scratch_index=True)
-    assert assembly.settings.index_path is None
-    assert assembly.settings.state_path is None
-    assert assembly.settings.embeddings_path == beside
-    assert not assembly.settings.owns_index_files
 
 
 @pytest.mark.parametrize(

@@ -212,6 +212,7 @@ nav:
       - Command line: reference/cli.md
       # PROJECT-NAV-REFERENCE-START — resources, CLI, API reference (docs/reference/api/); kept across copier update
       - Python API:
+          - Supported names: reference/api/supported-names.md
           - Vault: reference/api/vault.md
           - Facets: reference/api/facets.md
           - Storage: reference/api/storage.md
@@ -220,6 +221,7 @@ nav:
           - Embedding providers: reference/api/providers.md
           - Types: reference/api/types.md
           - Exceptions: reference/api/exceptions.md
+          - Moving from 8.x: reference/api/moving-from-8.md
       # PROJECT-NAV-REFERENCE-END
   # Landing page only, deliberately: per-minor pages stay out of nav so a new
   # release never needs a nav edit (mkdocs treats not-in-nav pages as INFO,

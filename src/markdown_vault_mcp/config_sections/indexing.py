@@ -10,8 +10,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from markdown_vault_mcp.config_sections._helpers import opt_list
-from markdown_vault_mcp.exceptions import ConfigurationError
+from markdown_vault_core import ConfigurationError
+from markdown_vault_mcp.config_sections._helpers import opt_list, store_search_mode
 
 logger = logging.getLogger(__name__)
 
@@ -55,23 +55,6 @@ def read_exclude(raw: str | None) -> tuple[str, ...] | None:
             len(patterns),
         )
     return patterns
-
-
-def store_default_search(store: str) -> str:
-    """The search mode an embedding store gets when none is set (#1900).
-
-    The SQLite and PostgreSQL stores stream their vectors, so the default
-    store's memory does not grow with the vault; the numpy store, and any
-    other, holds them in memory.
-
-    Args:
-        store: The embedding store's registry name.
-
-    Returns:
-        ``"streamed"`` for ``"sqlite"`` and ``"postgres"``, ``"resident"``
-        for any other store.
-    """
-    return "streamed" if store in ("sqlite", "postgres") else "resident"
 
 
 @dataclass(frozen=True)
@@ -124,9 +107,8 @@ class IndexingConfig:
                 ``title_field`` is empty/whitespace.
         """
         if not self.embedding_search:
-            object.__setattr__(
-                self, "embedding_search", store_default_search(self.embedding_store)
-            )
+            search = store_search_mode(self.embedding_store)
+            object.__setattr__(self, "embedding_search", search)
         for name in _SEQUENCE_FIELDS:
             value = getattr(self, name)
             if value is None:

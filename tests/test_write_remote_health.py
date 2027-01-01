@@ -14,14 +14,14 @@ from typing import TYPE_CHECKING, Any, cast, get_args
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp._tools._common import attach_remote_health
-from markdown_vault_mcp._write_tools import WRITE_TOOL_NAMES
-from markdown_vault_mcp.git.health import SyncHealthTracker
-from markdown_vault_mcp.git.types import (
+from markdown_vault_core.git.health import SyncHealthTracker
+from markdown_vault_core.git.types import (
     REMOTE_STATE_UNSYNCED,
     PullOutcome,
     PushOutcome,
 )
+from markdown_vault_mcp._tools._common import attach_remote_health
+from markdown_vault_mcp._write_tools import WRITE_TOOL_NAMES
 from tests.fixtures.git import _run_git
 from tests.fixtures.git_health import (
     _parse_tool_data,
@@ -34,7 +34,7 @@ from tests.server_factory import make_server
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from markdown_vault_mcp.vault import Vault
+    from markdown_vault_core.vault import Vault
     from tests.fixtures.git import GitRepoPair
 
 
@@ -212,7 +212,7 @@ class TestAPullOutcomeIsTheHealthWord:
     def test_a_stranding_pull_reports_its_outcome(
         self, outcome: str, caplog: pytest.LogCaptureFixture
     ) -> None:
-        with caplog.at_level("ERROR", logger="markdown_vault_mcp.git.health"):
+        with caplog.at_level("ERROR", logger="markdown_vault_core.git.health"):
             data = _after_a_pull(outcome)
         since = data["remote"]["since"]
 
@@ -259,7 +259,7 @@ class TestAPushOutcomeIsTheHealthWord:
     def test_a_stranding_push_reports_its_outcome(
         self, outcome: str, log_reason: str, caplog: pytest.LogCaptureFixture
     ) -> None:
-        with caplog.at_level("ERROR", logger="markdown_vault_mcp.git.health"):
+        with caplog.at_level("ERROR", logger="markdown_vault_core.git.health"):
             data = _after_a_push(outcome)
         since = data["remote"]["since"]
 

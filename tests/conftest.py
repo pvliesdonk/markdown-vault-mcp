@@ -11,8 +11,8 @@ from typing import Any
 import pytest
 from fastmcp import Client, FastMCP
 
+from markdown_vault_core.vault import VaultSettings
 from markdown_vault_mcp.server import make_server
-from markdown_vault_mcp.vault import VaultSettings
 from tests.fixtures.cli_discovery import discovery_source, stored_reader_index  # noqa: F401
 from tests.fixtures.cli_graph import graph_source  # noqa: F401
 
@@ -22,7 +22,11 @@ from tests.fixtures.cli_graph import graph_source  # noqa: F401
 from tests.fixtures.cli_http import cli_client_profile  # noqa: F401
 from tests.fixtures.cli_paths import path_source  # noqa: F401
 from tests.fixtures.cli_queries import query_index, query_notes  # noqa: F401
-from tests.fixtures.cli_vault import built_vault, one_note_folder  # noqa: F401
+from tests.fixtures.cli_vault import (  # noqa: F401
+    built_vault,
+    one_note_folder,
+    resolved_instances,
+)
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.git import (  # noqa: F401
     empty_repo_pair,
@@ -96,17 +100,17 @@ def _reset_auth_mode() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _reset_identity_registration() -> Iterator[None]:
-    """Reset the identity layer's startup registrations after each test.
+    """Reset ``_token_identity``'s startup registrations after each test.
 
     ``to_vault_instances`` registers the claim keys and the declared service
     subjects in module state (#1480); without this, a test that builds a vault
     from config would leak them into every later principal resolution.
     """
     yield
-    from markdown_vault_mcp import _identity
+    from markdown_vault_mcp import _token_identity
 
-    _identity.configure_identity_claims(name_claim=None, email_claim=None)
-    _identity.configure_service_subjects(None)
+    _token_identity.configure_identity_claims(name_claim=None, email_claim=None)
+    _token_identity.configure_service_subjects(None)
 
 
 @pytest.fixture
@@ -188,7 +192,7 @@ def populated_vault(tmp_path: Path):
 
     Used by the CLI tests that need built embeddings.
     """
-    from markdown_vault_mcp.vault import Vault
+    from markdown_vault_core.vault import Vault
 
     vault = tmp_path / "vault"
     vault.mkdir()

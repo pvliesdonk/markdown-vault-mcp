@@ -5,8 +5,8 @@ from __future__ import annotations
 import threading
 from typing import TYPE_CHECKING, Any
 
-from markdown_vault_mcp.managers.document import DocumentManager
-from markdown_vault_mcp.scanner import WholeDocumentChunker, scan_directory
+from markdown_vault_core.managers.document import DocumentManager
+from markdown_vault_core.scanner import WholeDocumentChunker, scan_directory
 from tests.fixtures.link_index import link_index
 
 if TYPE_CHECKING:

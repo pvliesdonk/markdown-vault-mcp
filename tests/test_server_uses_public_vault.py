@@ -1,10 +1,16 @@
-"""The server asks a vault only through its public operations (#3199).
+"""The server uses the library as any other caller does (#3199, #2020).
 
-The library north star (``docs/design/library-north-star.md``) makes the server
-an ordinary caller of the library. This test reads the source and reports each
-private attribute read from a vault, or from anything a vault hands out. It
-knows a vault by its name: ``vault``, a name that ends in ``_vault``, and a call
-of a function named so. A vault under another name escapes it.
+The library north star (``docs/design/library-north-star.md``) gives the server
+the supported names and nothing else. These tests read the server's source.
+
+One reports each private attribute read from a vault, or from anything a vault
+hands out. It knows a vault by its name: ``vault``, a name that ends in
+``_vault``, and a call of a function named so. A vault under another name
+escapes it.
+
+The other reports each import from the library that is not a supported name
+taken from the package itself, and each keyword argument the library does not
+support. There are no exceptions: what the server needs, the library supports.
 """
 
 from __future__ import annotations
@@ -15,11 +21,10 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1] / "src" / "markdown_vault_mcp"
+import markdown_vault_core
+from tests.fixtures.library_surface import UNSUPPORTED_MEMBERS
 
-#: Library code that works inside the vault. The import of embeddings gets its
-#: supported form in #3200.
-INSIDE = {"vault.py", "managers/embedding_import.py"}
+ROOT = Path(__file__).resolve().parents[1] / "src" / "markdown_vault_mcp"
 
 _VAULT = re.compile(r"(?:\w*_)?vault(?:_singleton)?")
 
@@ -61,9 +66,8 @@ def _private_reads(source: str) -> list[str]:
 @pytest.mark.medium  # parses every module of the package
 def test_no_server_module_reads_a_private_attribute_of_the_vault() -> None:
     reads = [
-        f"{name}:{read}"
+        f"{path.relative_to(ROOT).as_posix()}:{read}"
         for path in sorted(ROOT.rglob("*.py"))
-        if (name := path.relative_to(ROOT).as_posix()) not in INSIDE
         for read in _private_reads(path.read_text(encoding="utf-8"))
     ]
     assert not reads, "\n".join(reads)
@@ -93,3 +97,84 @@ def test_a_private_read_is_found(source: str) -> None:
 )
 def test_other_code_is_left_alone(source: str) -> None:
     assert not _private_reads(source)
+
+
+_LIBRARY = markdown_vault_core.__name__
+
+
+def _unsupported_uses(source: str) -> set[str]:
+    """Return what *source* uses of the library beyond its supported names."""
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom) and _in_library(node.module or ""):
+            found |= {
+                f"{node.module}.{alias.name}"
+                for alias in node.names
+                if node.module != _LIBRARY
+                or alias.name not in markdown_vault_core.__all__
+            }
+        elif isinstance(node, ast.Import):
+            found |= {alias.name for alias in node.names if _in_library(alias.name)}
+        elif isinstance(node, ast.Constant) and _names_a_module(node.value):
+            found.add(str(node.value))
+        elif isinstance(node, ast.Call):
+            called = ast.unparse(node.func).rpartition(".")[2]
+            found |= {f"{called}.{given.arg}" for given in node.keywords} & (
+                UNSUPPORTED_MEMBERS.keys()
+            )
+    return found
+
+
+def _in_library(module: str) -> bool:
+    return module.partition(".")[0] == _LIBRARY
+
+
+def _names_a_module(value: object) -> bool:
+    """Whether *value* is the dotted path of a module, as a late import takes it."""
+    return isinstance(value, str) and bool(re.fullmatch(rf"{_LIBRARY}(\.\w+)*", value))
+
+
+@pytest.mark.medium  # parses every module of the package
+def test_the_server_uses_only_supported_names_of_the_library() -> None:
+    used = [
+        f"{path.relative_to(ROOT).as_posix()}: {name}"
+        for path in sorted(ROOT.rglob("*.py"))
+        for name in sorted(_unsupported_uses(path.read_text(encoding="utf-8")))
+    ]
+    assert not used, "\n".join(
+        ["use a supported name from markdown_vault_core instead:", *used]
+    )
+
+
+@pytest.mark.small
+@pytest.mark.parametrize(
+    ("source", "used"),
+    [
+        (
+            "from markdown_vault_core.vault import Vault",
+            "markdown_vault_core.vault.Vault",
+        ),
+        ("from markdown_vault_core import okf", "markdown_vault_core.okf"),
+        ("from markdown_vault_core import *", "markdown_vault_core.*"),
+        ("import markdown_vault_core.okf as okf", "markdown_vault_core.okf"),
+        ("import_module('markdown_vault_core.okf')", "markdown_vault_core.okf"),
+        ("GitWriteSettings(engines=e)", "GitWriteSettings.engines"),
+    ],
+)
+def test_an_unsupported_use_is_found(source: str, used: str) -> None:
+    assert _unsupported_uses(source) == {used}
+
+
+@pytest.mark.small
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from markdown_vault_core import Vault, VaultSettings",
+        "from markdown_vault_mcp.config import ProjectConfig",
+        "from .okf import state",
+        "vault.reader.read(path)",
+        "GitWriteSettings(token=t)",
+    ],
+)
+def test_a_supported_use_is_left_alone(source: str) -> None:
+    assert not _unsupported_uses(source)

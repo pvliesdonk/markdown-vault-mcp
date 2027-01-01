@@ -23,10 +23,10 @@ repos:
         name: mypy
         language: system
         entry: uv run mypy
-        files: ^(src|tests)/
+        files: ^(src|packages|tests)/
         types: [python]
         pass_filenames: false
-        args: [src/, tests/]
+        args: [src/, packages/, tests/]
 
 
       # Self-review: fails a push when the tip of a branch it sends has no
@@ -180,7 +180,7 @@ repos:
         entry: uv run --no-sync python scripts/gen_reference.py --check
         language: system
         pass_filenames: false
-        files: ^(src/|docs/reference/|mkdocs\.yml$|pyproject\.toml$)
+        files: ^(src/|packages/|docs/reference/|mkdocs\.yml$|pyproject\.toml$)
 
 # DOMAIN-HOOKS-START — add domain-specific hooks (shellcheck, yamllint,
 # project linters, etc.) below as full `- repo:` blocks indented to match the

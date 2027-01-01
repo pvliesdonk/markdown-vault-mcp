@@ -15,16 +15,18 @@ from unittest.mock import call
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp._identity import current_principal
-from markdown_vault_mcp._okf_write import current_okf_intent
-from markdown_vault_mcp.conventions import ConventionEntry
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core import ConventionEntry
+from markdown_vault_core._identity import Principal as ChangeAuthor
+from markdown_vault_core._identity import current_principal
+from markdown_vault_core._okf_write import current_okf_intent
+from markdown_vault_core.exceptions import (
     ConcurrentModificationError,
     DocumentExistsError,
     DocumentNotFoundError,
     EditConflictError,
 )
-from markdown_vault_mcp.types import DeleteResult, EditResult, WriteResult
+from markdown_vault_core.types import DeleteResult, EditResult, WriteResult
+from markdown_vault_mcp._token_identity import Principal
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:
@@ -195,7 +197,7 @@ async def test_a_link_report_that_could_not_be_made_is_told(
     stub_tools: StubTools, change: str
 ) -> None:
     tool, needed, method, answer = _CHANGES[change]
-    stub_tools.vault.report_unresolved_links = True
+    stub_tools.configure(report_unresolved_links=True)
     asked = getattr(stub_tools.vault.writer, method)
     asked.return_value = answer
     result = await stub_tools.call(tool, **needed)
@@ -210,29 +212,54 @@ async def test_new_text_comes_with_the_conventions_of_its_folder(
 ) -> None:
     tool, needed, method, answer = _CHANGES[change]
     vault = stub_tools.vault
-    vault.conventions.for_path.return_value = [ConventionEntry("n", "n/c.md", "rules")]
+    vault.get_conventions.return_value = [ConventionEntry("n", "n/c.md", "rules")]
     getattr(vault.writer, method).return_value = answer
     told = (await stub_tools.call(tool, **needed)).structured_content
     rules = [{"folder": "n", "path": "n/c.md", "content": "rules"}]
     assert told.get("conventions") == (rules if change in _TEXT else None)
 
 
+async def _named_to_the_library(
+    stub_tools: StubTools, patch: pytest.MonkeyPatch, change: str, caller: Principal
+) -> tuple[Any, str | None]:
+    """Make *change* as *caller*; return the author and producer the vault gets."""
+    tool, needed, method, answer = _CHANGES[change]
+    seen: list[tuple[Any, str | None]] = []
+
+    def record(*_: Any, **__: Any) -> Any:
+        intent = current_okf_intent()
+        seen.append((current_principal(), intent.actor if intent else None))
+        return answer
+
+    patch.setattr(
+        "markdown_vault_mcp._tools.writer.resolve_mcp_principal", lambda: caller
+    )
+    getattr(stub_tools.vault.writer, method).side_effect = record
+    await stub_tools.call(tool, **needed)
+    [named] = seen
+    return named
+
+
 @pytest.mark.small
 @pytest.mark.parametrize("change", _CHANGES)
 async def test_a_change_is_made_in_the_name_of_the_caller(
-    stub_tools: StubTools, change: str
+    stub_tools: StubTools, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
-    """Only a change to the text of a note is also stamped into the note."""
-    tool, needed, method, answer = _CHANGES[change]
-    bound: list[tuple[bool, bool]] = []
+    """Only a change to the text of a note names a producer as well."""
+    ann = Principal("u1", "Ann", "ann@example.com", "human")
+    author, producer = await _named_to_the_library(stub_tools, monkeypatch, change, ann)
+    assert author == ChangeAuthor("Ann", "ann@example.com")
+    assert producer == ("human:u1" if change in _TEXT else None)
 
-    def record(*_: Any, **__: Any) -> Any:
-        bound.append((current_principal() is not None, current_okf_intent() is None))
-        return answer
 
-    getattr(stub_tools.vault.writer, method).side_effect = record
-    await stub_tools.call(tool, **needed)
-    assert bound == [(True, change not in _TEXT)]
+@pytest.mark.small
+async def test_a_caller_that_is_no_person_names_no_producer(
+    stub_tools: StubTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The library then stamps its own default, the tool actor (#1463)."""
+    bot = Principal("bot", None, None, "service")
+    named = await _named_to_the_library(stub_tools, monkeypatch, "write", bot)
+    assert named == (ChangeAuthor(None, None), None)
 
 
 @pytest.mark.small
@@ -304,7 +331,7 @@ async def test_an_attachment_is_written_up_to_the_cap(
     stub_tools: StubTools, cap: int, size: int, written: bool
 ) -> None:
     vault = stub_tools.vault
-    vault.max_attachment_size_mb = cap / 1024 / 1024
+    stub_tools.configure(max_attachment_size_mb=cap / 1024 / 1024)
     vault.writer.write_attachment.return_value = WriteResult("p.png", created=True)
     raw = base64.b64encode(b"x" * size).decode("ascii")
     result = await stub_tools.call("write", path="p.png", content_base64=raw)

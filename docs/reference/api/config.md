@@ -18,7 +18,7 @@ from markdown_vault_mcp.config_sections._assembly import (
     to_vault_instances,
     to_vault_settings,
 )
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core import Vault
 
 os.environ["MARKDOWN_VAULT_MCP_SOURCE_DIR"] = "/path/to/vault"
 config = ProjectConfig.from_env()
@@ -33,6 +33,10 @@ vault = Vault(
     on_write=instances.on_write,
 )
 ```
+
+## Migrating from 8.x
+
+The library has its own package, and its settings no longer depend on this module. [Moving from 8.x](moving-from-8.md) lists what changes.
 
 ## Migrating from 4.x
 

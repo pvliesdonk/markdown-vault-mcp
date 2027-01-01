@@ -52,7 +52,7 @@ def _request_lines_while_building(*arguments: str) -> list[bool]:
         seen.append(_request_lines_shown())
         raise typer.Exit
 
-    with patch.object(cli, "_build_vault", side_effect=build, autospec=True):
+    with patch.object(cli, "_load_config", side_effect=build, autospec=True):
         result = CliRunner().invoke(cli.app, arguments)
     assert result.exit_code == 0, result.output
     (shown,) = seen

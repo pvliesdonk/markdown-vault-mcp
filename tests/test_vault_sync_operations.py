@@ -13,9 +13,9 @@ from unittest.mock import create_autospec
 
 import pytest
 
-from markdown_vault_mcp.git import GitWriteStrategy, VersionedStore
-from markdown_vault_mcp.git.health import SyncHealthTracker
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core.git import GitWriteStrategy, VersionedStore
+from markdown_vault_core.git.health import SyncHealthTracker
+from markdown_vault_core.vault import Vault
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

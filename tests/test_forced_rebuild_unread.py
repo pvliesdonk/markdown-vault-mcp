@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.fixtures.embedding_provider import CountingProvider
 from tests.fixtures.vectors import metadata_by_path
 
@@ -208,9 +208,9 @@ class TestTheKeywordBuild:
 
 
 def _stored_paths(tmp_path: Path, provider: CountingProvider, store: str) -> set[str]:
-    from markdown_vault_mcp.embed_text import EmbedTextBuilder
-    from markdown_vault_mcp.stores.registry import get_backend
-    from markdown_vault_mcp.types import EmbeddingIdentity
+    from markdown_vault_core.embed_text import EmbedTextBuilder
+    from markdown_vault_core.stores.registry import get_backend
+    from markdown_vault_core.types import EmbeddingIdentity
 
     identity = EmbeddingIdentity.of(provider, EmbedTextBuilder().format_token())
     opened = get_backend("vector", store)().open(

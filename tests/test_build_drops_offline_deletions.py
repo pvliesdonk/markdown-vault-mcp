@@ -16,15 +16,15 @@ from unittest import mock
 
 import pytest
 
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.managers import index as index_module
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.managers import index as index_module
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.fixtures.coordinator import make_coordinator
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.vectors import metadata_by_path
 
 if TYPE_CHECKING:
-    from markdown_vault_mcp.indexing.coordinator import IndexWriteCoordinator
+    from markdown_vault_core.indexing.coordinator import IndexWriteCoordinator
 
 
 def _indexed(coord: IndexWriteCoordinator) -> list[str]:

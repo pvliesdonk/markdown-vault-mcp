@@ -9,14 +9,15 @@ from typing import Any
 
 import pytest
 
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.config_sections._assembly import (
     VaultInstances,
+    settings_from_config,
     to_vault_instances,
     to_vault_settings,
 )
-from markdown_vault_mcp.vault import Vault
 
 # The Vault.__init__ keywords that are NOT config-derived and therefore have
 # no VaultSettings field: the root, the five collaborators, and settings.
@@ -70,7 +71,7 @@ class TestConstructorContract:
     def test_library_defaults_preserved(
         self, tmp_path: Path, settings: VaultSettings | None
     ) -> None:
-        from markdown_vault_mcp.exceptions import ReadOnlyError
+        from markdown_vault_core.exceptions import ReadOnlyError
 
         vault = Vault(source_dir=tmp_path, settings=settings)
         try:
@@ -83,7 +84,7 @@ class TestConstructorContract:
 
     @pytest.mark.medium
     def test_collaborator_combines_with_settings(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.scanner import WholeDocumentChunker
+        from markdown_vault_core.scanner import WholeDocumentChunker
 
         vault = Vault(
             source_dir=tmp_path,
@@ -251,7 +252,7 @@ class TestStateLocation:
         legacy = root / ".markdown_vault_mcp" / "state.json"
         legacy.parent.mkdir()
         legacy.write_text("{}", encoding="utf-8")
-        with caplog.at_level("INFO", logger="markdown_vault_mcp.vault"):
+        with caplog.at_level("INFO", logger="markdown_vault_core.vault"):
             vault = Vault(source_dir=root, settings=VaultSettings())
             vault.close()
         assert legacy.read_text(encoding="utf-8") == "{}"
@@ -298,7 +299,7 @@ class TestStateLocation:
         legacy.write_text("{}", encoding="utf-8")
         monkeypatch.chdir(tmp_path)
         relative = Path("vault/.markdown_vault_mcp/../.markdown_vault_mcp/state.json")
-        with caplog.at_level("INFO", logger="markdown_vault_mcp.vault"):
+        with caplog.at_level("INFO", logger="markdown_vault_core.vault"):
             vault = Vault(source_dir=root, settings=VaultSettings(state_path=relative))
             vault.close()
         assert not any(
@@ -324,7 +325,7 @@ class TestStateLocation:
             raise OSError(28, "No space left on device")
 
         monkeypatch.setattr(shutil, "copyfile", _full_disk)
-        with caplog.at_level("WARNING", logger="markdown_vault_mcp.vault"):
+        with caplog.at_level("WARNING", logger="markdown_vault_core.vault"):
             vault = Vault(source_dir=root, settings=VaultSettings(index_path=index))
             vault.close()
         assert any(
@@ -416,7 +417,7 @@ class TestStateLocation:
         legacy = root / ".markdown_vault_mcp" / "state.json"
         legacy.parent.mkdir()
         legacy.write_text("{}", encoding="utf-8")
-        with caplog.at_level("INFO", logger="markdown_vault_mcp.vault"):
+        with caplog.at_level("INFO", logger="markdown_vault_core.vault"):
             vault = Vault(source_dir=root, settings=VaultSettings(state_path=legacy))
             vault.close()
         assert not any(
@@ -426,7 +427,7 @@ class TestStateLocation:
 
 @pytest.mark.small
 class TestFromProjectConfig:
-    """from_project_config absorbs the renames and conversions."""
+    """settings_from_config absorbs the renames and conversions."""
 
     def test_renames_and_weight_conversion(self) -> None:
         config = ProjectConfig(
@@ -436,7 +437,7 @@ class TestFromProjectConfig:
             folder_weights={"notes/": 2.0},
             fts_weights={"title": 3.0},
         )
-        settings = VaultSettings.from_project_config(config)
+        settings = settings_from_config(config)
         # Renames: searchable_frontmatter -> searchable_frontmatter_fields,
         # default_mode -> default_search_mode.
         assert settings.searchable_frontmatter_fields == ("cluster",)
@@ -447,26 +448,24 @@ class TestFromProjectConfig:
 
     def test_templates_folder_reaches_vault_settings(self) -> None:
         config = ProjectConfig(source_dir=Path("/tmp/vault"), templates_folder="tpl/")
-        assert VaultSettings.from_project_config(config).templates_folder == "tpl"
+        assert settings_from_config(config).templates_folder == "tpl"
         assert VaultSettings().templates_folder is None
 
     def test_chunk_char_cap_derivation(self) -> None:
         config = ProjectConfig(source_dir=Path("/tmp/vault"))
         # No provider context: bounded ceiling fallback (#790).
-        assert VaultSettings.from_project_config(config).max_chunk_chars == 1500
-        derived = VaultSettings.from_project_config(
-            config, embedding_context_length=512
-        )
+        assert settings_from_config(config).max_chunk_chars == 1500
+        derived = settings_from_config(config, embedding_context_length=512)
         assert derived.max_chunk_chars == round(512 * 2.8)
 
     def test_git_pull_interval_resolution(self, absent_dir: Path) -> None:
         """Only remote-configured modes resolve a non-zero pull interval."""
         commit_only = ProjectConfig(source_dir=absent_dir, git_pull_interval_s=123)
-        assert VaultSettings.from_project_config(commit_only).git_pull_interval_s == 0
+        assert settings_from_config(commit_only).git_pull_interval_s == 0
         token_mode = ProjectConfig(
             source_dir=absent_dir, git_token="ghp_secret", git_pull_interval_s=123
         )
-        assert VaultSettings.from_project_config(token_mode).git_pull_interval_s == 123
+        assert settings_from_config(token_mode).git_pull_interval_s == 123
 
 
 class TestAssemblyBridges:
@@ -622,7 +621,7 @@ class TestIndexOpensThroughTheRegistry:
     """The vault opens its keyword index through the store registry (#1766)."""
 
     def test_an_unopenable_index_raises_the_typed_outcome(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.exceptions import StoreUnavailableError
+        from markdown_vault_core.exceptions import StoreUnavailableError
 
         blocker = tmp_path / "blocker"
         blocker.write_text("not a directory")
@@ -633,7 +632,7 @@ class TestIndexOpensThroughTheRegistry:
     def test_a_corrupt_index_raises_corrupt_and_is_left_alone(
         self, tmp_path: Path
     ) -> None:
-        from markdown_vault_mcp.exceptions import StoreCorruptError
+        from markdown_vault_core.exceptions import StoreCorruptError
 
         index = tmp_path / "index.db"
         junk = b"not sqlite " * 64
@@ -660,9 +659,7 @@ class TestIndexOpensThroughTheRegistry:
 @pytest.mark.small
 class TestEmbeddingStoreSetting:
     def test_reaches_vault_settings(self, absent_dir: Path) -> None:
-        settings = VaultSettings.from_project_config(
-            ProjectConfig(source_dir=absent_dir)
-        )
+        settings = settings_from_config(ProjectConfig(source_dir=absent_dir))
         assert (settings.embedding_store, settings.embedding_search) == (
             "sqlite",
             "streamed",
@@ -671,7 +668,7 @@ class TestEmbeddingStoreSetting:
     def test_search_mode_and_workspace_reach_vault_settings(
         self, absent_dir: Path
     ) -> None:
-        settings = VaultSettings.from_project_config(
+        settings = settings_from_config(
             ProjectConfig(
                 source_dir=absent_dir,
                 embedding_store="sqlite",

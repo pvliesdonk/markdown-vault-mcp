@@ -11,7 +11,7 @@
 # fnmatch, where `*` also matches `/`. A source file belongs to one subsystem;
 # every pattern must match a file. An entry for tests of the repository itself
 # (its scripts, workflows and test tools) has no `source`: patch coverage
-# measures src/markdown_vault_mcp only (#3118). scripts/migrated_subsystems.py
+# measures the published packages only (#3118). scripts/migrated_subsystems.py
 # reads this file; `git ls-files | python3 scripts/migrated_subsystems.py
 # --check` validates it, and tests/test_migrated_subsystems.py runs that
 # check.
@@ -19,21 +19,21 @@
 # [[subsystem]]
 # name = "parsing"
 # issue = 2861
-# source = ["src/markdown_vault_mcp/utils/links.py"]
+# source = ["packages/markdown-vault-core/src/markdown_vault_core/utils/links.py"]
 # tests = ["tests/test_utils_links*.py"]
 
 [[subsystem]]
 name = "parsing"
 issue = 2861
 source = [
-    "src/markdown_vault_mcp/scanner.py",
-    "src/markdown_vault_mcp/citations.py",
-    "src/markdown_vault_mcp/_frontmatter_splice.py",
-    "src/markdown_vault_mcp/_trivial_edit.py",
-    "src/markdown_vault_mcp/_yaml12.py",
-    "src/markdown_vault_mcp/utils/content_kind.py",
-    "src/markdown_vault_mcp/utils/links.py",
-    "src/markdown_vault_mcp/utils/text.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/scanner.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/citations.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/_frontmatter_splice.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/_trivial_edit.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/_yaml12.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/utils/content_kind.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/utils/links.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/utils/text.py",
 ]
 tests = [
     "tests/test_citations.py",
@@ -62,8 +62,9 @@ source = [
     "src/markdown_vault_mcp/_config_surface.py",
     "src/markdown_vault_mcp/_env.py",
     "src/markdown_vault_mcp/_auth.py",
-    "src/markdown_vault_mcp/_identity.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/_identity.py",
     "src/markdown_vault_mcp/_subject.py",
+    "src/markdown_vault_mcp/_token_identity.py",
     "src/markdown_vault_mcp/_connection.py",
     "src/markdown_vault_mcp/_logging_setup.py",
     "src/markdown_vault_mcp/_log_conformance.py",
@@ -73,6 +74,7 @@ source = [
     "src/markdown_vault_mcp/_health.py",
     "src/markdown_vault_mcp/_http_path.py",
     "src/markdown_vault_mcp/_serve.py",
+    "src/markdown_vault_mcp/_files.py",
     "src/markdown_vault_mcp/_kv_store.py",
     "src/markdown_vault_mcp/_job_store.py",
     "src/markdown_vault_mcp/_job_tools.py",
@@ -126,7 +128,9 @@ tests = [
     "tests/test_serve.py",
     "tests/test_serve_logging.py",
     "tests/test_server_config.py",
+    "tests/test_server_files.py",
     "tests/test_subject.py",
+    "tests/test_token_identity.py",
     "tests/test_task_backend.py",
     "tests/test_tasks.py",
     "tests/test_transfer_*.py",
@@ -137,7 +141,7 @@ tests = [
 [[subsystem]]
 name = "path-admission"
 issue = 2867
-source = ["src/markdown_vault_mcp/_path_policy.py"]
+source = ["packages/markdown-vault-core/src/markdown_vault_core/_path_policy.py"]
 tests = [
     "tests/test_absolute_folder_args.py",
     "tests/test_client_dot_paths.py",
@@ -157,9 +161,10 @@ tests = [
 name = "okf"
 issue = 2864
 source = [
-    "src/markdown_vault_mcp/_okf_capabilities.py",
-    "src/markdown_vault_mcp/_okf_write.py",
-    "src/markdown_vault_mcp/okf_navigation.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/_okf_capabilities.py",
+    "src/markdown_vault_mcp/_okf_report.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/_okf_write.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/okf_navigation.py",
 ]
 tests = [
     "tests/test_cli_okf_write_state.py",
@@ -184,27 +189,27 @@ tests = [
 name = "storage-and-search"
 issue = 2862
 source = [
-    "src/markdown_vault_mcp/_fts_connection.py",
-    "src/markdown_vault_mcp/_fts_queries.py",
-    "src/markdown_vault_mcp/_path_search.py",
-    "src/markdown_vault_mcp/embed_text.py",
-    "src/markdown_vault_mcp/fts_index.py",
-    "src/markdown_vault_mcp/indexing/build_lifecycle.py",
-    "src/markdown_vault_mcp/indexing/donor.py",
-    "src/markdown_vault_mcp/indexing/head_reconciler.py",
-    "src/markdown_vault_mcp/indexing/offline_changes.py",
-    "src/markdown_vault_mcp/indexing/readiness.py",
-    "src/markdown_vault_mcp/inventory.py",
-    "src/markdown_vault_mcp/managers/_ranking.py",
-    "src/markdown_vault_mcp/managers/_vector_slot.py",
-    "src/markdown_vault_mcp/managers/search.py",
-    "src/markdown_vault_mcp/providers.py",
-    "src/markdown_vault_mcp/query_types.py",
-    "src/markdown_vault_mcp/stores/_identity.py",
-    "src/markdown_vault_mcp/stores/_resident.py",
-    "src/markdown_vault_mcp/stores/_streamed.py",
-    "src/markdown_vault_mcp/stores/registry.py",
-    "src/markdown_vault_mcp/utils/fts.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/_fts_connection.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/_fts_queries.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/_path_search.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/embed_text.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/fts_index.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/indexing/build_lifecycle.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/indexing/donor.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/indexing/head_reconciler.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/indexing/offline_changes.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/indexing/readiness.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/inventory.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/managers/_ranking.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/managers/_vector_slot.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/managers/search.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/providers.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/query_types.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/stores/_identity.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/stores/_resident.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/stores/_streamed.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/stores/registry.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/utils/fts.py",
 ]
 tests = [
     "tests/test_boot_reconciliation.py",
@@ -277,21 +282,21 @@ tests = [
 name = "version-control"
 issue = 2863
 source = [
-    "src/markdown_vault_mcp/_commit_scope.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/_commit_scope.py",
     "src/markdown_vault_mcp/_server_commit_scope.py",
     "src/markdown_vault_mcp/_webhooks.py",
-    "src/markdown_vault_mcp/git/__init__.py",
-    "src/markdown_vault_mcp/git/_engine.py",
-    "src/markdown_vault_mcp/git/_engines.py",
-    "src/markdown_vault_mcp/git/_no_history.py",
-    "src/markdown_vault_mcp/git/conflict.py",
-    "src/markdown_vault_mcp/git/health.py",
-    "src/markdown_vault_mcp/git/interfaces.py",
-    "src/markdown_vault_mcp/git/push_scheduler.py",
-    "src/markdown_vault_mcp/git/query.py",
-    "src/markdown_vault_mcp/git/strategy.py",
-    "src/markdown_vault_mcp/git/types.py",
-    "src/markdown_vault_mcp/managers/git_query.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/git/__init__.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/git/_engine.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/git/_engines.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/git/_no_history.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/git/conflict.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/git/health.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/git/interfaces.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/git/push_scheduler.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/git/query.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/git/strategy.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/git/types.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/managers/git_query.py",
 ]
 tests = [
     "tests/test_callers_see_no_engine.py",
@@ -324,27 +329,29 @@ tests = [
 name = "vault"
 issue = 2865
 source = [
-    "src/markdown_vault_mcp/_clock.py",
-    "src/markdown_vault_mcp/_required_fields.py",
-    "src/markdown_vault_mcp/_scheduler.py",
-    "src/markdown_vault_mcp/facets/*.py",
-    "src/markdown_vault_mcp/managers/_replace_worker.py",
-    "src/markdown_vault_mcp/managers/_rewrite_ledger.py",
-    "src/markdown_vault_mcp/managers/_write_notifier.py",
-    "src/markdown_vault_mcp/managers/artifacts.py",
-    "src/markdown_vault_mcp/managers/citations.py",
-    "src/markdown_vault_mcp/managers/link.py",
-    "src/markdown_vault_mcp/managers/link_report.py",
-    "src/markdown_vault_mcp/summarizer.py",
-    "src/markdown_vault_mcp/types.py",
-    "src/markdown_vault_mcp/utils/__init__.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/_clock.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/_required_fields.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/_scheduler.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/facets/*.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/managers/_replace_worker.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/managers/_rewrite_ledger.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/managers/_write_notifier.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/managers/artifacts.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/managers/citations.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/managers/link.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/managers/link_report.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/summarizer.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/types.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/utils/__init__.py",
+    "src/markdown_vault_mcp/_debounce.py",
     "src/markdown_vault_mcp/utils/serialization.py",
-    "src/markdown_vault_mcp/utils/text_edit.py",
+    "packages/markdown-vault-core/src/markdown_vault_core/utils/text_edit.py",
 ]
 tests = [
     "tests/test_clock.py",
     "tests/test_conventions.py",
     "tests/test_custom_title_threading.py",
+    "tests/test_debounce.py",
     "tests/test_facet_*.py",
     "tests/test_file_watcher.py",
     "tests/test_graph.py",

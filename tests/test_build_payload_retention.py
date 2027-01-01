@@ -10,18 +10,18 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.interfaces import ListsNoteStates
-from markdown_vault_mcp.managers import index as index_module
-from markdown_vault_mcp.managers.index import IndexManager
-from markdown_vault_mcp.scanner import HeadingChunker
-from markdown_vault_mcp.tracker import ChangeTracker
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.interfaces import ListsNoteStates
+from markdown_vault_core.managers import index as index_module
+from markdown_vault_core.managers.index import IndexManager
+from markdown_vault_core.scanner import HeadingChunker
+from markdown_vault_core.tracker import ChangeTracker
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-    from markdown_vault_mcp.types import ParsedNote
+    from markdown_vault_core.types import ParsedNote
 
 
 class _Payload(str):

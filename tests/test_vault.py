@@ -10,7 +10,7 @@ from unittest.mock import ANY, create_autospec
 
 import pytest
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     ConcurrentModificationError,
     DocumentExistsError,
     DocumentNotFoundError,
@@ -18,17 +18,17 @@ from markdown_vault_mcp.exceptions import (
     NoteTooLargeError,
     ReadOnlyError,
 )
-from markdown_vault_mcp.git import GitWriteStrategy
-from markdown_vault_mcp.hashing import compute_file_hash
-from markdown_vault_mcp.scanner import HeadingChunker, WholeDocumentChunker
-from markdown_vault_mcp.types import (
+from markdown_vault_core.git import GitWriteStrategy
+from markdown_vault_core.hashing import compute_file_hash
+from markdown_vault_core.scanner import HeadingChunker, WholeDocumentChunker
+from markdown_vault_core.types import (
     DeleteResult,
     EditResult,
     SubtreeToc,
     TocEntry,
     WriteResult,
 )
-from markdown_vault_mcp.vault import Vault, VaultSettings, _resolve_chunk_strategy
+from markdown_vault_core.vault import Vault, VaultSettings, _resolve_chunk_strategy
 from tests.conftest import wait_for_writer_drain
 from tests.fixtures.embedding_provider import CountingProvider, MockEmbeddingProvider
 

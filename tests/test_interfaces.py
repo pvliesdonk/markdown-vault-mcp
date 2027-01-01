@@ -16,8 +16,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.interfaces import (
+from markdown_vault_core import interfaces
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.interfaces import (
     GraphStore,
     IteratesChunks,
     KeywordGraphIndex,
@@ -25,7 +26,7 @@ from markdown_vault_mcp.interfaces import (
     ListsNoteStates,
     RunsExactQueries,
 )
-from markdown_vault_mcp.query_types import NoteGrouping, NoteQuery, PathQuery
+from markdown_vault_core.query_types import NoteGrouping, NoteQuery, PathQuery
 from tests.fixtures.search_manager import search_manager
 
 if TYPE_CHECKING:
@@ -122,7 +123,7 @@ class TestManagersAcceptAnyConformingStore:
         Constructing it against a hand-rolled store — never an ``FTSIndex`` —
         is what shows the dependency is on the protocol.
         """
-        from markdown_vault_mcp.managers.link import LinkManager
+        from markdown_vault_core.managers.link import LinkManager
 
         row = {
             "source_path": "other.md",
@@ -156,9 +157,7 @@ class TestManagersAcceptAnyConformingStore:
 @pytest.mark.small
 def test_interfaces_module_imports_nothing_at_runtime() -> None:
     """The seam stays dependency-free, so depending on it pulls in no backend."""
-    source = (
-        Path(__file__).parent.parent / "src" / "markdown_vault_mcp" / "interfaces.py"
-    ).read_text()
+    source = Path(interfaces.__file__).read_text()
     runtime_imports = [
         line
         for line in source.splitlines()
@@ -183,7 +182,7 @@ def test_interfaces_module_imports_nothing_at_runtime() -> None:
 )
 def test_exact_queries_refuse_on_an_index_without_them(call: Any) -> None:
     """An index lacking the optional capability refuses, pointing at search."""
-    from markdown_vault_mcp.exceptions import InvalidRequestError
+    from markdown_vault_core.exceptions import InvalidRequestError
 
     manager = search_manager({}, fts=_GraphOnlyStore())
     query = NoteQuery()

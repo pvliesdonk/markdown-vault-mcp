@@ -86,7 +86,6 @@ def _register_scope_and_prompts(mcp: FastMCP, config: ProjectConfig) -> None:
         config.content.templates_folder,
         config.content.prompts_folder,
         summarize_tool_available=config.summarize.has_provider(),
-        source_dir=config.source_dir,
     )
 
 

@@ -158,11 +158,11 @@ name a version only for properties (1.4 deprecates `alias`/`tag`/`cssclass`,
 - Does not cover: CommonMark/GFM proper (`commonmark-gfm.md`), Obsidian
   Publish/Sync/Bases/Canvas, plugin APIs beyond `MetadataCache` and the link
   helpers, rendering.
-- Depended on by: `src/markdown_vault_mcp/scanner.py` (`_find_wikilink`,
+- Depended on by: `packages/markdown-vault-core/src/markdown_vault_core/scanner.py` (`_find_wikilink`,
   `_extract_wikilinks`, `_is_external_target`, `_resolve_title`),
-  `src/markdown_vault_mcp/fts_index.py` (`FTSIndex.resolve_vault_wikilinks`,
-  `FTSIndex._insert_aliases`), `src/markdown_vault_mcp/okf.py`
-  (`convert_wikilinks_to_markdown`), `src/markdown_vault_mcp/utils/links.py`
+  `packages/markdown-vault-core/src/markdown_vault_core/fts_index.py` (`FTSIndex.resolve_vault_wikilinks`,
+  `FTSIndex._insert_aliases`), `packages/markdown-vault-core/src/markdown_vault_core/okf.py`
+  (`convert_wikilinks_to_markdown`), `packages/markdown-vault-core/src/markdown_vault_core/utils/links.py`
   (`compute_new_raw_target`, `apply_link_replacement`);
   `docs/design/design.md` § "Link Extraction" (Wikilink resolution).
 

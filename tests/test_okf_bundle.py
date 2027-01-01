@@ -13,9 +13,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from markdown_vault_core.exceptions import DocumentNotFoundError, VaultUnavailableError
+from markdown_vault_core.okf_bundle import _safe_abs, build_okf_bundle
+from markdown_vault_core.vault import Vault
 from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.okf_bundle import _safe_abs, build_okf_bundle
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_mcp.config_sections._assembly import settings_from_config
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -50,19 +52,15 @@ def source_dir(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def config(source_dir: Path) -> ProjectConfig:
-    return ProjectConfig(
+def vault(source_dir: Path) -> Iterator[Vault]:
+    # Settings as the server builds them: the templates folder is metadata the
+    # vault's store does not list.
+    config = ProjectConfig(
         source_dir=source_dir, read_only=False, attachment_extensions=("png",)
     )
-
-
-@pytest.fixture
-def vault(config: ProjectConfig) -> Iterator[Vault]:
-    # The server builds its vault from the same config: the templates folder
-    # is metadata the vault's store does not list.
     col = Vault(
-        source_dir=config.source_dir,
-        settings=VaultSettings.from_project_config(config),
+        source_dir=source_dir,
+        settings=settings_from_config(config),
     )
     try:
         col.index.build_index()
@@ -76,8 +74,8 @@ def _members(data: bytes) -> set[str]:
 
 
 @pytest.mark.medium
-def test_bundle_holds_the_served_members_only(vault: Vault, config: ProjectConfig):
-    result = build_okf_bundle(vault, config, folder="")
+def test_bundle_holds_the_served_members_only(vault: Vault):
+    result = build_okf_bundle(vault, folder="")
     # The reserved files and the attachment too, and no conventions file,
     # template or dot path.
     assert _members(result.data) == {
@@ -92,8 +90,8 @@ def test_bundle_holds_the_served_members_only(vault: Vault, config: ProjectConfi
 
 
 @pytest.mark.medium
-def test_bundle_rewrites_resolvable_wikilinks(vault: Vault, config: ProjectConfig):
-    zf = zipfile.ZipFile(io.BytesIO(build_okf_bundle(vault, config, folder="").data))
+def test_bundle_rewrites_resolvable_wikilinks(vault: Vault):
+    zf = zipfile.ZipFile(io.BytesIO(build_okf_bundle(vault, folder="").data))
     body = zf.read("a.md").decode("utf-8")
     assert "[b](/b.md)" in body  # resolvable → root-absolute markdown link
     assert "[[b]]" not in body
@@ -101,10 +99,8 @@ def test_bundle_rewrites_resolvable_wikilinks(vault: Vault, config: ProjectConfi
 
 
 @pytest.mark.medium
-def test_bundle_preserves_frontmatter_and_nonconformant(
-    vault: Vault, config: ProjectConfig
-):
-    zf = zipfile.ZipFile(io.BytesIO(build_okf_bundle(vault, config, folder="").data))
+def test_bundle_preserves_frontmatter_and_nonconformant(vault: Vault):
+    zf = zipfile.ZipFile(io.BytesIO(build_okf_bundle(vault, folder="").data))
     a = zf.read("a.md").decode("utf-8")
     assert a.startswith("---\ntype: Note")  # frontmatter intact
     # A non-conformant note (no OKF type) is included verbatim, not dropped.
@@ -112,19 +108,35 @@ def test_bundle_preserves_frontmatter_and_nonconformant(
 
 
 @pytest.mark.medium
-def test_bundle_folder_scope(vault: Vault, config: ProjectConfig):
-    members = _members(build_okf_bundle(vault, config, folder="guides").data)
+def test_bundle_folder_scope(vault: Vault):
+    members = _members(build_okf_bundle(vault, folder="guides").data)
     assert members == {"guides/one.md"}
-    scoped = build_okf_bundle(vault, config, folder=".hidden")
-    assert not _members(scoped.data)
-    # No dot path is listed at all (#2602), so none is in scope to skip.
-    assert scoped.excluded == 0
 
 
 @pytest.mark.medium
-def test_bundle_is_byte_reproducible(vault: Vault, config: ProjectConfig):
-    first = build_okf_bundle(vault, config, folder="").data
-    second = build_okf_bundle(vault, config, folder="").data
+@pytest.mark.parametrize("folder", ["nowhere", ".hidden"])
+def test_bundle_of_a_folder_that_is_not_served_is_refused(vault: Vault, folder: str):
+    with pytest.raises(DocumentNotFoundError, match="Folder not found"):
+        build_okf_bundle(vault, folder=folder)
+
+
+@pytest.mark.medium
+def test_bundle_of_a_vault_that_is_away_is_unavailable_not_missing(vault: Vault):
+    vault.source_dir.rename(vault.source_dir.with_name("unmounted"))
+    with pytest.raises(VaultUnavailableError, match="could not be read"):
+        build_okf_bundle(vault)
+
+
+@pytest.mark.medium
+def test_bundle_of_an_empty_folder_is_empty(vault: Vault):
+    (vault.source_dir / "empty").mkdir()
+    assert not _members(build_okf_bundle(vault, folder="empty").data)
+
+
+@pytest.mark.medium
+def test_bundle_is_byte_reproducible(vault: Vault):
+    first = build_okf_bundle(vault, folder="").data
+    second = build_okf_bundle(vault, folder="").data
     assert first == second
 
 
@@ -136,12 +148,12 @@ def test_safe_abs_rejects_escape(absent_dir: Path):
 
 @pytest.mark.medium
 def test_bundle_reads_attachment_without_encoding(
-    vault: Vault, config: ProjectConfig, monkeypatch: pytest.MonkeyPatch
+    vault: Vault, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def fail(_path: str) -> None:
         raise AssertionError("encoded read used")
 
     monkeypatch.setattr(vault.reader, "read_attachment", fail)
-    result = build_okf_bundle(vault, config, folder="")
+    result = build_okf_bundle(vault, folder="")
     with zipfile.ZipFile(io.BytesIO(result.data)) as archive:
         assert archive.read("pic.png") == b"\x89PNGDATA"

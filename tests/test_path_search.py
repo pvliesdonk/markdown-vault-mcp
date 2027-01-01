@@ -7,9 +7,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from markdown_vault_mcp._path_search import _within_one, search_paths
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.query_types import PathQuery
+from markdown_vault_core._path_search import _within_one, search_paths
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.query_types import PathQuery
 from tests.fixtures.sizes import sized_lengths
 from tests.fixtures.structured_queries import add_note
 
@@ -275,7 +275,7 @@ def test_public_candidate_token_boundaries(
 @pytest.mark.parametrize("limit", [1, 100, 1000])
 def test_candidate_pages_and_output_limits(population: int, limit: int) -> None:
     """A contract-faithful page seam isolates candidate completion from output."""
-    from markdown_vault_mcp.query_types import NoteQuery, NoteQueryItem, NoteQueryPage
+    from markdown_vault_core.query_types import NoteQuery, NoteQueryItem, NoteQueryPage
 
     seen: list[int] = []
 

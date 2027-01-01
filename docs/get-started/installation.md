@@ -64,7 +64,7 @@ curl -LO https://github.com/pvliesdonk/markdown-vault-mcp/releases/latest/downlo
 sudo dnf install ./markdown-vault-mcp_latest.rpm
 ```
 
-The package needs `python3` 3.11 or newer with `venv`. It creates a virtual environment under `/opt/markdown-vault-mcp/venv` and installs `markdown-vault-mcp` at the package's own version from PyPI, so the machine needs network access during the install; a release candidate's package installs the wheel attached to its own GitHub release instead. The package also installs:
+The package needs `python3` 3.11 or newer with `venv`. It creates a virtual environment under `/opt/markdown-vault-mcp/venv` and installs `markdown-vault-mcp` at the package's own version from PyPI, so the machine needs network access during the install; a release candidate's package installs the wheels attached to its own GitHub release instead. The package also installs:
 
 - `/etc/markdown-vault-mcp/env`, copied from `env.example` on first install, readable by root only and never overwritten by an upgrade: the server's configuration, read by the service.
 - `/var/lib/markdown-vault-mcp`, the state directory, owned by the `markdown-vault-mcp` system user the package creates.
@@ -114,6 +114,16 @@ uv tool install "markdown-vault-mcp[all]"
 ```
 
 The Docker image, the `.mcpb` bundle and the Claude Code plugin install `[all]`. The `mcp` extra stays for older install commands; the plain package already includes the server. [Embeddings](../use/embeddings.md) explains choosing a provider.
+
+### The Python library
+
+A Python program that works with a vault itself needs no server. It installs the library:
+
+```bash
+pip install "markdown-vault-core"
+```
+
+The plain package indexes, searches by keyword, reads, writes and commits to git. Its extras `embeddings`, `embeddings-api`, `summarize`, `postgres` and `all` add what the extras of the same name add to the server; `all` leaves out the file watcher, which belongs to the server. Start with [Vault](../reference/api/vault.md); a program written for 8.x starts with [Moving from 8.x](../reference/api/moving-from-8.md).
 
 ### Goose Desktop: local vault
 

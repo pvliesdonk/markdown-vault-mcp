@@ -46,15 +46,17 @@ explains it.
    the tag before you dispatch Release Prepare again: until it exists, the
    next version is computed from one that was never released.
 5. **Verify the fan-out.** Each publish runs as its own job in the Release
-   workflow: `publish-pypi`, `publish-docker` and `publish-github-assets`
-   (wheel, `sdist`, SBOM, `.deb`/`.rpm`, `.mcpb` bundle and plugin zip) on
-   every release; `publish-claude-plugin` and `publish-registry` only for a
-   stable release that is the newest one (a release candidate, or a patch
-   to an older series, skips both by design). `publish-docs` runs last, for
-   every stable release: it waits for PyPI, Docker and the GitHub assets, so
-   the site moves to the new version only once people can install it.
-   `publish-claude-plugin` waits for PyPI, and `publish-registry` for PyPI
-   and Docker.
+   workflow: `publish-pypi-core`, `publish-pypi`, `publish-docker` and
+   `publish-github-assets` (wheel, `sdist`, SBOM, `.deb`/`.rpm`, `.mcpb`
+   bundle and plugin zip) on every release; `publish-claude-plugin` and
+   `publish-registry` only for a stable release that is the newest one
+   (a release candidate, or a patch to an older series, skips both by
+   design). `publish-docs` runs last, for every stable release: it waits
+   for PyPI, Docker and the GitHub assets, so the site moves to the new
+   version only once people can install it.
+   `publish-pypi` waits for `publish-pypi-core`, because the server
+   requires the library at the same version. `publish-claude-plugin`
+   waits for PyPI, and `publish-registry` for PyPI and Docker.
 6. **If the release was cut from a `release/X.Y` branch**, expect the
    automated pull request that ports the release back to `main`, and
    merge it with a merge commit. See
@@ -95,7 +97,7 @@ pre-release.
 | Channel | Version identity | What it promises |
 |---|---|---|
 | `edge` | None; the commit is the identity | The newest merged code whose CI passed. Each passing CI run on `main` rebuilds the rolling Docker tag plus an `.mcpb` bundle and a Claude Code plugin `.zip` as workflow artifacts from the newest green commit; a merge whose CI fails is never published. The rolling `unstable` docs version deploys on every merge, without waiting for CI. The channel leaves no git tag, GitHub release, or PyPI entry behind. |
-| Pre-release | `vX.Y.Z-rc.N`, computed and reviewed in its release pull request | A stabilisation step toward exactly that version, normally cut from a `release/X.Y` branch. Publishes a GitHub release with wheels, `sdist`, `.deb`/`.rpm` packages, `.mcpb` bundle, plugin `.zip`, and SBOM attached, plus the wheel on PyPI and a Docker image under its immutable version tag and the rolling `rc` tag. Skips the marketplace and registry entries and the docs deploy. |
+| Pre-release | `vX.Y.Z-rc.N`, computed and reviewed in its release pull request | A stabilisation step toward exactly that version, normally cut from a `release/X.Y` branch. Publishes a GitHub release with wheels, `sdist`, `.deb`/`.rpm` packages, `.mcpb` bundle, plugin `.zip`, and SBOM attached, plus the wheels on PyPI and a Docker image under its immutable version tag and the rolling `rc` tag. Skips the marketplace and registry entries and the docs deploy. |
 | Stable | `vX.Y.Z` | The full artifact set: PyPI, Docker, Linux packages, GitHub release assets (wheels, `sdist`, `.mcpb` bundle, SBOM), marketplace and registry entries, versioned docs. |
 
 Pre-releases do reach PyPI, and that does not put them in front of
@@ -148,11 +150,11 @@ came up with `/plugin`, or from the shell:
 claude --plugin-url <url> plugin details markdown-vault-mcp
 ```
 
-The zip carries its own wheel and launches it from `${CLAUDE_PLUGIN_ROOT}`,
-so it works at versions no index serves: every candidate, and the `edge`
-build, whose constant `0.0.0-dev` could never be published. Its
-dependencies still resolve normally at launch, so the machine needs network
-access the first time the server starts.
+The zip carries the server's and the library's wheels and launches from them
+in `${CLAUDE_PLUGIN_ROOT}`, so it works at versions no index serves: every
+candidate, and the `edge` build, whose constant `0.0.0-dev` could never be
+published. Third-party dependencies still resolve normally at launch, so the
+machine needs network access the first time the server starts.
 
 The marketplace entry is the other half of the channel and works
 differently: it is a thin pointer that installs `markdown-vault-mcp` from PyPI,

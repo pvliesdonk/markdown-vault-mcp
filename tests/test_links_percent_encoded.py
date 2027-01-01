@@ -15,7 +15,7 @@ from contextlib import closing
 
 import pytest
 
-from markdown_vault_mcp.scanner import extract_links
+from markdown_vault_core.scanner import extract_links
 from tests.fixtures.link_index import link_index
 
 # ---------------------------------------------------------------------------

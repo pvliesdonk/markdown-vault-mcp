@@ -375,6 +375,35 @@ async def test_a_broken_file_costs_no_other_prompt(
 
 
 @pytest.mark.medium
+async def test_a_file_that_is_not_utf8_costs_no_other_prompt(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    (tmp_path / "broken.md").write_bytes(b"caf\xe9")
+    (tmp_path / "fine.md").write_text("fine")
+    assert set(await _listed(_server(tmp_path))) == {*_SHIPPED, "fine"}
+    assert _events(caplog) == [("WARNING", "user_prompt_parse_failed")]
+    assert "broken.md" in caplog.text
+    assert "can't decode" in caplog.text
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    ("value", "reason"),
+    [
+        ("b: c", "line 2: mapping values are not allowed"),
+        (f"!!float '{'1:' * 400}1'", "a value does not fit its type tag"),
+    ],
+    ids=["syntax", "a value the parser fails on"],
+)
+async def test_the_log_says_why_a_file_does_not_parse(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, value: str, reason: str
+) -> None:
+    (tmp_path / "broken.md").write_text(f"---\na: {value}\n---\nx")
+    assert set(await _listed(_server(tmp_path))) == set(_SHIPPED)
+    assert reason in caplog.text
+
+
+@pytest.mark.medium
 async def test_a_prompts_folder_that_is_not_there_is_told(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

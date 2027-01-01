@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.config_sections import VaultSettings
-from markdown_vault_mcp.exceptions import ConfigurationError
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core.exceptions import ConfigurationError
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from tests.fixtures.embedding_provider import CountingProvider, MockEmbeddingProvider
 from tests.fixtures.vault_store_contract import VaultStoreContract
 
@@ -159,11 +159,13 @@ def test_a_schema_with_surrounding_space_is_used_stripped(tmp_path: Path) -> Non
 def test_a_broken_postgres_install_says_why(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setitem(sys.modules, "markdown_vault_mcp.stores.postgres_vectors", None)
+    monkeypatch.setitem(
+        sys.modules, "markdown_vault_core.stores.postgres_vectors", None
+    )
     _refused(
         tmp_path,
         _named(tmp_path),
-        r"postgres\].*import of markdown_vault_mcp\.stores\.postgres_vectors",
+        r"postgres\].*import of markdown_vault_core\.stores\.postgres_vectors",
     )
 
 
@@ -202,7 +204,7 @@ def test_status_counts_an_unopened_postgres_store(
 
 @pytest.mark.medium
 def test_status_of_an_unreachable_postgres_store_raises(tmp_path: Path) -> None:
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
+    from markdown_vault_core.exceptions import StoreUnavailableError
 
     settings = _named(
         tmp_path, embedding_postgres_dsn="host=127.0.0.1 port=1 connect_timeout=2"
@@ -240,7 +242,7 @@ def test_status_of_a_store_of_another_model_counts_none_until_it_is_rebuilt(
     )
     try:
         with caplog.at_level(
-            logging.INFO, logger="markdown_vault_mcp.managers.embeddings"
+            logging.INFO, logger="markdown_vault_core.managers.embeddings"
         ):
             status = changed.index.embeddings_status()  # reports, never raises
     finally:
@@ -284,7 +286,7 @@ def test_status_of_a_damaged_store_counts_none_and_warns(
     )
     try:
         with caplog.at_level(
-            logging.WARNING, logger="markdown_vault_mcp.managers.embeddings"
+            logging.WARNING, logger="markdown_vault_core.managers.embeddings"
         ):
             status = damaged.index.embeddings_status()
     finally:

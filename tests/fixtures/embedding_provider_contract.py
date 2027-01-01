@@ -18,7 +18,7 @@ import math
 
 import pytest
 
-from markdown_vault_mcp.providers import EmbeddingProvider
+from markdown_vault_core.providers import EmbeddingProvider
 
 TEXTS = ["Apples and pears.", "Boats and harbours.", "Quinces."]
 

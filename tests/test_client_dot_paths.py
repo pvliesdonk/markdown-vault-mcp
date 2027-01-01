@@ -7,13 +7,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp._path_policy import PathPolicy
+from markdown_vault_core._path_policy import PathPolicy
+from markdown_vault_core.exceptions import DocumentNotFoundError, InvalidRequestError
+from markdown_vault_core.git.strategy import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from markdown_vault_mcp._transfer_sink import VaultTransferSink
 from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
-from markdown_vault_mcp.exceptions import DocumentNotFoundError, InvalidRequestError
-from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.vault import Vault
 from tests.conftest import wait_for_writer_drain
 
 if TYPE_CHECKING:
@@ -308,7 +308,7 @@ def test_the_conventions_resolver_still_reads_a_dot_file(tmp_path: Path) -> None
     col = Vault(source_dir=root, settings=VaultSettings(read_only=False))
     try:
         assert col.reader.read(".conventions.md") is None
-        resolved = col.conventions.for_path("note.md")
+        resolved = col.get_conventions("note.md")
         assert [c.content for c in resolved] == ["Use sentence case."]
     finally:
         col.close()

@@ -7,12 +7,12 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
-from markdown_vault_mcp.managers.index import IndexManager
+from markdown_vault_core.managers.index import IndexManager
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from markdown_vault_mcp.types import IndexStats
+    from markdown_vault_core.types import IndexStats
 
 
 class HeldBuild:

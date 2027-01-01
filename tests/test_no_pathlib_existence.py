@@ -2,33 +2,33 @@
 
 On Python 3.14 ``Path.is_file()`` / ``is_dir()`` / ``exists()`` answer
 ``False`` for a path the process cannot stat, so a permission problem reads as
-"not there". ``markdown_vault_mcp.utils.fs`` decides existence instead; this
-guard keeps new calls from creeping back in. Each allowed site is a
-best-effort probe whose reason is written at the call.
+"not there". ``markdown_vault_core.utils.fs`` decides existence in the
+library and ``markdown_vault_mcp._files`` in the server; this
+guard keeps new calls from creeping back in. Each allowed site is a best-effort
+probe whose reason is written at the call.
 """
 
 from __future__ import annotations
 
 import ast
 import functools
-from pathlib import Path
 
 import pytest
 
-_SRC = Path(__file__).resolve().parents[1] / "src" / "markdown_vault_mcp"
+from tests.fixtures.source_roots import source_modules
 
-# (file relative to the package, function) -> why "not there" is acceptable.
+# (file, from its package down, function) -> why "not there" is acceptable.
 _ALLOWED = {
     (
-        "_file_watcher.py",
+        "markdown_vault_mcp/_file_watcher.py",
         "_derive_watch_roots",
     ): "an unwatched root is logged by the walk",
     (
-        "git/_run.py",
+        "markdown_vault_core/git/_run.py",
         "_find_git_root",
     ): "falls back to the parent; git reports its own error",
     (
-        "source_probe.py",
+        "markdown_vault_core/source_probe.py",
         "_is_folder",
     ): "os.walk's own rule for a DirEntry, which the content walk replaced",
 }
@@ -67,11 +67,10 @@ def _enclosing(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> str:
     return "<module>"
 
 
-@functools.cache  # parsing the whole package takes most of a second
+@functools.cache  # parsing every package takes most of a second
 def _calls() -> list[tuple[str, str, int]]:
     found: list[tuple[str, str, int]] = []
-    for path in sorted(_SRC.rglob("*.py")):
-        rel = path.relative_to(_SRC).as_posix()
+    for rel, path in source_modules().items():
         tree = ast.parse(path.read_text(encoding="utf-8"))
         parents = {
             child: parent
@@ -94,7 +93,8 @@ def test_no_pathlib_existence_predicates_outside_the_allowlist() -> None:
         if (rel, name) not in _ALLOWED
     ]
     assert not offenders, (
-        "decide existence with markdown_vault_mcp.utils.fs "
+        "decide existence with markdown_vault_core.utils.fs, or in the server "
+        "markdown_vault_mcp._files "
         f"(is_regular_file / is_directory / path_exists): {offenders}"
     )
 

@@ -19,10 +19,7 @@ import os
 import sqlite3
 from typing import TYPE_CHECKING, Any
 
-from markdown_vault_mcp.exceptions import (
-    IndexUnavailableError,
-    IndexUnavailableReason,
-)
+from markdown_vault_core import IndexUnavailableError, IndexUnavailableReason
 
 if TYPE_CHECKING:
     from collections.abc import Callable

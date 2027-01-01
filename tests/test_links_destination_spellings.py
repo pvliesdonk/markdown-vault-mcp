@@ -18,8 +18,8 @@ from __future__ import annotations
 
 import pytest
 
-from markdown_vault_mcp.scanner import extract_links
-from markdown_vault_mcp.utils.links import (
+from markdown_vault_core.scanner import extract_links
+from markdown_vault_core.utils.links import (
     compute_new_raw_target,
     decode_markdown_destination,
 )

@@ -14,15 +14,16 @@ from unittest.mock import call
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp._identity import current_principal
-from markdown_vault_mcp._okf_write import current_okf_intent
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core._identity import Principal as ChangeAuthor
+from markdown_vault_core._identity import current_principal
+from markdown_vault_core._okf_write import current_okf_intent
+from markdown_vault_core.exceptions import (
     DocumentExistsError,
     DocumentNotFoundError,
     FolderMoveInterruptedError,
     InvalidRequestError,
 )
-from markdown_vault_mcp.managers.text_replace import (
+from markdown_vault_core.managers.text_replace import (
     NoteOutcome,
     NoteRefusal,
     PlannedNote,
@@ -31,7 +32,8 @@ from markdown_vault_mcp.managers.text_replace import (
     ReplaceResult,
     StalePlanError,
 )
-from markdown_vault_mcp.types import MoveFolderResult, RenameResult
+from markdown_vault_core.types import MoveFolderResult, RenameResult
+from markdown_vault_mcp._token_identity import Principal
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:
@@ -206,25 +208,31 @@ async def test_the_answer_is_what_the_vault_did(
 
 @pytest.mark.small
 @pytest.mark.parametrize(
-    ("change", "stamped"),
-    [("rename", False), ("move a folder", False), ("replace", True)],
+    ("change", "producer"),
+    [("rename", None), ("move a folder", None), ("replace", "human:u1")],
 )
 async def test_a_change_is_made_in_the_name_of_the_caller(
-    stub_tools: StubTools, change: str, stamped: bool
+    stub_tools: StubTools,
+    monkeypatch: pytest.MonkeyPatch,
+    change: str,
+    producer: str | None,
 ) -> None:
-    """Only a change to the text of a note is also stamped into the note."""
+    """Only a change to the text of a note names a producer as well."""
     tool, needed, method, answer = _CHANGES[change]
-    bound: list[tuple[bool, bool]] = []
+    monkeypatch.setattr(
+        "markdown_vault_mcp._tools.writer.resolve_mcp_principal",
+        lambda: Principal("u1", "Ann", "ann@example.com", "human"),
+    )
+    seen: list[tuple[Any, str | None]] = []
 
     def record(*_: Any, **__: Any) -> Any:
-        bound.append(
-            (current_principal() is not None, current_okf_intent() is not None)
-        )
+        intent = current_okf_intent()
+        seen.append((current_principal(), intent.actor if intent else None))
         return answer
 
     getattr(stub_tools.vault.writer, method).side_effect = record
     await stub_tools.call(tool, **needed)
-    assert bound == [(True, stamped)]
+    assert seen == [(ChangeAuthor("Ann", "ann@example.com"), producer)]
 
 
 @pytest.mark.small

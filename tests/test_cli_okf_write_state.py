@@ -10,8 +10,9 @@ import pytest
 from fastmcp import Client
 from typer.testing import CliRunner
 
+from markdown_vault_core.vault import Vault, VaultSettings
 from markdown_vault_mcp.cli import app
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_mcp.config import ProjectConfig
 from tests.fixtures.cli_discovery import reader_backend
 from tests.server_factory import make_server
 
@@ -30,6 +31,7 @@ def test_cli_matches_config_capabilities(
 ) -> None:
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_WRITE", "true")
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "true")
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_VERIFY", "off")
     (discovery_source / "index.md").write_text(_DECLARATION, encoding="utf-8")
 
     async def resource_report() -> dict[str, Any]:
@@ -44,6 +46,7 @@ def test_cli_matches_config_capabilities(
     assert result.exit_code == 0, result.output
     section = json.loads(result.stdout)["okf"]
     assert section["capabilities"] == expected
+    assert expected["verify"]["reason"] == "verify_off"
     assert section["write_configured"] is True
     assert section["write_effective"] is False
 
@@ -54,8 +57,8 @@ def test_cli_matches_config_capabilities(
 async def test_stats_uses_one_detection_snapshot(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, declared: bool, transport: str
 ) -> None:
+    from markdown_vault_core.okf import OkfDetector
     from markdown_vault_mcp._cli_read import _facet_payload
-    from markdown_vault_mcp.okf import OkfDetector
 
     index = tmp_path / "index.md"
     if declared:
@@ -79,7 +82,9 @@ async def test_stats_uses_one_detection_snapshot(
         )
         try:
             monkeypatch.setattr(OkfDetector, "state", declare_after_first_probe)
-            payload = _facet_payload(vault, "stats", {}, vault.reader.stats())
+            payload = _facet_payload(
+                vault, "stats", {}, vault.reader.stats(), ProjectConfig(tmp_path)
+            )
         finally:
             vault.close()
     else:

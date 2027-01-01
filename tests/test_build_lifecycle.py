@@ -12,13 +12,13 @@ from unittest.mock import create_autospec
 
 import pytest
 
-from markdown_vault_mcp.exceptions import IndexUnavailableError
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.indexing import IndexWriter, WriterContext
-from markdown_vault_mcp.indexing.build_lifecycle import BuildLifecycle
-from markdown_vault_mcp.indexing.readiness import ReadinessState
-from markdown_vault_mcp.managers.index import IndexManager
-from markdown_vault_mcp.types import IndexStats
+from markdown_vault_core.exceptions import IndexUnavailableError
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.indexing import IndexWriter, WriterContext
+from markdown_vault_core.indexing.build_lifecycle import BuildLifecycle
+from markdown_vault_core.indexing.readiness import ReadinessState
+from markdown_vault_core.managers.index import IndexManager
+from markdown_vault_core.types import IndexStats
 from tests.fixtures.signals import Signal
 
 pytestmark = pytest.mark.small

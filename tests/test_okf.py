@@ -12,17 +12,17 @@ from typing import TYPE_CHECKING, Any
 import frontmatter
 import pytest
 
-from markdown_vault_mcp import okf
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.vault import VaultSettings
+from markdown_vault_core import okf
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.vault import VaultSettings
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from markdown_vault_mcp.providers import EmbeddingProvider
-    from markdown_vault_mcp.vault import Vault
+    from markdown_vault_core.providers import EmbeddingProvider
+    from markdown_vault_core.vault import Vault
 
-from markdown_vault_mcp.okf import (
+from markdown_vault_core.okf import (
     OKF_STATUS_DEFAULT,
     TRUST_HUMAN,
     TRUST_MACHINE,
@@ -113,7 +113,7 @@ class TestOkfDetector:
     def test_mode_on_forces_active_without_marker(self, tmp_path: Path) -> None:
         state = OkfDetector(tmp_path, mode="on").state()
         assert state.active is True
-        assert state.server_actions_active is True
+        assert state.own_actions_active is True
         assert state.declared_version is None
 
     @pytest.mark.medium
@@ -230,7 +230,7 @@ class TestOkfDetector:
     ) -> None:
         _write_root_index(tmp_path, '---\nokf_version: "0.3"\n---\n')
         detector = OkfDetector(tmp_path, mode="auto")
-        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp.okf"):
+        with caplog.at_level(logging.INFO, logger="markdown_vault_core.okf"):
             detector.state()
             detector.state()
         latched = [r for r in caplog.records if "okf_declaration_latched" in r.msg]
@@ -241,7 +241,7 @@ class TestOkfDetector:
         self, tmp_path: Path
     ) -> None:
         state = OkfDetector(tmp_path, mode="auto", granted=True).state()
-        assert state.server_actions_active is True
+        assert state.own_actions_active is True
         # Read semantics never depend on the switches.
         assert state.active is False
 
@@ -249,26 +249,26 @@ class TestOkfDetector:
     def test_no_grant_and_no_declaration_keeps_server_actions_off(
         self, tmp_path: Path
     ) -> None:
-        assert OkfDetector(tmp_path, mode="auto").state().server_actions_active is False
+        assert OkfDetector(tmp_path, mode="auto").state().own_actions_active is False
 
     @pytest.mark.medium
     def test_declaration_turns_server_actions_on(self, tmp_path: Path) -> None:
         _write_root_index(tmp_path, '---\nokf_version: "0.3"\n---\n')
         state = OkfDetector(tmp_path, mode="auto").state()
-        assert state.server_actions_active is True
+        assert state.own_actions_active is True
 
     @pytest.mark.small
     def test_off_mode_ignores_the_grant(self, absent_dir: Path) -> None:
         state = OkfDetector(absent_dir, mode="off", granted=True).state()
         assert state.active is False
-        assert state.server_actions_active is False
+        assert state.own_actions_active is False
 
 
 class TestVaultIntegration:
     @pytest.mark.small
     def test_okf_stats_none_without_detector(self, absent_dir: Path) -> None:
-        from markdown_vault_mcp.fts_index import FTSIndex
-        from markdown_vault_mcp.managers.search import SearchManager
+        from markdown_vault_core.fts_index import FTSIndex
+        from markdown_vault_core.managers.search import SearchManager
 
         manager = SearchManager(FTSIndex(db_path=":memory:"), absent_dir)
         assert manager.okf_stats() is None
@@ -277,8 +277,8 @@ class TestVaultIntegration:
     def test_extension_skipped_when_fields_already_indexed(
         self, tmp_path: Path
     ) -> None:
-        from markdown_vault_mcp.okf import OKF_INDEXED_FIELDS
-        from markdown_vault_mcp.vault import Vault
+        from markdown_vault_core.okf import OKF_INDEXED_FIELDS
+        from markdown_vault_core.vault import Vault
 
         _write_root_index(tmp_path, '---\nokf_version: "0.2"\n---\n')
         vault = Vault(
@@ -429,7 +429,7 @@ def test_trust_tier_counts_only_current_events(metadata: dict, expected: str) ->
 @pytest.mark.small
 def test_verification_cannot_promote_without_a_generation_time() -> None:
     """The recorded interpretation's cost: okf_verify's entry is not current."""
-    from markdown_vault_mcp.okf import append_okf_verification
+    from markdown_vault_core.okf import append_okf_verification
 
     text = "---\ngenerated:\n  by: x/1\n---\nBody\n"
     stamped = append_okf_verification(text, subject="alice", now=NOW)
@@ -438,7 +438,7 @@ def test_verification_cannot_promote_without_a_generation_time() -> None:
 
 @pytest.mark.small
 def test_trust_tier_filter_skips_earlier_review() -> None:
-    from markdown_vault_mcp.okf import matches_okf_filters
+    from markdown_vault_core.okf import matches_okf_filters
 
     earlier = {"generated": {"by": "x/1", "at": _GEN_AT}, "verified": _HUMAN_BEFORE}
     assert not matches_okf_filters(earlier, {"trust_tier": TRUST_HUMAN}, now=NOW)
@@ -552,7 +552,7 @@ def test_derive_stale_bare_date_is_the_utc_day_start(
     frontmatter: str, now: dt.datetime, expected: bool
 ) -> None:
     """A date only expires at 00:00 UTC of that day, whatever now's zone."""
-    from markdown_vault_mcp.scanner import parse_frontmatter
+    from markdown_vault_core.scanner import parse_frontmatter
 
     metadata = dict(parse_frontmatter(f"---\n{frontmatter}---\nbody\n").metadata)
     assert derive_stale(metadata, now=now) is expected
@@ -758,8 +758,8 @@ def test_provenance_shape_matrix(
 @pytest.mark.small
 class TestOkfConfig:
     def test_invalid_mode_rejected(self) -> None:
+        from markdown_vault_core.exceptions import ConfigurationError
         from markdown_vault_mcp.config_sections.content import ContentConfig
-        from markdown_vault_mcp.exceptions import ConfigurationError
 
         with pytest.raises(ConfigurationError, match="okf_mode"):
             ContentConfig(okf_mode="banana")
@@ -859,14 +859,14 @@ class TestOkfInstructions:
     ],
 )
 def test_parse_stale_filter(value: str, expected: bool) -> None:
-    from markdown_vault_mcp.okf import parse_stale_filter
+    from markdown_vault_core.okf import parse_stale_filter
 
     assert parse_stale_filter(value) is expected
 
 
 @pytest.mark.small
 def test_parse_stale_filter_rejects_garbage() -> None:
-    from markdown_vault_mcp.okf import parse_stale_filter
+    from markdown_vault_core.okf import parse_stale_filter
 
     with pytest.raises(InvalidRequestError, match="stale filter"):
         parse_stale_filter("banana")
@@ -920,7 +920,7 @@ def test_parse_stale_filter_rejects_garbage() -> None:
 def test_matches_okf_filters(
     metadata: dict, okf_filters: dict[str, str | None], expected: bool
 ) -> None:
-    from markdown_vault_mcp.okf import matches_okf_filters
+    from markdown_vault_core.okf import matches_okf_filters
 
     assert matches_okf_filters(metadata, okf_filters, now=NOW) is expected
 
@@ -939,7 +939,7 @@ def test_matches_okf_filters(
     ],
 )
 def test_null_type_matches_untyped_members_only(path: str, expected: bool) -> None:
-    from markdown_vault_mcp.okf import matches_okf_filters
+    from markdown_vault_core.okf import matches_okf_filters
 
     assert matches_okf_filters({}, {"type": None}, path=path, now=NOW) is expected
 
@@ -984,7 +984,7 @@ class TestOkfFilters:
         settings: VaultSettings | None = None,
         embedding_provider: EmbeddingProvider | None = None,
     ) -> Vault:
-        from markdown_vault_mcp.vault import Vault
+        from markdown_vault_core.vault import Vault
 
         vault = Vault(
             source_dir=root, settings=settings, embedding_provider=embedding_provider
@@ -1088,9 +1088,9 @@ class TestOkfFilters:
             vault.close()
 
     def test_filters_plain_without_detector(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.fts_index import FTSIndex
-        from markdown_vault_mcp.managers.search import SearchManager
-        from markdown_vault_mcp.scanner import scan_directory
+        from markdown_vault_core.fts_index import FTSIndex
+        from markdown_vault_core.managers.search import SearchManager
+        from markdown_vault_core.scanner import scan_directory
 
         _build_filter_vault(tmp_path, declared=True)
         fts = FTSIndex(db_path=":memory:")
@@ -1113,8 +1113,8 @@ class TestOkfFilters:
 
 @pytest.mark.small
 def test_graph_view_payload_emits_note_type_only_when_set() -> None:
+    from markdown_vault_core.types import GraphNode, GraphView
     from markdown_vault_mcp._vault_apps import _graph_view_payload
-    from markdown_vault_mcp.types import GraphNode, GraphView
 
     view = GraphView(
         nodes=[
@@ -1172,7 +1172,7 @@ def _build_audit_vault(root: Path) -> None:
 class TestOkfAudit:
     @pytest.mark.medium
     def test_provenance_audit_boundaries(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.okf import OkfFinding, audit_bundle
+        from markdown_vault_core.okf import OkfFinding, audit_bundle
 
         malformed = (
             "---\ntype: Note\nsources: [{id: x}]\ngenerated: false\n---\n# Note\n"
@@ -1216,7 +1216,7 @@ class TestOkfAudit:
 
     @pytest.mark.medium
     def test_mixed_vault_report(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.okf import OkfDetector, audit_bundle
+        from markdown_vault_core.okf import OkfDetector, audit_bundle
 
         _build_audit_vault(tmp_path)
         report = audit_bundle(tmp_path, detector=OkfDetector(tmp_path, mode="auto"))
@@ -1246,7 +1246,7 @@ class TestOkfAudit:
     def test_unknown_status_counts_every_value_outside_vocabulary(
         self, tmp_path: Path
     ) -> None:
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         statuses = {
             "int.md": "3",
@@ -1274,7 +1274,7 @@ class TestOkfAudit:
 
     @pytest.mark.medium
     def test_example_cap(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         for i in range(5):
             (tmp_path / f"n{i}.md").write_text("# untyped\n", encoding="utf-8")
@@ -1284,7 +1284,7 @@ class TestOkfAudit:
 
     @pytest.mark.small
     def test_missing_vault_dir_zero_report(self, absent_dir: Path) -> None:
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         report = audit_bundle(absent_dir / "nope")
         assert report.total_notes == 0
@@ -1294,7 +1294,7 @@ class TestOkfAudit:
 
     @pytest.mark.medium
     def test_undeclared_vault_reports_inactive(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.okf import OkfDetector, audit_bundle
+        from markdown_vault_core.okf import OkfDetector, audit_bundle
 
         (tmp_path / "note.md").write_text("---\ntype: Note\n---\n# N\n")
         report = audit_bundle(tmp_path, detector=OkfDetector(tmp_path, mode="auto"))
@@ -1308,7 +1308,7 @@ class TestOkfAudit:
     ) -> None:
         # The audit's own read used to keep the BOM, so a conformant note
         # audited as missing_type and the ratio understated the bundle (#1407).
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         (tmp_path / "good.md").write_bytes(
             b"\xef\xbb\xbf---\ntype: Playbook\n---\n# Good\n"
@@ -1325,7 +1325,7 @@ class TestOkfAudit:
         # `{` block raises JSONDecodeError where YAML raises YAMLError. That
         # escaped the audit and failed the whole tool call, naming no path
         # (#1408). One bad note must not take down the bundle's report.
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         (tmp_path / "good.md").write_text("---\ntype: Note\n---\n# G\n")
         (tmp_path / "bad.md").write_text("{\n  not json,\n}\n# body\n")
@@ -1340,14 +1340,14 @@ class TestOkfAudit:
     def test_well_formed_json_frontmatter_still_parses(self, tmp_path: Path) -> None:
         # The guard normalises the JSON handler's *failures*; a block it reads
         # is as valid here as a YAML one (#1408).
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         (tmp_path / "note.md").write_text('{\n"type": "Note"\n}\n# N\n')
         assert audit_bundle(tmp_path).conformant_notes == 1
 
     @pytest.mark.medium
     def test_unreadable_file_skipped(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         (tmp_path / "good.md").write_text("---\ntype: Note\n---\n# G\n")
         (tmp_path / "binary.md").write_bytes(b"\xff\xfe\x00broken")
@@ -1357,9 +1357,9 @@ class TestOkfAudit:
 
     @pytest.mark.small
     def test_facet_without_wired_audit_raises(self, absent_dir: Path) -> None:
-        from markdown_vault_mcp.facets.reader import ReaderFacet
-        from markdown_vault_mcp.fts_index import FTSIndex
-        from markdown_vault_mcp.managers.search import SearchManager
+        from markdown_vault_core.facets.reader import ReaderFacet
+        from markdown_vault_core.fts_index import FTSIndex
+        from markdown_vault_core.managers.search import SearchManager
 
         facet = ReaderFacet(
             search_mgr=SearchManager(FTSIndex(db_path=":memory:"), absent_dir),
@@ -1372,7 +1372,7 @@ class TestOkfAudit:
 
     @pytest.mark.medium
     def test_vault_audit_includes_retrieval_exclusions(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.vault import Vault
+        from markdown_vault_core.vault import Vault
 
         _write_root_index(tmp_path, '---\nokf_version: "0.2"\n---\n# Bundle\n')
         (tmp_path / "excluded").mkdir()
@@ -1417,7 +1417,7 @@ class TestOkfAudit:
     ) -> None:
         import os
 
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         (tmp_path / ".hidden" / "nested").mkdir(parents=True)
         (tmp_path / ".hidden" / "nested" / "note.md").write_text("# Hidden\n")
@@ -1437,13 +1437,12 @@ class TestOkfAudit:
 
     @pytest.mark.small
     def test_report_still_constructs_without_the_newer_finding(self) -> None:
-        from markdown_vault_mcp.okf import OkfAuditReport, OkfFinding
+        from markdown_vault_core.okf import OkfAuditReport, OkfFinding
 
         none = OkfFinding(count=0, examples=())
         sentinel = OkfFinding(1, ("index.md",))
         # The positional signature up to missing_recommended. #2427 removed
-        # misplaced_okf_version from it; the report is not public library
-        # interface (tests/public_import_surface.txt).
+        # misplaced_okf_version from it, before the report was a supported name.
         legacy = (
             "auto",
             "0.2",
@@ -1492,7 +1491,7 @@ class TestIndexFrontmatterAudit:
         ids=["body-only", "declaration", "null-version", "json", "unclosed"],
     )
     def test_root_index_without_a_finding(self, tmp_path: Path, text: str) -> None:
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         _write_root_index(tmp_path, text)
         assert audit_bundle(tmp_path).index_frontmatter.count == 0
@@ -1522,7 +1521,7 @@ class TestIndexFrontmatterAudit:
     ) -> None:
         # OKF 0.3 §8.1: the root index MAY carry okf_version, title,
         # description, license and extension keys (#2414).
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         _write_root_index(tmp_path, text)
         report = audit_bundle(tmp_path)
@@ -1539,7 +1538,7 @@ class TestIndexFrontmatterAudit:
         self, tmp_path: Path, text: str
     ) -> None:
         # §11.1 rule 1 covers every .md file, reserved ones included (#2413).
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         _write_root_index(tmp_path, text)
         report = audit_bundle(tmp_path)
@@ -1560,7 +1559,7 @@ class TestIndexFrontmatterAudit:
     )
     def test_folder_index_with_a_block(self, tmp_path: Path, text: str) -> None:
         # §8: an index file in a subdirectory has no frontmatter.
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         (tmp_path / "guides").mkdir()
         (tmp_path / "guides" / "index.md").write_text(text, encoding="utf-8")
@@ -1575,7 +1574,7 @@ class TestIndexFrontmatterAudit:
         ids=["body-only", "thematic-break"],
     )
     def test_folder_index_without_a_block(self, tmp_path: Path, text: str) -> None:
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         (tmp_path / "guides").mkdir()
         (tmp_path / "guides" / "index.md").write_text(text, encoding="utf-8")
@@ -1584,7 +1583,7 @@ class TestIndexFrontmatterAudit:
     def test_folder_index_declaring_okf_version_is_one_finding(
         self, tmp_path: Path
     ) -> None:
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         (tmp_path / "guides").mkdir()
         (tmp_path / "guides" / "index.md").write_text(
@@ -1599,7 +1598,7 @@ class TestIndexFrontmatterAudit:
     def test_folder_index_finding_behind_a_bom(self, tmp_path: Path) -> None:
         # The rule reads presence from the same string the reader does, so it
         # sees a BOM-prefixed index as soon as the reader does (#1407).
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         (tmp_path / "guides").mkdir()
         (tmp_path / "guides" / "index.md").write_bytes(
@@ -1613,7 +1612,7 @@ class TestLogFileAudit:
     """#2413: OKF 0.3 §9 and §11.1 rule 2 hold every log.md to its format."""
 
     def test_log_frontmatter_is_a_log_finding(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         (tmp_path / "log.md").write_text(
             "---\ntitle: Log\n---\n# Log\n\n## 2026-08-07\n\n- fine\n",
@@ -1626,7 +1625,7 @@ class TestLogFileAudit:
         assert report.log_heading_shape.count == 0
 
     def test_unparseable_log_block_is_both_findings(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         (tmp_path / "sub").mkdir()
         (tmp_path / "sub" / "log.md").write_text(
@@ -1640,7 +1639,7 @@ class TestLogFileAudit:
     def test_body_only_log_with_date_headings_has_no_finding(
         self, tmp_path: Path
     ) -> None:
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         (tmp_path / "log.md").write_text(
             "# Log\n\n## 2026-08-07\n\n- fine\n", encoding="utf-8"
@@ -1650,7 +1649,7 @@ class TestLogFileAudit:
         assert report.log_heading_shape.count == 0
 
     def test_non_date_heading_is_reported(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         (tmp_path / "log.md").write_text(
             "# Log\n\n## Last week\n\n- vague\n", encoding="utf-8"
@@ -1663,7 +1662,7 @@ class TestNonConceptAudit:
     """#2406: OKF 0.3 §3.2, a file without frontmatter or type is no concept."""
 
     def test_typeless_files_are_warned_about_not_counted(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         (tmp_path / "concept.md").write_text(
             "---\ntype: Playbook\n---\n# Concept\n", encoding="utf-8"
@@ -1685,7 +1684,7 @@ class TestNonConceptAudit:
     def test_dot_paths_are_not_part_of_the_bundle(self, tmp_path: Path) -> None:
         # OKF 0.3 §3.2 rule 4: "Files and directories whose names start with
         # `.` are not part of the bundle" (#2451).
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         for rel in (".dot.md", ".hidden/x.md", "guides/.nested/log.md"):
             (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -1703,7 +1702,7 @@ class TestNonConceptAudit:
     ) -> None:
         # §11.1 rule 1: the block must parse as a YAML mapping; a sequence
         # parses to no keys, so it must not pass as a typeless non-concept.
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         (tmp_path / "list.md").write_text("---\n- a\n---\n# L\n", encoding="utf-8")
         report = audit_bundle(tmp_path)
@@ -1717,7 +1716,7 @@ class TestNonConceptAudit:
 
 
 def _wl(raw_target, target_path, *, text=None, fragment=None, exists=True):
-    from markdown_vault_mcp.types import OutlinkInfo
+    from markdown_vault_core.types import OutlinkInfo
 
     return OutlinkInfo(
         target_path=target_path,
@@ -1732,7 +1731,7 @@ def _wl(raw_target, target_path, *, text=None, fragment=None, exists=True):
 @pytest.mark.small
 class TestConvertWikilinks:
     def test_basic_and_aliased_and_skipped(self) -> None:
-        from markdown_vault_mcp.okf import convert_wikilinks_to_markdown
+        from markdown_vault_core.okf import convert_wikilinks_to_markdown
 
         content = "See [[note]] and [[folder/other|Other]] and [[missing]]."
         outlinks = [
@@ -1748,7 +1747,7 @@ class TestConvertWikilinks:
         assert skip == 1
 
     def test_fragment_preserved_and_stripped_from_display(self) -> None:
-        from markdown_vault_mcp.okf import convert_wikilinks_to_markdown
+        from markdown_vault_core.okf import convert_wikilinks_to_markdown
 
         content = "[[note#Section]]"
         outlinks = [_wl("note#Section", "guides/note.md", fragment="Section")]
@@ -1757,7 +1756,7 @@ class TestConvertWikilinks:
         assert conv == 1
 
     def test_repeated_target_converts_all_occurrences(self) -> None:
-        from markdown_vault_mcp.okf import convert_wikilinks_to_markdown
+        from markdown_vault_core.okf import convert_wikilinks_to_markdown
 
         content = "[[a]] then [[a]] again"
         outlinks = [_wl("a", "a.md"), _wl("a", "a.md")]
@@ -1766,8 +1765,8 @@ class TestConvertWikilinks:
         assert conv == 2
 
     def test_markdown_links_untouched(self) -> None:
-        from markdown_vault_mcp.okf import convert_wikilinks_to_markdown
-        from markdown_vault_mcp.types import OutlinkInfo
+        from markdown_vault_core.okf import convert_wikilinks_to_markdown
+        from markdown_vault_core.types import OutlinkInfo
 
         content = "[already](/a.md)"
         outlinks = [
@@ -1787,7 +1786,7 @@ class TestConvertWikilinks:
 @pytest.mark.small
 class TestBuildIndexMarkdown:
     def test_entries_with_and_without_description(self) -> None:
-        from markdown_vault_mcp.okf import build_index_markdown
+        from markdown_vault_core.okf import build_index_markdown
 
         body = build_index_markdown(
             "Guides",
@@ -1803,7 +1802,7 @@ class TestBuildIndexMarkdown:
         )
 
     def test_empty(self) -> None:
-        from markdown_vault_mcp.okf import build_index_markdown
+        from markdown_vault_core.okf import build_index_markdown
 
         assert build_index_markdown("Index", []) == "# Index\n\n"
 
@@ -1811,7 +1810,7 @@ class TestBuildIndexMarkdown:
 @pytest.mark.small
 class TestBuildLogMarkdown:
     def _entry(self, ts, revision, msg):
-        from markdown_vault_mcp.types import HistoryEntry
+        from markdown_vault_core.types import HistoryEntry
 
         return HistoryEntry(
             revision=revision * 5,
@@ -1822,7 +1821,7 @@ class TestBuildLogMarkdown:
         )
 
     def test_groups_by_date_newest_first(self) -> None:
-        from markdown_vault_mcp.okf import build_log_markdown
+        from markdown_vault_core.okf import build_log_markdown
 
         entries = [
             self._entry("2026-08-07T12:00:00+00:00", "aaaaaaa", "second"),
@@ -1839,7 +1838,7 @@ class TestBuildLogMarkdown:
         )
 
     def test_empty_history(self) -> None:
-        from markdown_vault_mcp.okf import build_log_markdown
+        from markdown_vault_core.okf import build_log_markdown
 
         body, commits, dates = build_log_markdown([])
         assert body == "# Log\n"
@@ -1861,7 +1860,7 @@ class TestLogSeededBeforeRevisionsWereDropped:
 
     @pytest.mark.medium
     def test_it_still_conforms(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.okf import audit_bundle
+        from markdown_vault_core.okf import audit_bundle
 
         (tmp_path / "log.md").write_text(self.OLD, encoding="utf-8")
         report = audit_bundle(tmp_path)
@@ -1870,7 +1869,7 @@ class TestLogSeededBeforeRevisionsWereDropped:
 
     @pytest.mark.small
     def test_a_later_entry_leaves_its_lines_as_written(self) -> None:
-        from markdown_vault_mcp.okf import append_okf_log_entry
+        from markdown_vault_core.okf import append_okf_log_entry
 
         out = append_okf_log_entry(self.OLD, date="2026-08-09", summary="new")
         assert out == self.OLD.replace(
@@ -1881,26 +1880,26 @@ class TestLogSeededBeforeRevisionsWereDropped:
 @pytest.mark.small
 class TestAppendOkfLogEntry:
     def test_creates_fresh_log_when_absent(self) -> None:
-        from markdown_vault_mcp.okf import append_okf_log_entry
+        from markdown_vault_core.okf import append_okf_log_entry
 
         out = append_okf_log_entry(None, date="2026-08-09", summary="**Update**: x")
         assert out == "# Log\n\n## 2026-08-09\n\n- **Update**: x\n"
 
     def test_blank_text_treated_as_absent(self) -> None:
-        from markdown_vault_mcp.okf import append_okf_log_entry
+        from markdown_vault_core.okf import append_okf_log_entry
 
         out = append_okf_log_entry("   \n", date="2026-08-09", summary="y")
         assert out == "# Log\n\n## 2026-08-09\n\n- y\n"
 
     def test_appends_to_existing_same_day_section(self) -> None:
-        from markdown_vault_mcp.okf import append_okf_log_entry
+        from markdown_vault_core.okf import append_okf_log_entry
 
         text = "# Log\n\n## 2026-08-09\n\n- first\n"
         out = append_okf_log_entry(text, date="2026-08-09", summary="second")
         assert out == "# Log\n\n## 2026-08-09\n\n- first\n- second\n"
 
     def test_same_day_append_skips_trailing_blank_before_next_section(self) -> None:
-        from markdown_vault_mcp.okf import append_okf_log_entry
+        from markdown_vault_core.okf import append_okf_log_entry
 
         # The new bullet joins today's section, not the blank gap before the
         # older section below it.
@@ -1911,14 +1910,14 @@ class TestAppendOkfLogEntry:
         )
 
     def test_inserts_new_day_section_on_top(self) -> None:
-        from markdown_vault_mcp.okf import append_okf_log_entry
+        from markdown_vault_core.okf import append_okf_log_entry
 
         text = "# Log\n\n## 2026-08-01\n\n- old\n"
         out = append_okf_log_entry(text, date="2026-08-09", summary="new")
         assert out == ("# Log\n\n## 2026-08-09\n\n- new\n\n## 2026-08-01\n\n- old\n")
 
     def test_preserves_older_sections_and_prose(self) -> None:
-        from markdown_vault_mcp.okf import append_okf_log_entry
+        from markdown_vault_core.okf import append_okf_log_entry
 
         text = (
             "# Log\n\n"
@@ -1935,7 +1934,7 @@ class TestAppendOkfLogEntry:
         assert out.rstrip().endswith("## 2026-08-01\n\n- older")
 
     def test_header_only_log_gains_a_section(self) -> None:
-        from markdown_vault_mcp.okf import append_okf_log_entry
+        from markdown_vault_core.okf import append_okf_log_entry
 
         out = append_okf_log_entry("# Log\n", date="2026-08-09", summary="x")
         assert out == "# Log\n\n## 2026-08-09\n\n- x\n"

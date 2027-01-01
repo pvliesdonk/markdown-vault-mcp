@@ -11,7 +11,7 @@ Before changing a subsystem listed in [`docs/design/north-stars.md`](docs/design
 
 ## Project Structure
 <!-- DOMAIN-START -->
-The complete file-by-file map of `src/markdown_vault_mcp/` lives in
+The complete file-by-file map of the packages' source lives in
 [`docs/design/module-map.md`](docs/design/module-map.md) — read it when locating
 a module or adding one, rather than guessing from the package layout. It is kept
 out of this always-loaded file because it is reference material consulted on
@@ -58,7 +58,7 @@ Project-owned skills follow the same shape: a directory under `.agents/skills/` 
 Mark a commit `!` in its title only when it breaks one of two surfaces for a user of the last stable release. `!` is the only marker: never open a line of a pull-request body with `BREAKING CHANGE:`, because the squash commit carries the body and knope reads that line, and everything after it, into the changelog (`scripts/check_pr_body.py` refuses it). Breaking surfaces:
 
 - Operator surface: an environment variable, config file, CLI flag, deployment layout, or on-disk state format a human must change to upgrade.
-- Public library interface: anything importable from `markdown_vault_mcp` that a downstream Python consumer uses.
+- Public library interface: the names in `markdown_vault_core.__all__` with their members, as `tests/public_import_surface.txt` records them, and what they do. Any other importable path is internal. Up to v8.x the interface was anything importable that a downstream consumer used: assess a change against v8.x by that rule.
 
 A change to the MCP surface (the tools, resources and prompts a client discovers over the protocol: their names, parameters, schemas and payload shapes, and adding or removing any of them) is not breaking on its own, because the client re-discovers the surface on connect. It is breaking when a component keeps its shape but its previous behaviour is no longer reachable; an additive or dual-mode change is not.
 
@@ -70,8 +70,8 @@ Before you open a PR, and before every later push to its branch, pass every gate
 
 1. Tests: `uv run pytest -n logical -x -q`, on one pytest-xdist worker per logical CPU. Before running it beside another suite, read the temporary-directory note in `docs/contribute/index.md`.
 2. Lint: `uv run ruff check --fix .`, then `uv run ruff format .`, then `uv run ruff format --check .`, in that order.
-3. Types: `uv run mypy src/ tests/`.
-4. Patch coverage ≥ 80% on the lines the PR adds or changes: `uv run pytest -n logical --cov=src/markdown_vault_mcp --cov-report=term-missing`; the gate is a floor: cover each new or changed behaviour with a test that would fail if the behaviour broke (the `writing-tests` skill). Pass `--cov` the path form; a dotted module target (`--cov=markdown_vault_mcp.config`) aborts the whole session at conftest load.
+3. Types: `uv run mypy src/ packages/ tests/`.
+4. Patch coverage ≥ 80% on the lines the PR adds or changes: `uv run pytest -n logical --cov --cov-report=term-missing`; the gate is a floor: cover each new or changed behaviour with a test that would fail if the behaviour broke (the `writing-tests` skill). Bare `--cov` measures every package; to narrow it, pass the path form, because a dotted module target (`--cov=markdown_vault_mcp.config`) aborts the whole session at conftest load.
 5. Docs: `README.md` and `docs/**` reflect every user-facing change in the same commit (Documentation Discipline below).
 6. Manifest version lockstep: `server.json`, `.claude-plugin/plugin/.claude-plugin/plugin.json` and `.claude-plugin/plugin/.mcp.json` carry the same version, the latest stable release. A stable release PR stamps all three; when you touch one by hand, update all three.
 7. Structural quality (diff) passes: new or changed lines add no structural violation (complexity, too-many-*, security); pre-existing code is never blocked. Run `bash scripts/structural_gate.sh` before pushing. It runs `diff-quality --violations=ruff.check --options="--extend-select=C901,PLR0911,PLR0912,PLR0913,PLR0915,S" --fail-under=100` against the nearest of `origin/main`, `origin/release/*` and `origin/integration/*` (override with `STRUCTURAL_GATE_BASE`). For irreducible new code, add `# noqa: C901` (or the rule that fired) with a one-line justification.
@@ -95,9 +95,9 @@ A review from another workflow (a plan executor's reviewer, a code-review skill 
 - Before substantial work in an unfamiliar area, or before touching a flagged module, run the advisory audit:
 
   ```bash
-  uv run --with radon python -m radon cc -s -n C src/    # complexity hotspots (grade C+)
-  uv run --with radon python -m radon mi -s src/         # maintainability index
-  uv run --with vulture vulture src/                     # dead-code candidates
+  uv run --with radon python -m radon cc -s -n C src/ packages/    # complexity hotspots (grade C+)
+  uv run --with radon python -m radon mi -s src/ packages/         # maintainability index
+  uv run --with vulture vulture src/ packages/                     # dead-code candidates
   ```
 
   `vulture` over-reports on imported, decorated and framework-registered code; confirm each candidate before deleting it.

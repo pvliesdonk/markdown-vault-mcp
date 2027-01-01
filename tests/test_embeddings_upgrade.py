@@ -12,8 +12,8 @@ from typing import Any
 import numpy as np
 import pytest
 
-from markdown_vault_mcp.config_sections import VaultSettings
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from tests.fixtures.embedding_provider import CountingProvider
 from tests.fixtures.sidecar_v5_1.notes import NOTES
 
@@ -142,7 +142,7 @@ def test_the_upgrade_is_logged_once(
 def test_an_interrupted_upgrade_retries(
     tmp_path: Path, store: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from markdown_vault_mcp.indexing import embedding_reconciler
+    from markdown_vault_core.indexing import embedding_reconciler
 
     root = _released(tmp_path)
     expected = _sums(tmp_path)
@@ -251,8 +251,8 @@ def test_a_forced_rebuild_does_not_upgrade(
 
 @pytest.mark.medium
 def test_a_writer_never_reads_the_released_sidecar_in_place(tmp_path: Path) -> None:
-    from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
-    from markdown_vault_mcp.types import EmbeddingIdentity
+    from markdown_vault_core.stores.numpy_sidecar import NumpySidecarBackend
+    from markdown_vault_core.types import EmbeddingIdentity
 
     _released(tmp_path)
     identity = EmbeddingIdentity.of(CountingProvider(), "v1")

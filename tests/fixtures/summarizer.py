@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from unittest.mock import create_autospec
 
-from markdown_vault_mcp.summarizer import Summarizer
+from markdown_vault_core.summarizer import Summarizer
 
 if TYPE_CHECKING:
     from unittest.mock import Mock

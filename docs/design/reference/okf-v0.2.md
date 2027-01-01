@@ -61,7 +61,7 @@ months, not twelve.
 - Does not cover: Attested Computations (§10) and per-source credibility
   signals (`usage_count`, `usage_window`, §5.1) — nothing here reads them;
   the v0.3 proposal.
-- Depended on by: `src/markdown_vault_mcp/okf.py` (detection, annotations,
+- Depended on by: `packages/markdown-vault-core/src/markdown_vault_core/okf.py` (detection, annotations,
   filters, ranking weights, the audit, index/log builders, write stamps),
   `_okf_write.py` and `_okf_convention.py` (write-side stamping and log
   maintenance), `okf_bundle.py` (export), `_tools/reader.py` and
@@ -133,7 +133,7 @@ months, not twelve.
   person, `process:<id>` for an automated process; "producers MUST use
   [`human:`] for hand-authored or human-confirmed content" because
   consumers key trust off that prefix. [source: spec] (§7)
-  [pins: tests/test_okf_write_stamp.py::TestActorResolution::test_tool_actor_format, tests/test_okf_write_stamp.py::TestApplyOkfWriteStamp::test_human_actor_is_recorded_verbatim]
+  [pins: tests/test_okf_write_stamp.py::TestActorResolution::test_tool_actor_format, tests/test_okf_write_stamp.py::TestApplyOkfWriteStamp::test_human_actor_is_recorded_verbatim, tests/test_okf_write_stamp.py::TestOkfProducer::test_a_name_in_neither_form_is_refused]
 - The spec says nothing about a tier for a malformed `verified` entry.
   The server formerly promoted any mapping, including `{}`; #1444 follows
   the adopted north star instead, counting only usable actor/timestamp

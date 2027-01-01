@@ -15,9 +15,9 @@ from typing import TYPE_CHECKING, TypeVar
 
 import pytest
 
-from markdown_vault_mcp._fts_connection import SqliteConnectionRegistry
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core._fts_connection import SqliteConnectionRegistry
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.conftest import wait_for_writer_drain
 
 if TYPE_CHECKING:

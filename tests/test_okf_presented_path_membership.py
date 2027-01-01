@@ -14,10 +14,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
-from markdown_vault_mcp.okf_bundle import build_okf_bundle
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core.okf_bundle import build_okf_bundle
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -49,9 +48,8 @@ def vault(tmp_path: Path) -> Iterator[Vault]:
 
 @pytest.mark.medium
 def test_a_plain_named_link_is_a_member_by_its_presented_path(vault: Vault) -> None:
-    config = ProjectConfig(source_dir=vault.source_dir, okf_mode="on")
     names = zipfile.ZipFile(
-        io.BytesIO(build_okf_bundle(vault, config, folder="").data)
+        io.BytesIO(build_okf_bundle(vault, folder="").data)
     ).namelist()
     assert "sub/linked.md" in names
     assert not any(name.startswith(".obsidian/") for name in names)

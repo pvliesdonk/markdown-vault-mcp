@@ -38,7 +38,7 @@ sources:
 # OpenAI-compatible embedding responses
 
 This page records what the shared OpenAI-compatible transport
-(`_OpenAICompatEmbeddings` in `src/markdown_vault_mcp/providers.py`) can rely
+(`_OpenAICompatEmbeddings` in `packages/markdown-vault-core/src/markdown_vault_core/providers.py`) can rely
 on in an embeddings response, and how one vendor departs from the OpenAI
 shape. It covers the response only; the request shape and the fields strict
 vendors refuse are in `docs/design/design.md`, § `providers.py`.
@@ -50,7 +50,7 @@ vendors refuse are in `docs/design/design.md`, § `providers.py`.
   responses.
 - Does not cover: request fields, error bodies, token limits, other vendors'
   response quirks.
-- Depended on by: `src/markdown_vault_mcp/providers.py`
+- Depended on by: `packages/markdown-vault-core/src/markdown_vault_core/providers.py`
   (`_OpenAICompatEmbeddings.embed`), `docs/design/design.md` § `providers.py`
   ("Response order").
 

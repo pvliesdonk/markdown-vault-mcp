@@ -13,14 +13,14 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.utils.fs import (
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.utils.fs import (
     could_be_regular_file,
     is_directory,
     is_regular_file,
     path_exists,
 )
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.vault import Vault, VaultSettings
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -122,7 +122,7 @@ def test_history_validates_the_path_before_it_stats_it(
 ) -> None:
     from unittest.mock import MagicMock
 
-    from markdown_vault_mcp.managers.git_query import GitQueryManager
+    from markdown_vault_core.managers.git_query import GitQueryManager
 
     mgr = GitQueryManager(MagicMock(), absent_dir)
     with pytest.raises(InvalidRequestError):

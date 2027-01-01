@@ -1,17 +1,16 @@
-"""Tests for embedding providers in markdown_vault_mcp.providers."""
+"""Tests for embedding providers in markdown_vault_core.providers."""
 
 from __future__ import annotations
 
 import sys
 import types
-from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.providers import (
+from markdown_vault_core.providers import (
+    EmbeddingProviderSettings,
     FastEmbedProvider,
     OllamaProvider,
     OpenAIProvider,
@@ -96,17 +95,6 @@ def _install_fake_openai(
     mod.OpenAIError = OpenAIError  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "openai", mod)
     return captured
-
-
-def _config(**embedding_overrides: Any) -> ProjectConfig:
-    """Build a minimal ProjectConfig with optional flat embedding overrides.
-
-    Accepts the embeddings-section attribute names; ``provider`` maps to the
-    flat ``embedding_provider`` field, the rest keep their names.
-    """
-    if "provider" in embedding_overrides:
-        embedding_overrides["embedding_provider"] = embedding_overrides.pop("provider")
-    return ProjectConfig(source_dir=Path("/tmp/vault"), **embedding_overrides)
 
 
 @pytest.mark.small
@@ -410,12 +398,12 @@ class TestEmbedTimeout:
             provider.embed(["test"])
         assert mock_client.post.call_args[1]["timeout"] == 45.0
 
-    def test_get_embedding_provider_threads_config_timeout(
+    def test_get_embedding_provider_passes_the_timeout(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         captured = _install_fake_openai(monkeypatch, vectors=[[0.1, 0.2, 0.3]])
-        cfg = _config(provider="ollama", embed_timeout_s=77.0)
-        get_embedding_provider(cfg)
+        settings = EmbeddingProviderSettings(provider="ollama", timeout=77.0)
+        get_embedding_provider(settings)
         assert captured["timeout"] == 77.0
 
 
@@ -628,13 +616,13 @@ class TestGetEmbeddingProvider:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _install_fake_openai(monkeypatch)
-        cfg = _config(
+        settings = EmbeddingProviderSettings(
             provider="openai",
             openai_api_key="sk-test",
             openai_base_url="https://api.siliconflow.cn/v1",
-            openai_embedding_model="BAAI/bge-m3",
+            openai_model="BAAI/bge-m3",
         )
-        provider = get_embedding_provider(cfg)
+        provider = get_embedding_provider(settings)
         assert isinstance(provider, OpenAIProvider)
         assert provider.model_name == "BAAI/bge-m3"
 
@@ -642,12 +630,12 @@ class TestGetEmbeddingProvider:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _install_fake_openai(monkeypatch)
-        cfg = _config(
+        settings = EmbeddingProviderSettings(
             provider="voyage",
             voyage_api_key="pa-test",
             voyage_model="voyage-4-lite",
         )
-        provider = get_embedding_provider(cfg)
+        provider = get_embedding_provider(settings)
         assert isinstance(provider, VoyageProvider)
         assert provider.model_name == "voyage-4-lite"
 
@@ -657,63 +645,72 @@ class TestGetEmbeddingProvider:
         """A missing VOYAGE_API_KEY fails fast instead of embedding anonymously."""
         _install_fake_openai(monkeypatch)
         with pytest.raises(RuntimeError, match="VOYAGE_API_KEY"):
-            get_embedding_provider(_config(provider="voyage"))
+            get_embedding_provider(EmbeddingProviderSettings(provider="voyage"))
 
     def test_voyage_key_alone_does_not_autodetect(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Voyage is opt-in: a stray VOYAGE_API_KEY never takes over the index."""
         _install_fake_openai(monkeypatch)
-        cfg = _config(voyage_api_key="pa-test")
+        settings = EmbeddingProviderSettings(voyage_api_key="pa-test")
         probe_client = self._ollama_mock_client(reachable=True)
         with patch("httpx.Client", return_value=probe_client):
-            provider = get_embedding_provider(cfg)
+            provider = get_embedding_provider(settings)
         assert isinstance(provider, OllamaProvider)
 
     def test_explicit_ollama_returns_ollama_provider(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _install_fake_openai(monkeypatch)
-        cfg = _config(provider="ollama")
-        provider = get_embedding_provider(cfg)
+        settings = EmbeddingProviderSettings(provider="ollama")
+        provider = get_embedding_provider(settings)
         assert isinstance(provider, OllamaProvider)
 
     def test_explicit_fastembed_returns_fastembed_provider(self) -> None:
-        cfg = _config(provider="fastembed")
+        settings = EmbeddingProviderSettings(provider="fastembed")
         module = MagicMock()
         module.TextEmbedding.return_value = MagicMock(embed=lambda *_: [])
         with patch.dict("sys.modules", {"fastembed": module}):
-            provider = get_embedding_provider(cfg)
+            provider = get_embedding_provider(settings)
         assert isinstance(provider, FastEmbedProvider)
 
     def test_explicit_unknown_raises_configuration_error(self) -> None:
-        from markdown_vault_mcp.exceptions import ConfigurationError
+        from markdown_vault_core.exceptions import ConfigurationError
 
-        cfg = _config(provider="unknown_value")
+        settings = EmbeddingProviderSettings(provider="unknown_value")
         with pytest.raises(
             ConfigurationError,
             match="Valid values: 'openai', 'voyage', 'ollama', 'fastembed'",
         ):
-            get_embedding_provider(cfg)
+            get_embedding_provider(settings)
 
     def test_autodetect_openai_key_present(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _install_fake_openai(monkeypatch)
-        cfg = _config(openai_api_key="sk-autodetect")
-        provider = get_embedding_provider(cfg)
+        settings = EmbeddingProviderSettings(openai_api_key="sk-autodetect")
+        provider = get_embedding_provider(settings)
         assert isinstance(provider, OpenAIProvider)
+
+    def test_without_settings_a_provider_is_detected(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _install_fake_openai(monkeypatch)
+        probe_client = self._ollama_mock_client(reachable=True)
+        with patch("httpx.Client", return_value=probe_client):
+            provider = get_embedding_provider()
+        assert isinstance(provider, OllamaProvider)
 
     def test_autodetect_ollama_reachable(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _install_fake_openai(monkeypatch)
-        cfg = _config()
+        settings = EmbeddingProviderSettings()
         probe_client = self._ollama_mock_client(reachable=True)
         with patch("httpx.Client", return_value=probe_client):
-            provider = get_embedding_provider(cfg)
+            provider = get_embedding_provider(settings)
         assert isinstance(provider, OllamaProvider)
 
     def test_autodetect_fastembed_fallback(self) -> None:
-        cfg = _config()
+        settings = EmbeddingProviderSettings()
 
         probe_client = MagicMock()
         probe_client.__enter__ = lambda _: probe_client
@@ -727,11 +724,11 @@ class TestGetEmbeddingProvider:
             patch("httpx.Client", return_value=probe_client),
             patch.dict("sys.modules", {"fastembed": module}),
         ):
-            provider = get_embedding_provider(cfg)
+            provider = get_embedding_provider(settings)
         assert isinstance(provider, FastEmbedProvider)
 
     def test_autodetect_no_providers_raises_runtime_error(self) -> None:
-        cfg = _config()
+        settings = EmbeddingProviderSettings()
 
         probe_client = MagicMock()
         probe_client.__enter__ = lambda _: probe_client
@@ -752,12 +749,12 @@ class TestGetEmbeddingProvider:
             patch("builtins.__import__", side_effect=fake_import),
             pytest.raises(RuntimeError, match="No embedding provider"),
         ):
-            get_embedding_provider(cfg)
+            get_embedding_provider(settings)
 
 
 @pytest.mark.small
 def test_embedding_provider_requires_context_length():
-    from markdown_vault_mcp.providers import EmbeddingProvider
+    from markdown_vault_core.providers import EmbeddingProvider
 
     assert "context_length" in EmbeddingProvider.__abstractmethods__
 
@@ -772,14 +769,14 @@ class TestAsymmetricEmbeddingSurface:
         This is the compatibility claim for downstream subclasses: adding the
         query door must not make an existing implementation abstract.
         """
-        from markdown_vault_mcp.providers import EmbeddingProvider
+        from markdown_vault_core.providers import EmbeddingProvider
 
         assert "embed_query" not in EmbeddingProvider.__abstractmethods__
         assert "provider_variant" not in EmbeddingProvider.__abstractmethods__
 
     def test_default_embed_query_delegates_to_embed(self) -> None:
         """A provider with no query/document distinction embeds both sides alike."""
-        from markdown_vault_mcp.providers import EmbeddingProvider
+        from markdown_vault_core.providers import EmbeddingProvider
 
         class _Symmetric(EmbeddingProvider):
             def __init__(self) -> None:
@@ -839,7 +836,7 @@ class TestAsymmetricEmbeddingSurface:
 
 @pytest.mark.small
 def test_ollama_context_length_parses_api_show(monkeypatch):
-    from markdown_vault_mcp.providers import OllamaProvider
+    from markdown_vault_core.providers import OllamaProvider
 
     class _Resp:
         status_code = 200
@@ -877,7 +874,7 @@ def test_ollama_context_length_none_on_network_error(monkeypatch, err_kind):
     """An unreachable/slow Ollama (httpx errors, NOT OSError) returns None."""
     import httpx
 
-    from markdown_vault_mcp.providers import OllamaProvider
+    from markdown_vault_core.providers import OllamaProvider
 
     exc = (
         httpx.ConnectError("down")
@@ -904,7 +901,7 @@ def test_ollama_context_length_none_on_network_error(monkeypatch, err_kind):
 @pytest.mark.small
 def test_ollama_context_length_none_on_malformed_body(monkeypatch):
     """A 200 with a non-JSON body (JSONDecodeError = ValueError) returns None."""
-    from markdown_vault_mcp.providers import OllamaProvider
+    from markdown_vault_core.providers import OllamaProvider
 
     class _Resp:
         status_code = 200
@@ -931,7 +928,7 @@ def test_ollama_context_length_none_on_malformed_body(monkeypatch):
 @pytest.mark.small
 def test_ollama_context_length_none_on_non_200(monkeypatch):
     """A non-200 /api/show (e.g. model not pulled) returns None."""
-    from markdown_vault_mcp.providers import OllamaProvider
+    from markdown_vault_core.providers import OllamaProvider
 
     class _Resp:
         status_code = 404
@@ -958,7 +955,7 @@ def test_ollama_context_length_none_on_non_200(monkeypatch):
 @pytest.mark.small
 def test_ollama_context_length_none_when_field_absent(monkeypatch):
     """A 200 whose model_info carries no *.context_length key returns None."""
-    from markdown_vault_mcp.providers import OllamaProvider
+    from markdown_vault_core.providers import OllamaProvider
 
     class _Resp:
         status_code = 200
@@ -995,7 +992,7 @@ def test_ollama_context_length_none_when_field_absent(monkeypatch):
 def test_ollama_context_length_none_on_non_dict_body(monkeypatch, body):
     """A non-object body OR a non-object model_info returns None, not an
     uncaught AttributeError from .get()/.items()."""
-    from markdown_vault_mcp.providers import OllamaProvider
+    from markdown_vault_core.providers import OllamaProvider
 
     class _Resp:
         status_code = 200
@@ -1021,7 +1018,7 @@ def test_ollama_context_length_none_on_non_dict_body(monkeypatch, body):
 
 @pytest.mark.small
 def test_fastembed_context_length_table():
-    from markdown_vault_mcp.providers import FastEmbedProvider
+    from markdown_vault_core.providers import FastEmbedProvider
 
     p = FastEmbedProvider.__new__(FastEmbedProvider)
     p._model_name = "nomic-ai/nomic-embed-text-v1.5"
@@ -1034,7 +1031,7 @@ def test_fastembed_context_length_table():
 
 @pytest.mark.small
 def test_openai_context_length_table():
-    from markdown_vault_mcp.providers import OpenAIProvider
+    from markdown_vault_core.providers import OpenAIProvider
 
     p = OpenAIProvider.__new__(OpenAIProvider)
     p._model = "text-embedding-3-small"
@@ -1045,7 +1042,7 @@ def test_openai_context_length_table():
 
 @pytest.mark.small
 def test_voyage_context_length_table():
-    from markdown_vault_mcp.providers import VoyageProvider
+    from markdown_vault_core.providers import VoyageProvider
 
     p = VoyageProvider.__new__(VoyageProvider)
     p._model = "voyage-4"

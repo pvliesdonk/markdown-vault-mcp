@@ -15,10 +15,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.git._engine import EngineCommandError
-from markdown_vault_mcp.git.health import SyncHealthTracker
-from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.git.types import (
+from markdown_vault_core.git._engine import EngineCommandError
+from markdown_vault_core.git.health import SyncHealthTracker
+from markdown_vault_core.git.strategy import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git.types import (
     PULL_OUTCOME_NOT_COMBINED,
     PULL_OUTCOME_REMOTE_UNREACHABLE,
     PULL_OUTCOME_UNRELATED_HISTORY,
@@ -205,7 +205,7 @@ class TestTransitionLogging:
         """The transition is the event an operator needs to catch."""
         tracker = SyncHealthTracker()
 
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git.health"):
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_core.git.health"):
             tracker.push_failed(PUSH_OUTCOME_FAILED)
 
         errors = [r for r in caplog.records if r.levelno == logging.ERROR]
@@ -220,7 +220,7 @@ class TestTransitionLogging:
         tracker.push_failed(PUSH_OUTCOME_FAILED)
         caplog.clear()
 
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git.health"):
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_core.git.health"):
             tracker.push_failed(PUSH_OUTCOME_FAILED)
             tracker.push_failed(PUSH_OUTCOME_REMOTE_HAS_NEWER)
 
@@ -232,7 +232,7 @@ class TestTransitionLogging:
         tracker.push_failed(PUSH_OUTCOME_FAILED)
         caplog.clear()
 
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git.health"):
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_core.git.health"):
             tracker.push_succeeded()
 
         infos = [r for r in caplog.records if r.levelno == logging.INFO]
@@ -245,7 +245,7 @@ class TestTransitionLogging:
         """Every successful push must not narrate itself."""
         tracker = SyncHealthTracker()
 
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git.health"):
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_core.git.health"):
             tracker.push_succeeded()
             tracker.pull_succeeded()
 
@@ -451,7 +451,7 @@ class TestStrategyRecordsPullOutcomes:
             repo_path=git_repo_pair.local_path,
         )
 
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_core.git"):
             result = strategy.force_pull()
 
         assert result.outcome == PULL_OUTCOME_NOT_COMBINED
@@ -660,7 +660,7 @@ class TestPushFailureIsDiagnosable:
         scheduler = scheduler_over(self._engine(), SyncHealthTracker())
         scheduler.schedule_push()
 
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_core.git"):
             scheduler.flush()
 
         (line,) = _lines(caplog, "git_push_failed")
@@ -680,7 +680,7 @@ class TestPushFailureIsDiagnosable:
         scheduler = scheduler_over(self._engine(), SyncHealthTracker())
         scheduler.schedule_push()
 
-        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.WARNING, logger="markdown_vault_core.git"):
             for _ in range(3):
                 scheduler.flush()
 
@@ -694,7 +694,7 @@ class TestPushFailureIsDiagnosable:
         scheduler = scheduler_over(self._engine(), SyncHealthTracker())
         scheduler.schedule_push()
 
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_core.git"):
             scheduler.do_push_safe(retry=True)
 
         (line,) = _lines(caplog, "git_push_failed")
@@ -705,7 +705,7 @@ class TestPushFailureIsDiagnosable:
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         """Git's stderr spans lines and pads them; a key=value line cannot."""
-        with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.ERROR, logger="markdown_vault_core.git"):
             SyncHealthTracker().push_failed(PUSH_OUTCOME_FAILED, self._STDERR)
 
         (line,) = _lines(caplog, "git_remote_unsynced")
@@ -716,7 +716,7 @@ class TestPushFailureIsDiagnosable:
         self, caplog: pytest.LogCaptureFixture, detail: str | None
     ) -> None:
         """A caller with nothing to quote still produces a readable line."""
-        with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.ERROR, logger="markdown_vault_core.git"):
             SyncHealthTracker().push_failed(PUSH_OUTCOME_FAILED, detail)
 
         (line,) = _lines(caplog, "git_remote_unsynced")
@@ -729,7 +729,7 @@ class TestPushFailureIsDiagnosable:
         scheduler = scheduler_over(self._engine(OSError()), SyncHealthTracker())
         scheduler.schedule_push()
 
-        with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.ERROR, logger="markdown_vault_core.git"):
             scheduler.flush()
 
         (line,) = _lines(caplog, "git_remote_unsynced")
@@ -742,7 +742,7 @@ class TestPushFailureIsDiagnosable:
         scheduler = scheduler_over(self._engine(OSError("boom")), SyncHealthTracker())
         scheduler.schedule_push()
 
-        with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.ERROR, logger="markdown_vault_core.git"):
             scheduler.flush()
 
         (line,) = [r for r in caplog.records if r.msg == "git_push_unexpected_error"]
@@ -755,7 +755,7 @@ class TestPushFailureIsDiagnosable:
         """On a restart with unpushed commits, nothing was logged at INFO."""
         scheduler = scheduler_over(self._engine(), SyncHealthTracker())
 
-        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.WARNING, logger="markdown_vault_core.git"):
             scheduler.push_if_unpushed()
 
         (line,) = _lines(caplog, "git_startup_push_failed")
@@ -782,7 +782,7 @@ class TestPushFailureKeepsTheToken:
         scheduler = scheduler_over(engine, SyncHealthTracker(), token=secret)
         scheduler.schedule_push()
 
-        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.WARNING, logger="markdown_vault_core.git"):
             scheduler.flush()
 
         for event in ("git_push_failed", "git_remote_unsynced"):
@@ -799,7 +799,7 @@ class TestPushFailureKeepsTheToken:
         engine.publish_failure = _rejected(f"fatal: refused, token={secret}")
         scheduler = scheduler_over(engine, SyncHealthTracker(), token=secret)
 
-        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.WARNING, logger="markdown_vault_core.git"):
             scheduler.push_if_unpushed()
 
         for event in ("git_startup_push_failed", "git_remote_unsynced"):
@@ -823,7 +823,7 @@ class TestPullFailureIsDiagnosable:
         """``pull_failed`` carries what git said, as ``push_failed`` does."""
         tracker = SyncHealthTracker()
         stderr = "The pre-rebase hook refused to rebase.   \nhook says no"
-        with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.ERROR, logger="markdown_vault_core.git"):
             tracker.pull_failed(PULL_OUTCOME_NOT_COMBINED, stderr)
 
         line = next(r for r in caplog.records if "git_remote_unsynced" in r.message)
@@ -839,7 +839,7 @@ class TestPullFailureIsDiagnosable:
     ) -> None:
         """Outcomes that quote nothing still produce a readable line."""
         tracker = SyncHealthTracker()
-        with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.ERROR, logger="markdown_vault_core.git"):
             tracker.pull_failed(PULL_OUTCOME_NOT_COMBINED)
 
         line = next(r for r in caplog.records if "git_remote_unsynced" in r.message)
@@ -863,7 +863,7 @@ class TestPullFailureIsDiagnosable:
         strategy = exchanging_store(engine)
         strategy.sync_once(engine.root)
 
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_core.git"):
             caplog.clear()
             strategy.sync_once(engine.root, timer_driven=timer_driven)
 

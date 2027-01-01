@@ -9,11 +9,11 @@ from unittest.mock import Mock
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.query_types import NoteQuery, PathQuery
-from markdown_vault_mcp.scanner import parse_note_content
-from markdown_vault_mcp.types import ListedNote
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.query_types import NoteQuery, PathQuery
+from markdown_vault_core.scanner import parse_note_content
+from markdown_vault_core.types import ListedNote
 from tests.conftest import _parse_tool_data, wait_for_mcp_writer_drain
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.okf import stub_detector
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from markdown_vault_mcp.managers.search import SearchManager
+    from markdown_vault_core.managers.search import SearchManager
 
 
 @pytest.mark.medium

@@ -16,16 +16,16 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     DocumentNotFoundError,
     DocumentUnreadableError,
     InvalidRequestError,
     NoteTooLargeError,
     VaultUnavailableError,
 )
-from markdown_vault_mcp.okf_navigation import synthesize_navigation
-from markdown_vault_mcp.types import ListedNote, NavigationEntry
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.okf_navigation import synthesize_navigation
+from markdown_vault_core.types import ListedNote, NavigationEntry
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.conftest import _parse_tool_data, wait_for_mcp_writer_drain
 from tests.server_factory import make_server
 
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from markdown_vault_mcp.types import ContentListing
+    from markdown_vault_core.types import ContentListing
 
 _AUTHORED = "# Guides\n\nStart with [the tour](/guides/tour.md).\n"
 _FILES: dict[str, str | bytes] = {

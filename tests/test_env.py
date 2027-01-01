@@ -6,8 +6,8 @@ import logging
 
 import pytest
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp._env import env, env_float, env_int, parse_bool, parse_list
-from markdown_vault_mcp.exceptions import ConfigurationError
 
 
 @pytest.mark.small

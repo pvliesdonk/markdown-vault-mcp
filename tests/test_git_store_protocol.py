@@ -7,27 +7,23 @@ from pathlib import Path
 
 import pytest
 
-from markdown_vault_mcp._commit_scope import bound_commit_scope
-from markdown_vault_mcp._identity import Principal, bound_principal
-from markdown_vault_mcp.git import VersionedStore, Versioner
-from markdown_vault_mcp.write_callback import WriteCallbackDispatcher
+from markdown_vault_core._identity import Principal, bound_principal
+from markdown_vault_core.git import VersionedStore, Versioner
+from markdown_vault_core.write_callback import WriteCallbackDispatcher
 from tests.fixtures import declared_store
 from tests.fixtures.declared_store import DeclaredStore, PerWriteStore
 from tests.fixtures.mypy_probe import type_check
 
-_WHO = Principal(
-    subject="u1", display_name="Ada", email="ada@example.com", kind="human"
-)
+_WHO = Principal(display_name="Ada", email="ada@example.com")
 
 
 def _one_tool_call(store: VersionedStore) -> None:
     """Fire a write and a rename under one commit scope, then drain."""
     dispatcher = WriteCallbackDispatcher(store)
     try:
-        with bound_principal(_WHO), bound_commit_scope("rename") as scope:
+        with bound_principal(_WHO), dispatcher.group("rename"):
             dispatcher.fire(Path("/v/a.md"), "a", "write", written_bytes=b"a")
             dispatcher.fire(Path("/v/c.md"), "", "rename", Path("/v/b.md"))
-            dispatcher.end_scope(scope)
         assert dispatcher.drain(timeout=10.0)
     finally:
         dispatcher.close()
@@ -136,7 +132,7 @@ class TestBatchingIsOnTheProtocol:
 
 
 _ASSIGNMENTS = """
-from markdown_vault_mcp.git import GitWriteStrategy, VersionedStore
+from markdown_vault_core.git import GitWriteStrategy, VersionedStore
 
 _declared: VersionedStore = DeclaredStore()
 _per_write: VersionedStore = PerWriteStore()

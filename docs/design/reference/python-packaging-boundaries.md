@@ -223,6 +223,17 @@ uv workspaces, for exact pins between members:
   `uv build`, 2026-12-30]
   [pins: tests/test_distributions.py::test_the_projects_agree_with_the_list]
 
+A pre-release that only another package requires, with `==`:
+
+- uv before 0.12 refuses it once the required package also has a stable
+  release: "pre-releases weren't enabled". Naming the package at that version
+  in the request as well makes it resolve. uv 0.12.0 and later, and pip,
+  accept it without that. [observed: a server 2.0.0rc1 that requires a library
+  ==2.0.0rc1, the library also at 1.0.0, `uv pip compile` with uv 0.5.0, 0.8.0,
+  0.9.0, 0.11.0, 0.12.0, 0.13.0 and 0.14.0, and `pip install --dry-run`,
+  2026-12-31]
+  [pins: tests/test_packaging_mcpb.py::test_the_bundle_names_every_distribution]
+
 ### Install footprints measured for #1473
 
 Measured with `uv pip install` into fresh venvs, Python 3.14, uv 0.12.24, on

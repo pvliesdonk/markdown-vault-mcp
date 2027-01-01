@@ -21,11 +21,11 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from markdown_vault_mcp.config_sections import VaultSettings
-from markdown_vault_mcp.exceptions import SubmodulePathError
-from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.git.submodules import SubmoduleGuard
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core.exceptions import SubmodulePathError
+from markdown_vault_core.git.strategy import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git.submodules import SubmoduleGuard
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from tests.fixtures.git import (
     make_nested_repository,
     make_superproject,
@@ -110,7 +110,7 @@ def test_a_vault_without_a_repository_refuses_nothing(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     guard = SubmoduleGuard(tmp_path)
-    with caplog.at_level(logging.INFO, logger="markdown_vault_mcp.git.submodules"):
+    with caplog.at_level(logging.INFO, logger="markdown_vault_core.git.submodules"):
         assert guard.submodule_of(tmp_path / "sub" / "note.md") is None
         assert guard.submodule_of(tmp_path / "sub" / "note.md") is None
     assert [r.msg.split()[0] for r in caplog.records] == ["submodule_guard_inactive"]
@@ -136,7 +136,7 @@ def test_an_unchanged_index_is_not_listed_again(
             listings.append(None)
         return real(args, **kw)
 
-    monkeypatch.setattr("markdown_vault_mcp.git._cli_engine.subprocess.run", counting)
+    monkeypatch.setattr("markdown_vault_core.git._cli_engine.subprocess.run", counting)
     for _ in range(3):
         guard.submodule_of(source / "sub" / "note.md")
     assert len(listings) == 1
@@ -154,7 +154,7 @@ def test_a_first_listing_that_fails_refuses_nothing(
             raise subprocess.CalledProcessError(128, args, stderr="fatal: broken")
         return real(args, **kw)
 
-    monkeypatch.setattr("markdown_vault_mcp.git._cli_engine.subprocess.run", failing)
+    monkeypatch.setattr("markdown_vault_core.git._cli_engine.subprocess.run", failing)
     guard = SubmoduleGuard(source)
     assert guard.submodule_of(source / "sub" / "note.md") is None
 
@@ -174,10 +174,10 @@ def test_a_failed_listing_keeps_the_last_one_and_warns(
             raise subprocess.CalledProcessError(128, args, stderr="fatal: broken")
         return real(args, **kw)
 
-    monkeypatch.setattr("markdown_vault_mcp.git._cli_engine.subprocess.run", failing)
+    monkeypatch.setattr("markdown_vault_core.git._cli_engine.subprocess.run", failing)
     (source / "top.md").write_text("# Changed\n")
     _git(source, "add", "top.md")  # a new index, so it is read again
-    with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git.submodules"):
+    with caplog.at_level(logging.WARNING, logger="markdown_vault_core.git.submodules"):
         assert guard.submodule_of(source / "sub" / "note.md") == ("sub", True)
     assert [r.msg.split()[0] for r in caplog.records] == ["submodule_list_failed"]
     # The engine's own account of the failure, not the process error's (#2748).
@@ -193,7 +193,7 @@ def test_a_failed_listing_keeps_the_last_one_and_warns(
             listings.append(None)
         return real(args, **kw)
 
-    monkeypatch.setattr("markdown_vault_mcp.git._cli_engine.subprocess.run", counting)
+    monkeypatch.setattr("markdown_vault_core.git._cli_engine.subprocess.run", counting)
     # The failure was not cached: the unchanged index is listed again, once.
     assert guard.submodule_of(source / "sub" / "note.md") == ("sub", True)
     guard.submodule_of(source / "sub" / "note.md")
@@ -213,9 +213,11 @@ def test_an_index_git_will_not_name_is_listed_on_every_call(
             raise subprocess.CalledProcessError(128, args)
         return real(args, **kw)
 
-    monkeypatch.setattr("markdown_vault_mcp.git._cli_engine.subprocess.run", no_git_dir)
+    monkeypatch.setattr(
+        "markdown_vault_core.git._cli_engine.subprocess.run", no_git_dir
+    )
     guard = SubmoduleGuard(source)
-    with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git.submodules"):
+    with caplog.at_level(logging.WARNING, logger="markdown_vault_core.git.submodules"):
         assert guard.submodule_of(source / "sub" / "note.md") == ("sub", True)
     assert [r.msg.split()[0] for r in caplog.records] == ["submodule_index_unknown"]
     assert caplog.records[0].getMessage() == (
@@ -328,7 +330,7 @@ def test_inside_only_refusal_does_not_walk_descendants(
     def unexpected(*_args: Any, **_kw: Any) -> Any:
         pytest.fail("inside-only queries must not inspect unrelated descendants")
 
-    monkeypatch.setattr("markdown_vault_mcp.git.submodules.os.walk", unexpected)
+    monkeypatch.setattr("markdown_vault_core.git.submodules.os.walk", unexpected)
     guard.refuse(source / "b", "new_dir", "b", holding=False)
 
 
@@ -466,7 +468,7 @@ def test_marker_discovery_survives_a_failed_index_listing(
             raise subprocess.CalledProcessError(128, args)
         return real(args, **kw)
 
-    monkeypatch.setattr("markdown_vault_mcp.git._cli_engine.subprocess.run", failing)
+    monkeypatch.setattr("markdown_vault_core.git._cli_engine.subprocess.run", failing)
     assert SubmoduleGuard(source).submodule_of(source / "sub/note.md") == ("sub", True)
 
 
@@ -480,8 +482,10 @@ def test_file_queries_do_not_walk_or_discover_git_without_a_marker(
     def unexpected(*_args: Any, **_kw: Any) -> Any:
         pytest.fail("ordinary file queries must use only ancestor stats")
 
-    monkeypatch.setattr("markdown_vault_mcp.git.submodules.os.walk", unexpected)
-    monkeypatch.setattr("markdown_vault_mcp.git._cli_engine.subprocess.run", unexpected)
+    monkeypatch.setattr("markdown_vault_core.git.submodules.os.walk", unexpected)
+    monkeypatch.setattr(
+        "markdown_vault_core.git._cli_engine.subprocess.run", unexpected
+    )
     assert guard.submodule_of(source / "top.md") is None
     assert guard.submodule_of(source / "ordinary/deep/n.md") is None
 
@@ -499,7 +503,7 @@ def test_holder_discovery_stops_before_entering_a_repository(
             visited.append(Path(entry[0]))
             yield entry
 
-    monkeypatch.setattr("markdown_vault_mcp.git.submodules.os.walk", walking)
+    monkeypatch.setattr("markdown_vault_core.git.submodules.os.walk", walking)
     assert SubmoduleGuard(source).submodule_of(source / "holder") == (
         "holder/nested",
         False,
@@ -523,7 +527,7 @@ def test_holder_walk_is_bounded_and_prunes_metadata_and_symlinks(
             visited.append(Path(entry[0]))
             yield entry
 
-    monkeypatch.setattr("markdown_vault_mcp.git.submodules.os.walk", walking)
+    monkeypatch.setattr("markdown_vault_core.git.submodules.os.walk", walking)
     assert SubmoduleGuard(source).submodule_of(holder) is None
     assert visited == [holder]
 
@@ -550,7 +554,7 @@ def test_denied_boundary_inspection_is_a_fault(
     if fault == "stat":
         monkeypatch.setattr(Path, "stat", denied_stat)
     else:
-        monkeypatch.setattr("markdown_vault_mcp.git.submodules.os.walk", denied_walk)
+        monkeypatch.setattr("markdown_vault_core.git.submodules.os.walk", denied_walk)
     with pytest.raises(PermissionError):
         guard.submodule_of(holder)
 
@@ -770,7 +774,7 @@ def test_candidate_inspection_fault_prevents_mutation(
         _inject_gitfile_read_fault(monkeypatch, nested / ".git")
     else:
         monkeypatch.setattr(
-            "markdown_vault_mcp.git._cli_engine.subprocess.run", missing_git
+            "markdown_vault_core.git._cli_engine.subprocess.run", missing_git
         )
     with pytest.raises(OSError):
         if vault is not None:
@@ -900,7 +904,7 @@ def test_move_destination_does_not_inspect_unrelated_private_subtree(
             kw["onerror"](PermissionError(errno.EACCES, "denied", str(private)))
         yield from real_walk(root, **kw)
 
-    monkeypatch.setattr("markdown_vault_mcp.git.submodules.os.walk", walking)
+    monkeypatch.setattr("markdown_vault_core.git.submodules.os.walk", walking)
     vault.writer.move_folder("a", "b")
     assert not vault._doc_mgr.in_submodule("b")
     assert (source / "b/x.md").read_text() == "# Move\n"
@@ -944,7 +948,7 @@ def test_a_backlink_inside_the_submodule_is_reported_not_rewritten(
     (source / "folder" / "x.md").write_text("# X\n")
     vault = vault_of(source)
     before = (source / "sub" / "note.md").read_bytes()
-    with caplog.at_level(logging.INFO, logger="markdown_vault_mcp.managers.document"):
+    with caplog.at_level(logging.INFO, logger="markdown_vault_core.managers.document"):
         result = vault.writer.move_folder("folder", "moved")
     assert result.failed_links == ["sub/note.md"]
     assert (source / "sub" / "note.md").read_bytes() == before
@@ -1085,7 +1089,7 @@ def test_converting_links_leaves_submodule_notes_alone(
     vault = vault_of(source)
     before = (source / "sub" / "note.md").read_bytes()
     with caplog.at_level(
-        logging.INFO, logger="markdown_vault_mcp.managers.okf_migrate"
+        logging.INFO, logger="markdown_vault_core.managers.okf_migrate"
     ):
         result = vault.writer.okf_convert_links()
     skipped = [r for r in caplog.records if r.msg.startswith("okf_convert_links_")]
@@ -1133,7 +1137,7 @@ def test_links_hint_logs_failed_protection_check(
         raise OSError(errno.EIO, "synthetic")
 
     monkeypatch.setattr(manager, "in_submodule", failing)
-    caplog.set_level(logging.DEBUG, logger="markdown_vault_mcp.managers.document")
+    caplog.set_level(logging.DEBUG, logger="markdown_vault_core.managers.document")
     assert manager._submodule_links_hint(["sub/note.md"]) is None
     assert any(
         r.getMessage().startswith("submodule_hint_check_failed path=sub/note.md")

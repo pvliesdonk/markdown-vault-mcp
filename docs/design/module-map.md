@@ -1,28 +1,28 @@
 # Module map
 
-Every file under `src/markdown_vault_mcp/`, one line each, with what it owns.
+Every Python file of each package this repository publishes, one line each, with
+what it owns.
 This is the "where does X live" lookup: read it before adding a module, and
 before assuming a responsibility has no home yet.
 
 Two neighbours cover different ground. [`design.md`](design.md)'s **Module
-Design** section explains a handful of modules in depth — why the package root
-is empty, why `vault.py` is a thin composition root — and is the authoritative
+Design** section explains a handful of modules in depth — why a package root
+loads nothing, why `vault.py` is a thin composition root — and is the authoritative
 specification. This file is the complete index, at one line of detail.
 
-`tests/test_module_map.py` asserts the paths below match `src/` exactly, in
+`tests/test_module_map.py` asserts the paths below match the source exactly, in
 both directions, so a new module cannot land unlisted and a deleted one cannot
 linger. The annotations are not machine-checked; they are the point of the
 file, and keeping them true is part of the change that moves the code.
 
 ```
-src/markdown_vault_mcp/
-  __init__.py        -- minimal template-skeleton root (docstring + __version__); import from submodules, not the root (#665, #903)
+packages/markdown-vault-core/src/markdown_vault_core/
+  __init__.py        -- the library's supported names (`__all__`), each imported from its module on first use (#1436)
   utils/
     __init__.py        -- shared path-traversal guard (resolve_inside + validate_path variants) + attachment/exclusion helpers re-exported for managers and facets (#876)
     text.py            -- text normalization, position mapping, fuzzy matching
     text_edit.py       -- the text rules of an edit: check_edit_target refuses arguments that name no text, edit_text replaces a line range or the one match of old_text (#2865)
     links.py           -- link target computation and replacement; decode_link_target/decode_markdown_destination read a destination, build_plain_destination/encode_uri_path/encode_plain_destination/escape_link_text write one (#1494, #1513, #2417); find_bracket_span/iter_bracket_links/iter_inline_links live here, not in scanner.py, so the index and the rewrite agree on which links exist and where each destination starts (#1521, #1526); iter_bracket_links holds CommonMark's delimiter stack for both link families, each passing only its own test for what must follow a closed span (#1528) — the reference family's is a closure over the definition table, because its ladder resolves against it (#1531); inline_link_follows is that ladder's rung zero, asking whether an inline link *closed* on a span rather than whether it yielded a target, since §6.3 gives the inline form precedence and the shortcut rung resolves on text alone
-    serialization.py   -- toc_payload: TocEntry/SubtreeToc → JSON-able dicts
     content_kind.py    -- is_note/has_md_suffix/artifact_suffix/is_allowed_artifact(_suffix): single owner of the note-vs-artifact boundary + the registry of the three '.md' axes (#1235); names_attachment/canonical_attachment_extensions: whether a link *target* names an attachment, and the allowlist's provenance rendering (#1333)
     fs.py              -- filesystem traversal helpers: symlink-aware iteration, directory pruning (#508, #835)
     fts.py             -- fts_row_to_note_info: FTS row → NoteInfo conversion shared across managers
@@ -35,7 +35,7 @@ src/markdown_vault_mcp/
     search.py          -- SearchManager: keyword/semantic/hybrid search, list, context, stats
     index.py           -- IndexManager: build_index, reindex, dirty-path FTS refresh; delegates embeddings to the composed EmbeddingsManager (#1157)
     embeddings.py      -- EmbeddingsManager: vector lifecycle — cold build, convergence, inline embed, deferred flush, status (#1157); internal collaborator, not re-exported
-    embedding_import.py -- import_embeddings: `embeddings import` from another store — source resolution (DSN from the environment only), the refusals in order, the dry-run count, ImportReport/ImportRefused (#1505)
+    embedding_import.py -- import_embeddings: `embeddings import` from another store — builds and closes its own vault; source resolution, the refusals in order, the dry-run count, EmbeddingSource/EmbeddingImportReport/EmbeddingImportRefused (#1505, #3200)
     document.py        -- DocumentManager: note CRUD, backlinks, delete/rename/move orchestration; artifact CRUD delegated to ArtifactStore (#1235)
     artifacts.py       -- ArtifactStore: validate/size/read/read_bytes/write/unlink/move for non-.md artifacts over the file layer and the manager's shared lock + notifier (#1235); internal collaborator, not re-exported
     _write_notifier.py -- WriteNotifier: single owner of write-callback dispatch shape incl. the old_path opt-in probe (#894, #1235) and the written-bytes one (#2726)
@@ -95,10 +95,10 @@ src/markdown_vault_mcp/
     submodules.py      -- SubmoduleGuard: which paths lie in or hold a submodule (cached index gitlinks) or nested repository (live structural .git resolution with strict gitfile reads), so write managers refuse them (#1564, #1949); policy and caching over NestingPort, runs no git (#2503)
     query.py           -- read-only git history/diff/revision-read queries; lock-free pure functions; revision reads, a note's names, the history listing and comparisons are policy over ReadingPort, and the module runs no git command (#2513, #2719, #2720, #2714)
     _engine.py         -- ReadingPort, Change, Comparison, EngineError, RevisionChanges, RevisionInfo, StoredEntry, Window, RENAME_SIMILARITY_PERCENT: what the history policy needs from a version-control engine (#2513, #2719, #2720, #2714); RecordingPort, PendingChange, Accepted, Signatory, EngineCommandError, EngineRefusal: what the recording policy needs (#2725, #2727); ExchangePort: what the sync policy needs to receive, compare, advance and publish (#2736), and Integration, Conflict, Stored, Standing: what it needs to integrate two revisions and record the result (#2741); NestingPort: which paths a history records as nested histories and whether a directory is the root of one (#2503); Engine: the four ports together, what an engine builder returns (#2749), with the one question about the engine itself, keeps_history (#2748)
-    _engines.py        -- EngineBuilder, GitCommandLine, GIT_COMMAND_LINE, NoVersionControl, NO_VERSION_CONTROL, engine_builder (the registry the VERSION_CONTROL setting selects from, #2516): the one place that builds the engine for a vault, and the only module outside _cli_engine.py that names GitCliEngine; strategy, query, push_scheduler, bootstrap and submodules ask it (#2749); a folder found in no history gets NO_HISTORY from it, and every one of those modules asks that engine whether it keeps a history (#2748)
+    _engines.py        -- EngineBuilder, GitCommandLine, GIT_COMMAND_LINE, NoVersionControl, NO_VERSION_CONTROL, engine_builder (the registry GitWriteSettings.version_control selects from, #2516): the one place that builds the engine for a vault, and the only module outside _cli_engine.py that names GitCliEngine; strategy, query, push_scheduler, bootstrap and submodules ask it (#2749); a folder found in no history gets NO_HISTORY from it, and every one of those modules asks that engine whether it keeps a history (#2748)
     _no_history.py     -- NoHistory, NO_HISTORY: the engine of a vault with no version control; implements the four ports, records nothing, has no history and says so (keeps_history is False); runs no process and reads no file (#2748)
     _cli_engine.py     -- GitCliEngine: the git command line as an engine; owns argv and output framing for the reading port, including the history listing's walks and the comparisons (#2513, #2719, #2720, #2714), and for the recording port: storing the handed bytes, the exclude probe, the no-change check, the private-index commit, its refusals and the live-index update (#2725, #2727), and for the exchange port: fetch, tracking-ref resolution, ancestry and count, ff-only merge, LFS pull, the unpushed probe and push (#2736), `merge-tree` with its conflict listing and `commit-tree` with two parents (#2741), the working-tree status check (#1310), and for the nesting port: the index gitlinks, the index file and `.git` resolution (#2503); off any port, what startup asks: clone, the origin address, the git version (#1310)
-    types.py           -- PullResult/PushResult/RevisionQuery + pull-outcome and push-outcome constants
+    types.py           -- PullResult/PushResult/RevisionQuery + pull-outcome and push-outcome constants, VersionControl (the values of GitWriteSettings.version_control, #2020)
   scanner.py           -- file discovery, frontmatter parsing, chunking; parse_note reads a file and parse_note_content parses a note's bytes without reading any store (#2861); link extraction, which decides which links the index holds while utils/links.py decides what a link is (#1521, #1526); reference openers still read their brackets through the escape-aware find_bracket_span (#1517, #1519) and wikilinks through the linear _find_wikilink (#1343)
   inventory.py         -- classify_listing / classify_entry: the content store's listing classified by OKF role, bundle membership, frontmatter state and retrieval state (index facts read once, IndexFacts); a pure layer, no surface yet (#1442)
   interfaces.py        -- KeywordIndex/GraphStore/KeywordGraphIndex: the search/index storage seam (#1230); RunsExactQueries: an index's optional exact population queries (#1842); ListsNoteStates: an index's optional frontmatter-free build-state listing (#1938); IteratesChunks: its optional paged chunk traversal; StoreBackend/StoreLifecycle/SourceProbe: the storage contract every store shares (#1766); ContentEnumerator: the content a store serves, as the presenting side asks it (#1442); VectorReader/VectorPublisher/EmbeddingStore: the vector store contract (#1767); ReportsResources: a store's optional cost report (#1377); DescribesStore: a store's optional account of where it lives (#1504); ReadsMetadataInBatches: a store's optional batched metadata read for reconcile passes (#1937); ReadsRowsInBatches: its optional batched row read for whole-store passes (#1970)
@@ -110,14 +110,15 @@ src/markdown_vault_mcp/
   _vault_files.py      -- VaultFiles / DiskFiles / DISK_FILES / FileFacts: the file operations vault units make (read, content hash, facts, atomic write, folders, remove, move, list), so a unit can take the in-memory double through a seam; refused is an error, never absent (#2859)
   _required_fields.py  -- RequiredFieldsGuard: names the required frontmatter fields a content write leaves out of a note it creates or removes from one, as advice for the write result; excluded paths and, in an active OKF bundle, reserved files exempt (#1606)
   _clock.py            -- Clock / SystemClock / SYSTEM_CLOCK: the time a unit reads and waits on (monotonic, now, sleep), so a small test passes the fake clock through a seam (#2860)
-  _scheduler.py        -- Scheduler / ThreadScheduler / THREAD_SCHEDULER: delayed, cancellable callbacks; Debouncer: one action after a quiet period, owned by the file watcher; a small test passes the fake scheduler (#2890)
+  _scheduler.py        -- Scheduler / ThreadScheduler / THREAD_SCHEDULER: delayed, cancellable callbacks; a small test passes the fake scheduler (#2890)
   _fts_connection.py   -- per-thread sqlite connection registry + SQLITE_LOCKED retry (#760); the retry waits on a Clock (#2860)
   embed_text.py        -- EmbedTextBuilder: single shared builder for (context-enriched) embedding input text
-  providers.py         -- embedding provider ABC + implementations
+  providers.py         -- embedding provider ABC + implementations, EmbeddingProviderSettings and the factory that takes it (#3198)
   tracker.py           -- hash-based change detection
   hashing.py           -- compute_etag / compute_file_hash: shared SHA-256 helpers
   types.py             -- shared dataclasses and result types (NoteInfo, SkippedFile, SKIP_CATEGORIES, ...); storage-contract value types StoreFamily/RevisionToken/PublicationOutcome/SourceState (#1766); EmbeddingIdentity/VectorRow/DocumentRows/ANY_TOKEN (#1767)
   exceptions.py        -- exception hierarchy; NoHistoryError, what a head read raises for a vault that keeps no history (#2748); ConfigurationError, the canonical config error (#638, moved from pvl-core in #2283); StoreOpenError and its five outcomes (#1766)
+  _templates.py        -- list_templates(): the vault's note templates, read from disk, behind Vault.list_templates (#2608)
   conventions.py       -- ConventionsResolver: per-folder .conventions.md authoring policy (deprecated _conventions.md fallback, #1605), accumulated root-first
   citations.py         -- literal footnote/source joins and indexed citation edges (#1446)
   okf.py               -- OKF detection probe + pure read-side annotations: type/status/staleness/trust (#961)
@@ -127,22 +128,27 @@ src/markdown_vault_mcp/
   _frontmatter_splice.py -- rewrite single top-level frontmatter keys in place, verified by re-reading, for the OKF stamp and okf_verify (#2419)
   _trivial_edit.py     -- whether a write is a trivial edit that keeps generated.at: equal frontmatter apart from server keys and an equal CommonMark token stream (#2418)
   _yaml12.py           -- YAML 1.2 core-schema frontmatter loader, 1.1/1.2-safe dumper and the python-frontmatter handler every read and write uses (#2415)
-  _okf_write.py        -- OKF enforced-write runtime: contextvar actor + provenance stamp (#964)
-  _okf_capabilities.py -- configured-versus-effective report of each OKF capability (stamp, index and log upkeep, okf_verify) with its reason, carried by config://vault and stats (#1432)
-  _okf_log_repair.py   -- exact-byte legacy log repair proposals, reviewed-etag binding and exclusive original retention (#1403); DocumentManager owns gated application, `admin repair-log` the operator entry
-  _identity.py         -- Principal write identity: classification from a subject and claims, contextvar carry, claim-key registration (#1160); sole owner of the subject rules (#1231); library code, reads no request (#2018)
-  summarizer.py        -- Summarizer ABC + OpenAI-compatible chat-completions backend (#915)
+  _okf_write.py        -- OKF enforced-write runtime: `okf_producer`, the supported way to name who wrote a text (#2020), its contextvar carry, and the provenance stamp (#964)
+  _okf_capabilities.py -- configured-versus-effective report of each OKF capability of the vault (stamp, index and log upkeep) with its reason (#1432)
+  _okf_log_repair.py   -- exact-byte legacy log repair proposals, reviewed-etag binding and exclusive original retention, public as OkfLogRepairPreview/OkfLogRepairResult/OkfLogRepairInterruptedError (#1403, #3200); DocumentManager owns gated application, `admin repair-log` the operator entry
+  _identity.py         -- `change_author`, the supported way to name who makes a change (#3200), over the Principal (a name and an email) and its contextvar carry (#1160); library code, reads no request or token (#2018)
+  summarizer.py        -- Summarizer ABC + OpenAI-compatible chat-completions backend (#915), SummarizerSettings and the factory that takes it (#3198)
   source_probe.py      -- FileSourceProbe: the file-backed SourceProbe, a stat classified by errno; present carries the content hash (#1785); FileContentEnumerator: the served notes and attachments, without vault metadata, and whether the walk was complete (#1442)
   vault.py             -- thin composition root: settings-only construction (#1225), lifecycle, wiring, facet accessors (index-write → indexing/coordinator.py); builds, owns and closes the no-history store of a vault given none (#2504)
-  _commit_scope.py     -- CommitScope and context helpers for per-tool-call commit boundaries (#1264)
-  _server_commit_scope.py -- CommitScopeMiddleware: server-side scope binding and closing (#1264)
+  vault_settings.py    -- VaultSettings: frozen Vault construction settings + pure effective_* derivations (#1158); the conventions filenames; knows nothing of the server's configuration (#3198)
+  _commit_scope.py     -- CommitScope and context helpers behind Vault.group_writes: which open group a write belongs to (#1264, #3200)
   write_callback.py    -- WriteCallbackDispatcher: deferred git-commit callback worker (#599), scope-buffering (#1264), written bytes held for a callback that opted in (#2726)
+src/markdown_vault_mcp/
+  __init__.py        -- minimal template-skeleton root (docstring + __version__); import from submodules, not the root (#665, #903)
+  utils/
+    __init__.py        -- package marker
+    serialization.py   -- toc_payload: TocEntry/SubtreeToc → JSON-able dicts
+  _server_commit_scope.py -- CommitScopeMiddleware: runs each tool call inside Vault.group_writes (#1264)
   _write_tools.py      -- WRITE_TOOL_NAMES + write_tools_phrase: single source for the user-facing write-tool enumeration (#1009)
   config.py            -- template-owned skeleton: flat metadata-carrying ProjectConfig fields + section-view properties + from_env, all inside CONFIG-* sentinels (#900, #952)
   config_sections/
-    __init__.py          -- package aggregator: re-exports the seven section configs (Content/Embeddings/Git/Indexing/Search/Summarize/Sync) + VaultSettings
-    _assembly.py         -- domain config-assembly kept out of template-owned config.py: to_vault_settings/to_vault_instances (#1225), derive_max_chunk_chars, git-strategy builder, from_env value resolvers (#900, #952); VaultInstances.close() closes the collaborators it built, after the vault (#1765)
-    vault_settings.py    -- VaultSettings: frozen config-derived Vault construction settings + pure effective_* derivations (#1158)
+    __init__.py          -- package aggregator: re-exports the seven section configs (Content/Embeddings/Git/Indexing/Search/Summarize/Sync)
+    _assembly.py         -- domain config-assembly kept out of template-owned config.py: to_vault_settings/to_vault_instances (#1225), settings_from_config (the map from ProjectConfig onto the library's VaultSettings, #3198), the same maps for the embedding and summarizer settings, derive_max_chunk_chars, git-strategy builder, from_env value resolvers (#900, #952); VaultInstances.close() closes the collaborators it built, after the vault (#1765)
     _helpers.py          -- shared env-reading helpers for the sections' from_env classmethods (no config.py import)
     content.py           -- ContentConfig: attachment/read limits, template/prompt folders, conventions file
     embeddings.py        -- EmbeddingsConfig: provider selection + per-provider and shared embedding knobs
@@ -160,6 +166,7 @@ src/markdown_vault_mcp/
   _connection.py       -- connection_identity: protocol revision and client name/version of the current request (#2333)
   _debug.py            -- maybe_start_debugpy: DEBUG_PORT / DEBUG_WAIT remote-debugger listener (#2335)
   _env.py              -- env/env_int/env_float/parse_bool/parse_list: every {PREFIX}_{NAME} read; imports no server stack (#2275, #2016)
+  _files.py            -- is_regular_file / is_directory / path_exists by stat, read_text_utf8, decode_utf8: for the files the server reads itself, never the vault's (#2020)
   _kv_store.py         -- build_kv_store (KV_STORE_URL backend dispatch, /data/state default) and build_event_store over it (#2279)
   _tool_visibility.py  -- apply_tool_visibility / effective_tool_names / registered_tool_names: TOOLS_ALLOW / TOOLS_DENY filtering, the startup warning for an entry that names no tool with its RENAMED_TOOLS table (#2801), and the tool-name enumerations the instructions builder prunes against (#2278)
   _tool_boundary.py    -- tool_boundary / is_tool_boundary: every tool's unexpected exception becomes one logged fault ToolError (#2280)
@@ -173,6 +180,7 @@ src/markdown_vault_mcp/
   _job_store.py        -- JobStore and the job records: subject-scoped, TTL-pinned job records over the jobs KV namespace, with the per-subject cap (#2307)
   _job_tools.py        -- register_long_running_tool / register_job_tools: dual-mode long-running tools and the get_job_result poller (#2281)
   _subject.py          -- get_subject / get_claims / resolve_mcp_principal / get/set_current_auth_mode: the request subject across auth modes, the Principal made from it and the auth-mode context variable build_auth sets (#2350)
+  _token_identity.py   -- Principal and principal_from_claims: who the caller is, classified from its token, with the claim keys and service subjects registered at assembly; sole owner of the subject rules (#1231, #3200)
   _tasks.py            -- configure_task_backend: resolves TASKS_URL / a redis KV_STORE_URL / FASTMCP_DOCKET_* and registers the SEP-2663 TasksExtension (#2292)
   _url.py              -- parse_operator_url / try_parse_url: parse an operator URL without echoing it into a message or log (#2279); redact_urls_in_text: redact URLs in free text for get_server_info and the health routes (#2333)
   _instructions.py     -- contribute_instructions: domain snippets added to the instructions builder from server.py's DOMAIN-WIRING (#901)
@@ -206,6 +214,7 @@ src/markdown_vault_mcp/
   _transfer_store.py   -- TransferStore: single-use capability tokens in the transfer KV namespace (claim lease, release-on-failure, grace-settle, fencing) (#2320)
   _transfer_links.py   -- register_transfer_routes / build_transfer_links / TransferLinks / add_transfer_workflow: the /transfer route mount, the create_*_link tools and the transfer workflow snippet (#2318)
   _transfer_sink.py    -- VaultTransferSink: domain sink + validator hooks for the transfer routes in _transfer_routes / _transfer_links (#979)
+  _debounce.py         -- Debouncer: one action for a burst of events, once it has been quiet for a while; the file watcher owns one (#2890)
   _file_watcher.py     -- watchdog external-change watcher, debounced through a Debouncer (#2890); used when git pull is off and no webhook can deliver on this transport (#558, #1263)
   _webhooks.py         -- GitHub + GitLab push-webhook routes and their mounting: per-host verify → answer, then force_pull + reindex + retry of a pending push (#530, #1178, #2506, #3238)
   _health.py           -- register_health_routes / HealthCheck: unauthenticated /health liveness and /health/ready readiness (KV write probe + domain checks, HEALTH_DETAIL) (#2334)
@@ -213,6 +222,7 @@ src/markdown_vault_mcp/
   _http_logging.py     -- quiet_http_loggers: pin httpx/httpcore to WARNING unless root level is DEBUG (#792)
   _icons.py            -- Lucide SVG tool icons from static/icons/ as data URIs
   server.py            -- generic FastMCP server factory (make_server); template-owned, domain customization confined to DOMAIN-UPSTREAM/DOMAIN-WIRING (#901)
+  _okf_report.py       -- the vault's OKF capability report completed with the server's okf_verify entry, for config://vault and stats (#1432, #3198)
   _cli_client.py       -- nonsecret client TOML/environment selection and credential/URL/timeout validation
   _cli_remote.py       -- lazy native MCP HTTP read transport, capability checks and read dispatch
   _cli_read.py         -- shared read runner seam, lazy local adapters and native read boundary policies

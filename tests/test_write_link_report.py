@@ -15,13 +15,13 @@ from unittest.mock import Mock
 import pytest
 from fastmcp import Client
 
+from markdown_vault_core.exceptions import ReadOnlyError
+from markdown_vault_core.facets.writer import WriterFacet
+from markdown_vault_core.managers.link_report import UnresolvedLinkReporter
+from markdown_vault_core.scanner import parse_note_content
+from markdown_vault_core.types import EditResult, WriteResult
+from markdown_vault_core.vault import Vault, VaultSettings
 from markdown_vault_mcp._tools.writer import _write_payload
-from markdown_vault_mcp.exceptions import ReadOnlyError
-from markdown_vault_mcp.facets.writer import WriterFacet
-from markdown_vault_mcp.managers.link_report import UnresolvedLinkReporter
-from markdown_vault_mcp.scanner import parse_note_content
-from markdown_vault_mcp.types import EditResult, WriteResult
-from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import wait_for_mcp_writer_drain
 from tests.fixtures.document_manager import document_manager
 from tests.fixtures.link_index import link_index

@@ -10,9 +10,9 @@ import datetime as dt
 
 import pytest
 
-from markdown_vault_mcp._frontmatter_splice import REMOVE, splice_keys
-from markdown_vault_mcp.okf import append_okf_verification, apply_okf_write_stamp
-from markdown_vault_mcp.scanner import parse_frontmatter
+from markdown_vault_core._frontmatter_splice import REMOVE, splice_keys
+from markdown_vault_core.okf import append_okf_verification, apply_okf_write_stamp
+from markdown_vault_core.scanner import parse_frontmatter
 
 NOW = dt.datetime(2026, 11, 21, 12, 0, tzinfo=dt.UTC)
 STAMP = {"by": "x/1", "at": "2026-11-21T12:00:00Z"}

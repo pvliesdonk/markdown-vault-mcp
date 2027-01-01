@@ -13,9 +13,9 @@ import pytest
 if TYPE_CHECKING:
     from pathlib import Path
 
-from markdown_vault_mcp.fts_index import FTSIndex, _json_default
-from markdown_vault_mcp.query_types import NoteQuery
-from markdown_vault_mcp.types import Chunk, FTSResult, ParsedNote
+from markdown_vault_core.fts_index import FTSIndex, _json_default
+from markdown_vault_core.query_types import NoteQuery
+from markdown_vault_core.types import Chunk, FTSResult, ParsedNote
 
 # ---------------------------------------------------------------------------
 # Test helper
@@ -489,7 +489,7 @@ class TestSearch:
             sqlite3.OperationalError("fts5: unterminated string"),
         ]
         idx._conn = lambda: mock_conn  # type: ignore[method-assign]
-        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.fts_index"):
+        with caplog.at_level(logging.WARNING, logger="markdown_vault_core.fts_index"):
             assert idx.search("vault-mcp") == []
         assert any("fts_search_unexecutable" in r.getMessage() for r in caplog.records)
 
@@ -837,7 +837,7 @@ class TestDelete:
         Uses the exact SQL text ``_delete_document`` executes (imported,
         not retyped) so this test cannot drift from the implementation.
         """
-        from markdown_vault_mcp.fts_index import _DELETE_NOTES_FTS_BY_DOCUMENT_SQL
+        from markdown_vault_core.fts_index import _DELETE_NOTES_FTS_BY_DOCUMENT_SQL
 
         idx = FTSIndex(":memory:")
         idx.upsert_note(make_note("scanned.md"))
@@ -1148,9 +1148,9 @@ class TestWALMode:
 
         with (
             patch(
-                "markdown_vault_mcp.fts_index.sqlite3.connect", return_value=mock_conn
+                "markdown_vault_core.fts_index.sqlite3.connect", return_value=mock_conn
             ),
-            caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.fts_index"),
+            caplog.at_level(logging.WARNING, logger="markdown_vault_core.fts_index"),
         ):
             FTSIndex(db_path=db_path)
 
@@ -1323,7 +1323,7 @@ class TestGetRecent:
 
 @pytest.mark.small
 def test_chunking_meta_roundtrip():
-    from markdown_vault_mcp.fts_index import (
+    from markdown_vault_core.fts_index import (
         INDEX_SEMANTICS_VERSION,
         ChunkingMeta,
         FTSIndex,
@@ -1360,7 +1360,7 @@ def test_an_unreadable_semantics_version_reads_as_the_oldest() -> None:
 @pytest.mark.small
 def test_chunking_meta_stores_none_as_empty():
     """``None`` model + override round-trip back as ``None`` (stored empty)."""
-    from markdown_vault_mcp.fts_index import (
+    from markdown_vault_core.fts_index import (
         INDEX_SEMANTICS_VERSION,
         ChunkingMeta,
         FTSIndex,
@@ -1378,7 +1378,7 @@ def test_chunking_meta_stores_none_as_empty():
 @pytest.mark.small
 def test_chunking_meta_indexed_frontmatter_fields_roundtrip():
     """indexed_frontmatter_fields persists and defaults to ``""``."""
-    from markdown_vault_mcp.fts_index import (
+    from markdown_vault_core.fts_index import (
         INDEX_SEMANTICS_VERSION,
         ChunkingMeta,
         FTSIndex,
@@ -1617,7 +1617,7 @@ class TestNotesFtsSummaryMigration:
             return real_connect(*args, **kwargs)  # type: ignore[arg-type]
 
         with (
-            patch("markdown_vault_mcp.fts_index.sqlite3.connect", _failing_connect),
+            patch("markdown_vault_core.fts_index.sqlite3.connect", _failing_connect),
             pytest.raises(sqlite3.OperationalError, match="simulated disk-full"),
         ):
             FTSIndex(db_path=db)
@@ -1646,7 +1646,7 @@ def _legacy_upsert(idx: FTSIndex, note: ParsedNote) -> None:
     ``4ec29a55^:src/markdown_vault_mcp/fts_index.py``: that writer inserts
     sections and FTS rows but deliberately has no bridge insertion.
     """
-    from markdown_vault_mcp.fts_index import _derive_folder, _fields_text
+    from markdown_vault_core.fts_index import _derive_folder, _fields_text
 
     conn = idx._conn()
     with conn:
@@ -1788,7 +1788,7 @@ class TestFtsRowidMapMigration:
             == 3
         )
         idx.close()
-        with caplog.at_level("INFO", logger="markdown_vault_mcp.fts_index"):
+        with caplog.at_level("INFO", logger="markdown_vault_core.fts_index"):
             idx = FTSIndex(db)
         assert _unbridged(idx._conn()) == 0
         assert (
@@ -1830,7 +1830,7 @@ class TestFtsRowidMapMigration:
             return wrapped
 
         proxy.execute.side_effect = execute
-        with caplog.at_level("INFO", logger="markdown_vault_mcp.fts_index"):
+        with caplog.at_level("INFO", logger="markdown_vault_core.fts_index"):
             idx._repair_fts_rowid_map(proxy)
         assert any(
             r.getMessage() == "fts_index_rowid_map_repaired bridged=2 purged=0"
@@ -1843,7 +1843,7 @@ class TestFtsRowidMapMigration:
     @pytest.mark.medium
     def test_tombstone_purges_stale_rows(self, tmp_path: Path) -> None:
         """Repair keeps the tombstone and removes the prior unbridged generation."""
-        from markdown_vault_mcp.types import SkippedFile
+        from markdown_vault_core.types import SkippedFile
 
         db = tmp_path / "tombstone.db"
         idx = FTSIndex(db)
@@ -1997,7 +1997,7 @@ class TestFtsRowidMapMigration:
         before = {query: [tuple(r) for r in conn.execute(query)] for query in queries}
         idx.close()
 
-        with caplog.at_level("INFO", logger="markdown_vault_mcp.fts_index"):
+        with caplog.at_level("INFO", logger="markdown_vault_core.fts_index"):
             idx = FTSIndex(db_path=db)
         after = {
             query: [tuple(r) for r in idx._conn().execute(query)] for query in queries
@@ -2054,7 +2054,7 @@ def test_unknown_fts_weights_column_logs_warning(
     ignored by the rank config; warn so it isn't a silent ranking degrade."""
     import logging
 
-    with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.fts_index"):
+    with caplog.at_level(logging.WARNING, logger="markdown_vault_core.fts_index"):
         idx = FTSIndex(db_path=":memory:", fts_weights={"titel": 3.0, "title": 2.0})
     idx.close()
     assert any(
@@ -2067,7 +2067,7 @@ def test_unknown_fts_weights_column_logs_warning(
 @pytest.mark.small
 def test_fts_columns_match_live_table() -> None:
     """The shared BM25 column order matches the live table."""
-    from markdown_vault_mcp.types import FTS_COLUMNS
+    from markdown_vault_core.types import FTS_COLUMNS
 
     idx = FTSIndex(db_path=":memory:")
     live = tuple(
@@ -2336,7 +2336,7 @@ class TestContentChars:
         db = _index_without_content_chars(tmp_path)
 
         with patch(
-            "markdown_vault_mcp._fts_connection.sqlite3.connect",
+            "markdown_vault_core._fts_connection.sqlite3.connect",
             _alter_raises("duplicate column name: content_chars"),
         ):
             index = FTSIndex(str(db))
@@ -2354,7 +2354,7 @@ class TestContentChars:
 
         with (
             patch(
-                "markdown_vault_mcp._fts_connection.sqlite3.connect",
+                "markdown_vault_core._fts_connection.sqlite3.connect",
                 _alter_raises("disk I/O error"),
             ),
             pytest.raises(sqlite3.OperationalError, match="disk I/O error"),

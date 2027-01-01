@@ -12,13 +12,12 @@ import base64
 import contextlib
 import logging
 from dataclasses import asdict
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, TypeVar
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from markdown_vault_mcp.types import EditResult, WriteResult
+    from markdown_vault_core import EditResult, WriteResult
 
 import httpx
 from fastmcp import Context, FastMCP
@@ -34,37 +33,26 @@ from mcp.types import (
 )
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
-from markdown_vault_mcp._fetch import fetch_url
-from markdown_vault_mcp._tool_boundary import tool_boundary
-from markdown_vault_mcp._tools._outcomes import library_outcomes
-from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core import (
     ConcurrentModificationError,
     DocumentNotFoundError,
     EditConflictError,
     FolderMoveInterruptedError,
     InvalidRequestError,
+    ReplaceRequest,
+    StalePlanError,
+    Vault,
+    change_author,
+    is_note,
+    okf_producer,
 )
-from markdown_vault_mcp.managers.text_replace import ReplaceRequest, StalePlanError
-from markdown_vault_mcp.okf import (
-    _HUMAN_ACTOR_PREFIX,
-    append_okf_verification,
-    verified_entries,
-)
-from markdown_vault_mcp.utils import is_note
-from markdown_vault_mcp.utils.text import decode_utf8
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_mcp._fetch import fetch_url
+from markdown_vault_mcp._files import decode_utf8
+from markdown_vault_mcp._tool_boundary import tool_boundary
+from markdown_vault_mcp._tools._outcomes import library_outcomes
+from markdown_vault_mcp.config import ProjectConfig
 
 from .._icons import _TOOL_ICONS
-from .._identity import bound_principal
-from .._okf_write import (
-    OkfWriteIntent,
-    okf_write_intent,
-    okf_write_suppressed,
-    package_version,
-    resolve_human_subject,
-    resolve_verify_subject,
-)
 from .._subject import resolve_mcp_principal
 from ..domain import get_config, get_vault
 from ._common import attach_conventions, attach_remote_health
@@ -73,32 +61,37 @@ logger = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
 
+#: Who a confirmed review is recorded for when the caller has no human
+#: identity (``human:local``). The confirmation shows that a person was there.
+_UNNAMED_REVIEWER = "local"
+
 
 @contextlib.contextmanager
-def write_identity_scope(*, okf_intent: bool = True) -> Iterator[None]:
+def write_identity_scope(*, writes_text: bool = True) -> Iterator[None]:
     """Resolve the caller's identity once and bind it for a write (#1160).
 
-    Resolves a :class:`~markdown_vault_mcp._identity.Principal` from the MCP
-    request context and binds it on the identity contextvar, so the write
-    path — and the write-callback dispatcher's ``fire()`` snapshot, which is
-    what carries it onto the commit thread (#1218) — sees it. Enter this
-    **before** the ``asyncio.to_thread`` call so the copied worker context
-    carries the binding.
+    Resolves a :class:`~markdown_vault_mcp._token_identity.Principal` from the MCP
+    request context and names it to the library as the author of the changes
+    made inside (:func:`~markdown_vault_core.change_author`). Enter this
+    **before** the ``asyncio.to_thread`` call, whose worker then runs under
+    the same author (#1218).
 
     Args:
-        okf_intent: Also bind an :class:`~markdown_vault_mcp._okf_write.
-            OkfWriteIntent` whose actor derives from the same principal —
-            for the content writes the OKF enforced-write enricher stamps
-            (``write``/``edit`` operations). ``False`` for operations the
-            enricher never stamps (delete, rename, move_folder, attachments),
-            which bind only the principal for git-commit attribution.
+        writes_text: The change writes the text of a note, which an OKF vault
+            may stamp with its producer. A caller with a human identity is
+            named as that producer
+            (:func:`~markdown_vault_core.okf_producer`), which #1443 changes;
+            for any other caller the library's own default stands. ``False``
+            for a change no stamp goes on (delete, rename, move_folder,
+            attachments).
     """
     principal = resolve_mcp_principal()
     with contextlib.ExitStack() as stack:
-        stack.enter_context(bound_principal(principal))
-        if okf_intent:
-            actor = principal.okf_actor(package_version())
-            stack.enter_context(okf_write_intent(OkfWriteIntent(actor=actor)))
+        stack.enter_context(
+            change_author(name=principal.display_name, email=principal.email)
+        )
+        if writes_text and principal.human_subject:
+            stack.enter_context(okf_producer(f"human:{principal.human_subject}"))
         yield
 
 
@@ -242,7 +235,7 @@ async def _resolve_verify_mode_subject(
         ToolError: If the mode's gate is not satisfied.
     """
     if mode == "trust-auth":
-        subject = resolve_human_subject(resolve_mcp_principal())
+        subject = resolve_mcp_principal().human_subject
         if subject is None:
             raise ToolError(
                 "okf_verify attributes a review to the authenticated person, and "
@@ -261,7 +254,7 @@ async def _resolve_verify_mode_subject(
             return request
     else:
         await _require_review_elicitation(ctx, path)
-    return resolve_verify_subject(resolve_mcp_principal())
+    return resolve_mcp_principal().human_subject or _UNNAMED_REVIEWER
 
 
 def _write_payload(
@@ -350,6 +343,7 @@ def register(mcp: FastMCP) -> None:
         frontmatter: dict[str, Any] | None = None,
         content_base64: str = "",
         if_match: str | None = None,
+        config: ProjectConfig = Depends(get_config),
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
         """Create a note or attachment, or replace one whole; returns its path and
@@ -425,7 +419,7 @@ def register(mcp: FastMCP) -> None:
                 raise InvalidRequestError(
                     f"Invalid base64 in content_base64: {exc}"
                 ) from exc
-            cap_mb = vault.max_attachment_size_mb
+            cap_mb = config.content.max_attachment_size_mb
             if cap_mb > 0 and len(raw_bytes) > int(cap_mb * 1024 * 1024):
                 raise InvalidRequestError(
                     f"Attachment {path!r} is {len(raw_bytes):,} bytes, over the "
@@ -435,17 +429,16 @@ def register(mcp: FastMCP) -> None:
                 )
             # Attachments carry no OKF frontmatter; bind only the principal
             # so the git commit is attributed to the caller (#1218).
-            with write_identity_scope(okf_intent=False):
+            with write_identity_scope(writes_text=False):
                 result = await asyncio.to_thread(
                     vault.writer.write_attachment, path, raw_bytes, if_match=if_match
                 )
             return attach_remote_health(vault, _write_payload(result))
-        # Bind the caller's Principal plus the OKF provenance actor for the
-        # enforced-write layer (#964, #1160). The OKF intent is a no-op unless
-        # OKF_WRITE is on; both values ride contextvars into the to_thread
-        # worker, where the enricher runs and the dispatcher snapshots the
-        # principal for the git commit.
-        report = vault.report_unresolved_links
+        # Name the author of the change and the producer of the text (#964,
+        # #1160). The producer matters only while OKF_WRITE is on. Both ride
+        # contextvars into the to_thread worker, where the note is stamped and
+        # the change is queued for its commit.
+        report = config.report_unresolved_links
         with write_identity_scope():
             result = await asyncio.to_thread(
                 vault.writer.write,
@@ -479,6 +472,7 @@ def register(mcp: FastMCP) -> None:
         if_match: str | None = None,
         line_start: int | None = None,
         line_end: int | None = None,
+        config: ProjectConfig = Depends(get_config),
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
         """Replace text in an existing note, chosen by an exact old_text, by a range of
@@ -534,7 +528,7 @@ def register(mcp: FastMCP) -> None:
             `MCPError`: If if_match is provided and the file has been modified
                 (ConcurrentModificationError).
         """
-        report = vault.report_unresolved_links
+        report = config.report_unresolved_links
         try:
             with write_identity_scope():
                 result = await asyncio.to_thread(
@@ -580,6 +574,7 @@ def register(mcp: FastMCP) -> None:
         content: str,
         if_match: str | None = None,
         create_if_missing: bool = False,
+        config: ProjectConfig = Depends(get_config),
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
         """Add text to the end of an existing note without reading it first.
@@ -627,7 +622,7 @@ def register(mcp: FastMCP) -> None:
             `MCPError`: If if_match is provided and the file has been modified
                 (ConcurrentModificationError).
         """
-        report = vault.report_unresolved_links
+        report = config.report_unresolved_links
         with write_identity_scope():
             result = await asyncio.to_thread(
                 vault.writer.append,
@@ -680,7 +675,7 @@ def register(mcp: FastMCP) -> None:
         """
         # Bind the caller's Principal so the delete commit is attributed
         # (#1218); the OKF enricher never runs for deletes, so no intent.
-        with write_identity_scope(okf_intent=False):
+        with write_identity_scope(writes_text=False):
             result = await asyncio.to_thread(
                 vault.writer.delete, path, if_match=if_match
             )
@@ -748,9 +743,9 @@ def register(mcp: FastMCP) -> None:
                 failed; nothing is changed.
         """
         # Bind the caller's Principal so the rename commit (and any link-
-        # rewrite commits) are attributed (#1218); no OKF intent — the
-        # enricher's actor for link rewrites stays the tool actor, as before.
-        with write_identity_scope(okf_intent=False):
+        # rewrite commits) are attributed (#1218). Nobody writes new
+        # text here, so no producer is named.
+        with write_identity_scope(writes_text=False):
             result = await asyncio.to_thread(
                 vault.writer.rename,
                 old_path,
@@ -822,9 +817,9 @@ def register(mcp: FastMCP) -> None:
             IndexUnavailableError: If the index build failed; nothing is changed.
         """
         # Bind the caller's Principal so every per-file commit of the move is
-        # attributed (#1218); no OKF intent — the enricher's actor for the
-        # link-rewrite edits stays the tool actor, as before.
-        with write_identity_scope(okf_intent=False):
+        # attributed (#1218). Nobody writes new text here, so no producer is
+        # named.
+        with write_identity_scope(writes_text=False):
             try:
                 result = await asyncio.to_thread(
                     vault.writer.move_folder, old_dir, new_dir
@@ -955,6 +950,7 @@ def register(mcp: FastMCP) -> None:
         frontmatter: dict[str, Any] | None = None,
         if_match: str | None = None,
         timeout_s: float = 30.0,
+        config: ProjectConfig = Depends(get_config),
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
         """Download a URL on the server and save it in the vault as a note or
@@ -1025,11 +1021,8 @@ def register(mcp: FastMCP) -> None:
         # positive-max_bytes validation on every attachment fetch.
         is_markdown = is_note(path)
         await asyncio.to_thread(vault.writer.check_target, path)
-        cap_bytes = (
-            0
-            if is_markdown or vault.max_attachment_size_mb <= 0
-            else int(vault.max_attachment_size_mb * 1024 * 1024)
-        )
+        cap_mb = config.content.max_attachment_size_mb
+        cap_bytes = 0 if is_markdown or cap_mb <= 0 else int(cap_mb * 1024 * 1024)
         capped = cap_bytes > 0
         max_bytes = cap_bytes if capped else _FETCH_UNCAPPED_BYTES
 
@@ -1092,11 +1085,8 @@ def register(mcp: FastMCP) -> None:
                     "Only UTF-8 encoded responses can be saved as .md notes; "
                     "save it under a non-.md path as an attachment instead."
                 ) from exc
-            # Bind the caller's Principal + OKF provenance actor (#964,
-            # #1160): fetch writes .md notes through the same
-            # DocumentManager.write path as the write/edit tools, so the
-            # enricher fires on an OKF-active vault. Attribute the save to
-            # the authenticated caller, not the default tool actor.
+            # A fetched .md note is saved as the write and edit tools save
+            # one, so an OKF vault stamps it too (#964, #1160).
             with write_identity_scope():
                 result = await asyncio.to_thread(
                     vault.writer.write,
@@ -1108,8 +1098,8 @@ def register(mcp: FastMCP) -> None:
         else:
             # Attachments never carry OKF frontmatter and go through
             # write_attachment, which the enricher does not touch — bind only
-            # the principal for git-commit attribution (#1218).
-            with write_identity_scope(okf_intent=False):
+            # the author of the change (#1218).
+            with write_identity_scope(writes_text=False):
                 result = await asyncio.to_thread(
                     vault.writer.write_attachment,
                     path,
@@ -1336,20 +1326,13 @@ def register(mcp: FastMCP) -> None:
         note = await asyncio.to_thread(vault.reader.read, path)
         if note is None:
             raise DocumentNotFoundError.note(path)
-        verified_count = len(verified_entries(note.frontmatter)) + 1
-        new_text = append_okf_verification(
-            note.content, subject=subject, now=datetime.now(UTC)
-        )
-        # Verification attests to a specific set of bytes, so the read-modify-
-        # write must be atomic: pass the read's etag as if_match so a concurrent
-        # write/edit/delete in the window fails the attestation instead of
-        # silently clobbering it or resurrecting a deleted note (#964). Suppress
-        # the enricher: a verification is not a generation, so `generated` stays.
         try:
-            with okf_write_suppressed():
-                await asyncio.to_thread(
-                    vault.writer.write, path, new_text, if_match=note.etag
-                )
+            review = await asyncio.to_thread(
+                vault.writer.okf_record_review,
+                path,
+                etag=note.etag,
+                reviewer=subject,
+            )
         except ConcurrentModificationError as exc:
             raise ToolError(
                 f"Note {path!r} changed while it was being verified, so nothing "
@@ -1359,8 +1342,8 @@ def register(mcp: FastMCP) -> None:
         return attach_remote_health(
             vault,
             {
-                "path": note.path,
-                "verifier": f"{_HUMAN_ACTOR_PREFIX}{subject}",
-                "verified_count": verified_count,
+                "path": review.path,
+                "verifier": review.verifier,
+                "verified_count": review.verified_count,
             },
         )

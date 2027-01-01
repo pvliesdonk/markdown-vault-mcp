@@ -8,15 +8,15 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pytest
 
-from markdown_vault_mcp.stores import _streamed
-from markdown_vault_mcp.stores._streamed import (
+from markdown_vault_core.stores import _streamed
+from markdown_vault_core.stores._streamed import (
     DEFAULT_WORKSPACE_BYTES,
     batches,
     folder_params,
     rows_per_batch,
     scan,
 )
-from markdown_vault_mcp.utils import folder_matches
+from markdown_vault_core.utils import folder_matches
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

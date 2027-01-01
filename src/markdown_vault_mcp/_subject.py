@@ -7,7 +7,7 @@ which auth mode is active; look it up on this module at call time
 
 The per-mode complexity lives in the builders (see :mod:`_auth`); this
 module only reads the request. :func:`resolve_mcp_principal` hands what it
-read to :mod:`_identity`, which holds the rules that classify the caller.
+read to :mod:`_token_identity`, which holds the rules that classify the caller.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 from fastmcp.server.dependencies import get_access_token
 
-from markdown_vault_mcp._identity import principal_from_claims
+from markdown_vault_mcp._token_identity import Principal, principal_from_claims
 
 if TYPE_CHECKING:
     from typing import Any
@@ -25,7 +25,6 @@ if TYPE_CHECKING:
     # Imported only for typing; runtime import would create a cycle
     # (``_auth`` imports ``set_current_auth_mode`` from this module).
     from markdown_vault_mcp._auth import AuthMode
-    from markdown_vault_mcp._identity import Principal
 
 # Per-context pointer to the auth mode resolved at server startup.
 # ``build_auth`` calls ``set_current_auth_mode`` once after resolving
@@ -138,13 +137,13 @@ def get_subject() -> str | None:
 
 
 def resolve_mcp_principal() -> Principal:
-    """Resolve the caller's :class:`~._identity.Principal` from the MCP request.
+    """Resolve the caller's :class:`~markdown_vault_mcp._token_identity.Principal`.
 
-    Call inside a tool handler: it reads the request context, which a worker
+    Call inside a tool handler: it reads the MCP request context, which a worker
     thread the request did not start does not have (#1218).
 
     Returns:
-        What :func:`~markdown_vault_mcp._identity.principal_from_claims` makes
-        of this request's subject and claims.
+        What :func:`~markdown_vault_mcp._token_identity.principal_from_claims`
+        makes of this request's subject and claims.
     """
     return principal_from_claims(get_subject(), get_claims())

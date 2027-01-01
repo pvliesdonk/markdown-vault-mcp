@@ -7,17 +7,17 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.config_sections import VaultSettings
-from markdown_vault_mcp.exceptions import ReadOnlyError
-from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
-from markdown_vault_mcp.types import (
+from markdown_vault_core.exceptions import ReadOnlyError
+from markdown_vault_core.stores.numpy_sidecar import NumpySidecarBackend
+from markdown_vault_core.types import (
     ANY_TOKEN,
     DocumentRows,
     EmbeddingIdentity,
     GraphEdge,
     VectorRow,
 )
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from tests.fixtures.embedding_provider import (
     CountingProvider,
     MockEmbeddingProvider,
@@ -28,7 +28,7 @@ from tests.fixtures.vectors import metadata_by_path, write_legacy_sidecar
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from markdown_vault_mcp.interfaces import EmbeddingStore
+    from markdown_vault_core.interfaces import EmbeddingStore
 
 
 def _source(tmp_path: Path) -> Path:

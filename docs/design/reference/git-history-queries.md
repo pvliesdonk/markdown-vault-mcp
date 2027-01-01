@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: Git history and revision queries
-description: "git command-line behaviour that the history and revision-read code in src/markdown_vault_mcp/git/ depends on: log -z and --name-status framing, quotePath, pretty-format placeholders, --follow and rename detection, --since/--until date semantics, ls-tree -l, symlink blobs and LFS pointers"
+description: "git command-line behaviour that the history and revision-read code in packages/markdown-vault-core/src/markdown_vault_core/git/ depends on: log -z and --name-status framing, quotePath, pretty-format placeholders, --follow and rename detection, --since/--until date semantics, ls-tree -l, symlink blobs and LFS pointers"
 subject_version: "git-scm.com manual pages ('last updated in' 2.42.0–2.55.0; push/commit/log/diff/config say 2.55.0); git source at master and v2.43.0; git 2.56.0 release notes; CPython 3.14 subprocess docs/source; newline capture observed on Python 3.12; observed on git 2.43.0, for the ref-verification and error-exit claims 2.55.0, and for the merge-time-rename `--follow` claim 2.55.0 against 2.56.0"
 valid_for: "git 2.x"
 generated:
@@ -76,7 +76,7 @@ sources:
 # Git history and revision queries
 
 What git's command line does where the history and revision-read code in
-`src/markdown_vault_mcp/git/` relies on it: how `log`/`diff`/`ls-tree` frame
+`packages/markdown-vault-core/src/markdown_vault_core/git/` relies on it: how `log`/`diff`/`ls-tree` frame
 output, how renames are followed, which dates `--since`/`--until` compare, how
 a blob or an LFS pointer reads at a revision. Not a tutorial, not branching
 strategy. Claims marked `observed:` were reproduced on git 2.43.0 in throwaway

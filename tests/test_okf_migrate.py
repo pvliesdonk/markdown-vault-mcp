@@ -13,26 +13,26 @@ from unittest.mock import Mock, create_autospec
 
 import pytest
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     DocumentUnreadableError,
     ReadOnlyError,
     VaultUnavailableError,
 )
-from markdown_vault_mcp.managers.document import DocumentManager
-from markdown_vault_mcp.managers.git_query import GitQueryManager
-from markdown_vault_mcp.managers.link import LinkManager
-from markdown_vault_mcp.managers.okf_migrate import OkfMigrationManager
-from markdown_vault_mcp.managers.search import SearchManager
-from markdown_vault_mcp.okf_navigation import listing_entries
-from markdown_vault_mcp.types import ListedNote
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.managers.document import DocumentManager
+from markdown_vault_core.managers.git_query import GitQueryManager
+from markdown_vault_core.managers.link import LinkManager
+from markdown_vault_core.managers.okf_migrate import OkfMigrationManager
+from markdown_vault_core.managers.search import SearchManager
+from markdown_vault_core.okf_navigation import listing_entries
+from markdown_vault_core.types import ListedNote
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.conftest import wait_for_writer_drain
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from markdown_vault_mcp.types import ContentListing
+    from markdown_vault_core.types import ContentListing
 
 
 @pytest.fixture
@@ -99,7 +99,7 @@ def enforced_vault(source_dir: Path) -> Iterator[Vault]:
 
 
 def _frontmatter_of(vault: Vault, path: str) -> dict[str, object]:
-    from markdown_vault_mcp.scanner import parse_frontmatter
+    from markdown_vault_core.scanner import parse_frontmatter
 
     raw = (vault.source_dir / path).read_text(encoding="utf-8")
     return dict(parse_frontmatter(raw).metadata)
@@ -670,7 +670,7 @@ class TestSeedLog:
         # that touched guides/**, not the whole vault's history (#974).
         import subprocess
 
-        from markdown_vault_mcp.git.strategy import GitWriteStrategy
+        from markdown_vault_core.git.strategy import GitWriteStrategy
 
         repo = tmp_path / "gitvault"
         repo.mkdir()
@@ -722,7 +722,7 @@ class TestSeedLog:
 @pytest.mark.small
 def test_facet_without_migration_manager_raises() -> None:
     """WriterFacet built without a migration manager rejects okf_* calls."""
-    from markdown_vault_mcp.facets.writer import WriterFacet
+    from markdown_vault_core.facets.writer import WriterFacet
 
     facet = WriterFacet(Mock(spec=DocumentManager))
     with pytest.raises(RuntimeError, match="migration manager"):
@@ -897,7 +897,7 @@ class TestComposeRegeneratedReserved:
     BODY = "# Index\n\n- [A](/a.md)\n"
 
     def test_body_only_when_no_frontmatter_is_needed(self) -> None:
-        from markdown_vault_mcp.okf import compose_regenerated_reserved
+        from markdown_vault_core.okf import compose_regenerated_reserved
 
         assert compose_regenerated_reserved("---\na: 1\n---\nx", None, self.BODY) == (
             self.BODY
@@ -915,7 +915,7 @@ class TestComposeRegeneratedReserved:
         self, frontmatter: dict[str, str] | None, head: str
     ) -> None:
         """#3071: tools keep the comments when they write the file back."""
-        from markdown_vault_mcp.okf import compose_regenerated_reserved
+        from markdown_vault_core.okf import compose_regenerated_reserved
 
         stored = "---\n# keep me\n---\n# Old\n"
         out = compose_regenerated_reserved(stored, frontmatter, self.BODY)
@@ -932,14 +932,14 @@ class TestComposeRegeneratedReserved:
     def test_serializes_whole_when_the_stored_block_cannot_be_kept(
         self, stored: str | None
     ) -> None:
-        from markdown_vault_mcp.okf import compose_regenerated_reserved
+        from markdown_vault_core.okf import compose_regenerated_reserved
 
         out = compose_regenerated_reserved(stored, {"title": "Index"}, self.BODY)
         assert out.startswith("---\ntitle: Index\n---\n")
         assert out.rstrip().endswith(self.BODY.rstrip())
 
     def test_a_changed_stored_value_is_not_kept(self) -> None:
-        from markdown_vault_mcp.okf import compose_regenerated_reserved
+        from markdown_vault_core.okf import compose_regenerated_reserved
 
         stored = "---\n# c\ntitle: Old\n---\n# Old\n"
         out = compose_regenerated_reserved(stored, {"title": "New"}, self.BODY)
@@ -948,7 +948,7 @@ class TestComposeRegeneratedReserved:
 
     def test_serializing_whole_keeps_every_property(self) -> None:
         """#2951: ``handler`` was dropped and ``content`` raised."""
-        from markdown_vault_mcp.okf import compose_regenerated_reserved
+        from markdown_vault_core.okf import compose_regenerated_reserved
 
         out = compose_regenerated_reserved(
             None, {"handler": "x", "content": "y"}, self.BODY
@@ -961,7 +961,7 @@ class TestNoCaseOnlyReservedFiles:
     """OKF 0.3 §6: "Producers SHOULD NOT make two paths that differ only by case" (#2454)."""
 
     def test_generate_index_refuses_beside_a_case_variant(self, vault: Vault) -> None:
-        from markdown_vault_mcp.exceptions import InvalidRequestError
+        from markdown_vault_core.exceptions import InvalidRequestError
 
         _write(vault, "sub/Index.md", "# My index note\n")
         with pytest.raises(InvalidRequestError, match=r"sub/Index\.md"):
@@ -982,7 +982,7 @@ class TestNoCaseOnlyReservedFiles:
         assert not (vault.source_dir / "sub" / "index.md").exists()
 
     def test_seed_log_refuses_beside_a_case_variant(self, vault: Vault) -> None:
-        from markdown_vault_mcp.exceptions import InvalidRequestError
+        from markdown_vault_core.exceptions import InvalidRequestError
 
         _write(vault, "Log.md", "# My log note\n")
         with pytest.raises(InvalidRequestError, match=r"Log\.md"):

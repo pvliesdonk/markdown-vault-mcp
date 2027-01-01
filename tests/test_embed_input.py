@@ -14,20 +14,21 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from markdown_vault_core.embed_text import EmbedTextBuilder
+from markdown_vault_core.exceptions import ConfigurationError
+from markdown_vault_core.query_types import NoteQuery
+from markdown_vault_core.scanner import parse_note_content
+from markdown_vault_core.vault import Vault, VaultSettings
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections import embeddings as embeddings_section
-from markdown_vault_mcp.embed_text import EmbedTextBuilder
-from markdown_vault_mcp.exceptions import ConfigurationError
-from markdown_vault_mcp.query_types import NoteQuery
-from markdown_vault_mcp.scanner import parse_note_content
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_mcp.config_sections._assembly import settings_from_config
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from markdown_vault_mcp.embed_text import EmbedInput
+    from markdown_vault_core.embed_text import EmbedInput
 
 _PREFIX = "MARKDOWN_VAULT_MCP_"
 _TITLE = "Example Agreement"
@@ -97,7 +98,7 @@ def read_settings(
             patched.setenv(f"{_PREFIX}SOURCE_DIR", str(absent_dir))
             for name, value in env.items():
                 patched.setenv(f"{_PREFIX}{name}", value)
-            return VaultSettings.from_project_config(ProjectConfig.from_env())
+            return settings_from_config(ProjectConfig.from_env())
 
     return read
 
@@ -338,7 +339,7 @@ def test_embed_input_is_normalised(
 ) -> None:
     config = _config(monkeypatch, absent_dir, EMBED_INPUT=" Context+Fields ")
     assert config.embeddings.embed_input == "context+fields"
-    assert VaultSettings.from_project_config(config).embed_input == "context+fields"
+    assert settings_from_config(config).embed_input == "context+fields"
 
 
 @pytest.mark.small
@@ -384,7 +385,7 @@ def test_agreeing_pairs_start(
     config = _config(
         monkeypatch, absent_dir, EMBED_CONTEXT=context, EMBED_INPUT=embed_input
     )
-    assert VaultSettings.from_project_config(config).embed_input == embed_input
+    assert settings_from_config(config).embed_input == embed_input
 
 
 @pytest.mark.medium
@@ -419,7 +420,7 @@ def test_setting_embed_context_logs_one_deprecation(
         for _ in range(3):
             _ = config.embeddings
         dataclasses.replace(config, read_only=True)
-        VaultSettings.from_project_config(config)
+        settings_from_config(config)
         # A CLI command may read the environment twice.
         ProjectConfig.from_env()
     records = _deprecations(caplog)

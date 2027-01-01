@@ -575,7 +575,7 @@ def lease_is_free(dsn: str, schema: str) -> bool:
     """
     import psycopg
 
-    from markdown_vault_mcp.stores._postgres_lease import LEASE_CLASS
+    from markdown_vault_core.stores._postgres_lease import LEASE_CLASS
 
     key = (
         "(%s::bigint << 32) | (SELECT n.oid::bigint FROM pg_catalog.pg_namespace n"

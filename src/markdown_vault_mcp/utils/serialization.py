@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Any
 
-from markdown_vault_mcp.types import SubtreeToc, TocEntry
+from markdown_vault_core import SubtreeToc, TocEntry
 
 
 def toc_payload(

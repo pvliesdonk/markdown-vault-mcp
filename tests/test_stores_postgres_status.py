@@ -7,9 +7,9 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 
-from markdown_vault_mcp.interfaces import ReportsResources
-from markdown_vault_mcp.stores.postgres_vectors import PostgresVectorBackend
-from markdown_vault_mcp.types import ANY_TOKEN, StoreResources
+from markdown_vault_core.interfaces import ReportsResources
+from markdown_vault_core.stores.postgres_vectors import PostgresVectorBackend
+from markdown_vault_core.types import ANY_TOKEN, StoreResources
 from tests.fixtures.vector_store_contract import IDENT, doc
 
 if TYPE_CHECKING:
@@ -85,8 +85,8 @@ def test_resources_after_close_raise(
 def test_resources_with_no_free_connection_are_unavailable(
     postgres_schema: PostgresSchema,
 ) -> None:
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
-    from markdown_vault_mcp.stores._postgres import PoolSettings
+    from markdown_vault_core.exceptions import StoreUnavailableError
+    from markdown_vault_core.stores._postgres import PoolSettings
 
     busy = PostgresVectorBackend(
         postgres_schema.dsn, pool=PoolSettings(pool_size=1, get_timeout_s=0.3)
@@ -107,7 +107,7 @@ class _Unreachable:
 
 
 def test_status_of_an_unreachable_store_raises(store: Any) -> None:
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
+    from markdown_vault_core.exceptions import StoreUnavailableError
 
     real = store._conn
     store._conn = real._replace(pool=_Unreachable())
@@ -123,7 +123,7 @@ def test_describe_names_where_the_store_lives(
 ) -> None:
     from psycopg.conninfo import conninfo_to_dict
 
-    from markdown_vault_mcp.interfaces import DescribesStore
+    from markdown_vault_core.interfaces import DescribesStore
 
     assert isinstance(store, DescribesStore)
     described = store.describe()
@@ -205,7 +205,7 @@ def test_describe_after_close_raises(
 def test_describe_raises_when_the_lease_check_fails_on_a_live_connection(
     store: Any,
 ) -> None:
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
+    from markdown_vault_core.exceptions import StoreUnavailableError
 
     lease = store._conn.lease._lease
     real, pid = lease._conn, lease.pid
@@ -231,7 +231,7 @@ def test_describe_raises_when_the_lease_check_fails_on_a_live_connection(
 def test_a_dropped_schema_is_not_configured_for_status_and_reads(
     backend: Any, postgres_schema: PostgresSchema
 ) -> None:
-    from markdown_vault_mcp.exceptions import StoreNotConfiguredError
+    from markdown_vault_core.exceptions import StoreNotConfiguredError
 
     reader = backend.open(postgres_schema.name, IDENT, owns_files=False)
     try:
@@ -256,7 +256,7 @@ def test_a_dropped_schema_is_not_configured_for_status_and_reads(
 def test_a_postgres_slot_keeps_one_provisional_store_and_closes_it(
     postgres_schema: PostgresSchema,
 ) -> None:
-    from markdown_vault_mcp.managers._vector_slot import VectorStoreSlot
+    from markdown_vault_core.managers._vector_slot import VectorStoreSlot
     from tests.conftest import MockEmbeddingProvider
     from tests.fixtures.postgres import lease_is_free
 
@@ -292,7 +292,7 @@ def test_an_empty_schema_still_says_where_it_lives(
     postgres_schema: PostgresSchema,
 ) -> None:
     """Status on a fresh deployment, before the first build (#1504 8c's review)."""
-    from markdown_vault_mcp.managers._vector_slot import VectorStoreSlot
+    from markdown_vault_core.managers._vector_slot import VectorStoreSlot
     from tests.conftest import MockEmbeddingProvider
 
     slot = VectorStoreSlot(

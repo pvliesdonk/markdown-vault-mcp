@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.scanner import HeadingChunker, parse_note_content
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.scanner import HeadingChunker, parse_note_content
 
 
 def _upsert(fts: FTSIndex, name: str, body: str) -> None:

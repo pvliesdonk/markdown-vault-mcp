@@ -7,11 +7,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.scanner import HeadingChunker, parse_note_content
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.scanner import HeadingChunker, parse_note_content
 
 if TYPE_CHECKING:
-    from markdown_vault_mcp.types import ParsedNote
+    from markdown_vault_core.types import ParsedNote
 
 
 def _make_note(name: str, body: str) -> ParsedNote:

@@ -15,6 +15,10 @@ resolution-markers = [
 ]
 
 [manifest]
+members = [
+    "markdown-vault-core",
+    "markdown-vault-mcp",
+]
 constraints = [{ name = "numpy", specifier = "<2.5" }]
 overrides = [{ name = "mdformat-tables", marker = "python_full_version < '3'" }]
 
@@ -1825,36 +1829,24 @@ wheels = [
 ]
 
 [[package]]
-name = "markdown-vault-mcp"
+name = "markdown-vault-core"
 version = "8.0.0"
-source = { editable = "." }
+source = { editable = "packages/markdown-vault-core" }
 dependencies = [
-    { name = "fastmcp", extra = ["tasks"] },
-    { name = "httpx" },
-    { name = "httpx2" },
     { name = "markdown-it-py" },
-    { name = "opentelemetry-api" },
     { name = "python-frontmatter" },
     { name = "pyyaml" },
-    { name = "requests" },
-    { name = "typer" },
-    { name = "uvicorn" },
 ]
 
 [package.optional-dependencies]
 all = [
     { name = "fastembed" },
-    { name = "fastmcp" },
     { name = "httpx" },
     { name = "numpy" },
     { name = "openai" },
     { name = "pgvector" },
     { name = "psycopg", extra = ["binary"] },
     { name = "psycopg-pool" },
-    { name = "watchdog" },
-]
-debug = [
-    { name = "debugpy" },
 ]
 embeddings = [
     { name = "fastembed" },
@@ -1865,6 +1857,65 @@ embeddings-api = [
     { name = "numpy" },
     { name = "openai" },
 ]
+postgres = [
+    { name = "numpy" },
+    { name = "pgvector" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "psycopg-pool" },
+]
+summarize = [
+    { name = "openai" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fastembed", marker = "extra == 'embeddings'", specifier = ">=0.3" },
+    { name = "httpx", marker = "extra == 'embeddings-api'", specifier = ">=0.25" },
+    { name = "markdown-it-py", specifier = ">=4.4.0,<5" },
+    { name = "markdown-vault-core", extras = ["embeddings-api", "embeddings", "summarize", "postgres"], marker = "extra == 'all'", editable = "packages/markdown-vault-core" },
+    { name = "numpy", marker = "extra == 'embeddings'" },
+    { name = "numpy", marker = "extra == 'embeddings-api'" },
+    { name = "numpy", marker = "extra == 'postgres'" },
+    { name = "openai", marker = "extra == 'embeddings-api'", specifier = ">=1.45" },
+    { name = "openai", marker = "extra == 'summarize'", specifier = ">=1.45" },
+    { name = "pgvector", marker = "extra == 'postgres'", specifier = ">=0.5" },
+    { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.3.1" },
+    { name = "psycopg-pool", marker = "extra == 'postgres'", specifier = ">=3.3" },
+    { name = "python-frontmatter", specifier = ">=1.0" },
+    { name = "pyyaml", specifier = ">=6" },
+]
+provides-extras = ["embeddings-api", "embeddings", "summarize", "postgres", "all"]
+
+[[package]]
+name = "markdown-vault-mcp"
+version = "8.0.0"
+source = { editable = "." }
+dependencies = [
+    { name = "fastmcp", extra = ["tasks"] },
+    { name = "httpx" },
+    { name = "httpx2" },
+    { name = "markdown-vault-core" },
+    { name = "opentelemetry-api" },
+    { name = "requests" },
+    { name = "typer" },
+    { name = "uvicorn" },
+]
+
+[package.optional-dependencies]
+all = [
+    { name = "fastmcp" },
+    { name = "markdown-vault-core", extra = ["all"] },
+    { name = "watchdog" },
+]
+debug = [
+    { name = "debugpy" },
+]
+embeddings = [
+    { name = "markdown-vault-core", extra = ["embeddings"] },
+]
+embeddings-api = [
+    { name = "markdown-vault-core", extra = ["embeddings-api"] },
+]
 file-watcher = [
     { name = "watchdog" },
 ]
@@ -1872,16 +1923,13 @@ mcp = [
     { name = "fastmcp" },
 ]
 postgres = [
-    { name = "numpy" },
-    { name = "pgvector" },
-    { name = "psycopg", extra = ["binary"] },
-    { name = "psycopg-pool" },
+    { name = "markdown-vault-core", extra = ["postgres"] },
 ]
 property-tests = [
     { name = "hypothesis" },
 ]
 summarize = [
-    { name = "openai" },
+    { name = "markdown-vault-core", extra = ["summarize"] },
 ]
 
 [package.dev-dependencies]
@@ -1920,40 +1968,26 @@ docs = ">=3.11.5"
 [package.metadata]
 requires-dist = [
     { name = "debugpy", marker = "extra == 'debug'", specifier = ">=1.8" },
-    { name = "fastembed", marker = "extra == 'all'", specifier = ">=0.3" },
-    { name = "fastembed", marker = "extra == 'embeddings'", specifier = ">=0.3" },
     { name = "fastmcp", marker = "extra == 'all'", specifier = ">=4,<5" },
     { name = "fastmcp", marker = "extra == 'mcp'", specifier = ">=4,<5" },
     { name = "fastmcp", extras = ["tasks"], specifier = ">=4.2.6" },
     { name = "httpx", specifier = ">=0.25" },
-    { name = "httpx", marker = "extra == 'all'", specifier = ">=0.25" },
-    { name = "httpx", marker = "extra == 'embeddings-api'", specifier = ">=0.25" },
     { name = "httpx2" },
     { name = "hypothesis", marker = "extra == 'property-tests'", specifier = ">=6" },
-    { name = "markdown-it-py", specifier = ">=4.4.0,<5" },
-    { name = "numpy", marker = "extra == 'all'" },
-    { name = "numpy", marker = "extra == 'embeddings'" },
-    { name = "numpy", marker = "extra == 'embeddings-api'" },
-    { name = "numpy", marker = "extra == 'postgres'" },
-    { name = "openai", marker = "extra == 'all'", specifier = ">=1.45" },
-    { name = "openai", marker = "extra == 'embeddings-api'", specifier = ">=1.45" },
-    { name = "openai", marker = "extra == 'summarize'", specifier = ">=1.45" },
+    { name = "markdown-vault-core", editable = "packages/markdown-vault-core" },
+    { name = "markdown-vault-core", extras = ["all"], marker = "extra == 'all'", editable = "packages/markdown-vault-core" },
+    { name = "markdown-vault-core", extras = ["embeddings"], marker = "extra == 'embeddings'", editable = "packages/markdown-vault-core" },
+    { name = "markdown-vault-core", extras = ["embeddings-api"], marker = "extra == 'embeddings-api'", editable = "packages/markdown-vault-core" },
+    { name = "markdown-vault-core", extras = ["postgres"], marker = "extra == 'postgres'", editable = "packages/markdown-vault-core" },
+    { name = "markdown-vault-core", extras = ["summarize"], marker = "extra == 'summarize'", editable = "packages/markdown-vault-core" },
     { name = "opentelemetry-api" },
-    { name = "pgvector", marker = "extra == 'all'", specifier = ">=0.5" },
-    { name = "pgvector", marker = "extra == 'postgres'", specifier = ">=0.5" },
-    { name = "psycopg", extras = ["binary"], marker = "extra == 'all'", specifier = ">=3.3.1" },
-    { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.3.1" },
-    { name = "psycopg-pool", marker = "extra == 'all'", specifier = ">=3.3" },
-    { name = "psycopg-pool", marker = "extra == 'postgres'", specifier = ">=3.3" },
-    { name = "python-frontmatter", specifier = ">=1.0" },
-    { name = "pyyaml", specifier = ">=6" },
     { name = "requests", specifier = ">=2.33.0" },
     { name = "typer", specifier = ">=0.12" },
     { name = "uvicorn", specifier = ">=0.50" },
     { name = "watchdog", marker = "extra == 'all'", specifier = ">=4.0.2" },
     { name = "watchdog", marker = "extra == 'file-watcher'", specifier = ">=4.0.2" },
 ]
-provides-extras = ["mcp", "embeddings-api", "embeddings", "file-watcher", "summarize", "postgres", "all", "debug", "property-tests"]
+provides-extras = ["mcp", "file-watcher", "embeddings-api", "embeddings", "summarize", "postgres", "all", "debug", "property-tests"]
 
 [package.metadata.requires-dev]
 browser = [{ name = "pytest-playwright", specifier = ">=0.5" }]

@@ -15,20 +15,20 @@ from unittest.mock import DEFAULT, MagicMock, Mock
 
 import pytest
 
-from markdown_vault_mcp._vault_files import VaultFiles
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core._vault_files import VaultFiles
+from markdown_vault_core.exceptions import (
     ConcurrentModificationError,
     DocumentExistsError,
     DocumentNotFoundError,
     InvalidRequestError,
     ReadOnlyError,
 )
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.hashing import compute_etag
-from markdown_vault_mcp.managers._write_notifier import WriteNotifier
-from markdown_vault_mcp.managers.artifacts import ArtifactPolicy, ArtifactStore
-from markdown_vault_mcp.managers.document import DocumentManager
-from markdown_vault_mcp.scanner import HeadingChunker
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.hashing import compute_etag
+from markdown_vault_core.managers._write_notifier import WriteNotifier
+from markdown_vault_core.managers.artifacts import ArtifactPolicy, ArtifactStore
+from markdown_vault_core.managers.document import DocumentManager
+from markdown_vault_core.scanner import HeadingChunker
 from tests.fixtures.vault_files import MemoryFiles
 
 if TYPE_CHECKING:
@@ -95,8 +95,10 @@ LOOKS = pytest.mark.parametrize(
 class TestValidatePath:
     def test_an_allowed_path_resolves_under_the_vault(self) -> None:
         files = _files()
-        path = _store(files).validate_path("assets/a.png")
-        assert path == files.root / "assets" / "a.png"
+        store, path = _store(files), files.root / "assets" / "a.png"
+        assert store.validate_path("assets/a.png") == path
+        # What a symbolic link points at: tests/test_reader_path_checks.py.
+        assert store.validate_link_target("assets/a.png") == path
 
     @pytest.mark.parametrize(
         ("path", "message"),

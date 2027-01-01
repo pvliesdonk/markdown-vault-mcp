@@ -8,7 +8,7 @@ containment so the spec cannot silently drift from the configuration surface
 ``docs/superpowers/specs/2026-06-16-config-generator-design.md``).
 
 The inventory is every ``MARKDOWN_VAULT_MCP_*`` (and known-bare) env read across
-the ``markdown_vault_mcp`` package.
+the source of every distribution.
 
 The extractor recognizes three read forms: the ``env``/``env_int``/``env_float``
 /``opt_int`` helper family (alias-resolved per file), full-literal
@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-import markdown_vault_mcp
+from tests.fixtures.source_roots import source_modules
 
 PREFIX = "MARKDOWN_VAULT_MCP"
 
@@ -57,12 +57,6 @@ GENERATORS_JS_PATH = REPO_ROOT / "docs/javascripts/config-wizard/generators.js"
 # point FastMCP's state at the mounted volume; it is owned by FastMCP, not read
 # by any config code here.
 GENERATOR_INJECTED = {"FASTMCP_HOME"}
-
-
-def _package_source_files() -> list[Path]:
-    """All Python source files in the ``markdown_vault_mcp`` package."""
-    pkg_dir = Path(markdown_vault_mcp.__file__).parent
-    return sorted(pkg_dir.rglob("*.py"))
 
 
 def _helper_alias_map(tree: ast.AST) -> dict[str, str]:
@@ -162,7 +156,7 @@ def _filter_config_vars(names: set[str]) -> set[str]:
 def inventory() -> frozenset[str]:
     """The env vars the package reads; parsed once, as every test needs it."""
     out: set[str] = set()
-    for path in _package_source_files():
+    for path in source_modules().values():
         out |= extract_env_vars_from_source(path.read_text(encoding="utf-8"))
     return frozenset(_filter_config_vars(out))
 

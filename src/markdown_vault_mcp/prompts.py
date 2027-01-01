@@ -7,11 +7,11 @@ Call :func:`register_prompts` after constructing the
 
 # No ``from __future__ import annotations`` here: under postponed annotations
 # FastMCP appends a JSON-schema sentence to every ``str`` prompt argument.
+import asyncio
 import importlib.resources
 import inspect
 import keyword
 import logging
-import os
 import re
 from pathlib import Path, PurePosixPath
 from string import Template
@@ -21,13 +21,13 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 from fastmcp import FastMCP
+from fastmcp.dependencies import Depends
+
+from markdown_vault_core import InvalidRequestError, Vault, split_note
+from markdown_vault_mcp._files import is_directory, read_text_utf8
+from markdown_vault_mcp.domain import get_vault
 
 from ._icons import _TOOL_ICONS
-from .exceptions import InvalidRequestError
-from .scanner import parse_frontmatter
-from .utils import is_note, resolve_inside
-from .utils.fs import is_directory, is_regular_file
-from .utils.text import read_text_utf8
 
 _BUILTIN_PROMPTS_DIR = importlib.resources.files("markdown_vault_mcp").joinpath(
     "static/prompts"
@@ -55,15 +55,13 @@ _SUMMARIZE_ROUTE_NOTE = (
 
 logger = logging.getLogger(__name__)
 
-# Cap on the templates create_from_template lists (#2608). The walk descends
-# no further once one past it is found; it reads directory entries only,
-# never file contents.
+# Cap on the templates create_from_template shows (#2608).
 _MAX_LISTED_TEMPLATES = 50
 
 # (folder, reason) pairs already logged as template_listing_failed, so a
 # misconfigured or unreadable templates folder warns once per process rather
 # than on every render of the prompt.
-_TEMPLATE_LISTING_WARNED: set[tuple[str, str]] = set()
+_TEMPLATE_LISTING_WARNED: set[tuple[str | None, str]] = set()
 
 # Argument names must be plain, non-keyword Python identifiers: they become
 # parameters of a synthetic inspect.Signature (see _build_prompt_fn), so a name
@@ -221,14 +219,20 @@ def _load_user_prompt_defs(prompts_folder: str | None) -> dict[str, dict[str, An
     for md_file in sorted(folder.glob("*.md")):
         name = md_file.stem
         try:
-            post = parse_frontmatter(read_text_utf8(md_file))
-        except Exception:
+            parts = split_note(read_text_utf8(md_file))
+        except (OSError, UnicodeDecodeError) as exc:
             logger.warning(
-                "user_prompt_parse_failed path=%r",
-                str(md_file),
-                exc_info=True,
+                "user_prompt_parse_failed path=%r error=%s", str(md_file), exc
             )
             continue
+        if parts.frontmatter_error is not None:
+            logger.warning(
+                "user_prompt_parse_failed path=%r error=%s",
+                str(md_file),
+                parts.frontmatter_error,
+            )
+            continue
+        post = parts.frontmatter
 
         description: str = str(post.get("description") or "")
         raw_arguments = post.get("arguments") or []
@@ -254,7 +258,7 @@ def _load_user_prompt_defs(prompts_folder: str | None) -> dict[str, dict[str, An
             "description": description,
             "arguments": arguments,
             "tags": tags,
-            "content": post.content,
+            "content": parts.body.strip(),
         }
         logger.debug("user_prompt_loaded name=%s file=%s", name, md_file.name)
 
@@ -331,15 +335,15 @@ def _load_builtin_prompt(name: str) -> dict[str, Any] | None:
     except FileNotFoundError:
         logger.warning("builtin_prompt_file_missing prompt=%s", name)
         return None
-    try:
-        post = parse_frontmatter(text)
-    except Exception:
+    parts = split_note(text)
+    if parts.frontmatter_error is not None:
         logger.warning(
-            "builtin_prompt_parse_failed prompt=%s",
+            "builtin_prompt_parse_failed prompt=%s error=%s",
             name,
-            exc_info=True,
+            parts.frontmatter_error,
         )
         return None
+    post = parts.frontmatter
     raw_arguments = post.get("arguments") or []
     if not isinstance(raw_arguments, list):
         raw_arguments = []
@@ -360,7 +364,7 @@ def _load_builtin_prompt(name: str) -> dict[str, Any] | None:
         "arguments": arguments,
         "tags": tags,
         "icons": str(post.get("icons", "")),
-        "content": post.content,
+        "content": parts.body.strip(),
     }
 
 
@@ -447,83 +451,42 @@ def register_prompts(mcp: FastMCP) -> None:
                 )
 
 
-def _listable_name(name: str) -> bool:
-    """True when a templates-folder entry name may appear in the prompt.
-
-    Dot names are skipped, and so is a name that could break out of the
-    prompt's code span or line (a backtick, a newline or another control
-    character).
-    """
-    return not name.startswith(".") and name.isprintable() and "`" not in name
+def _fits_code_span(text: str) -> bool:
+    """False for *text* that could break out of the prompt's code span or line."""
+    return text.isprintable() and "`" not in text
 
 
-def _raise_walk_error(err: OSError) -> None:
-    """``os.walk`` error hook: surface an unreadable directory to the caller."""
-    raise err
-
-
-def _walk_templates(root: Path, folder: str) -> list[str]:
-    """Collect template paths under *root* in sorted walk order.
-
-    Symlinked directories are not followed; a broken or looping symlink, and a
-    symlinked file whose target lies outside *root*, are skipped. Stops one past
-    :data:`_MAX_LISTED_TEMPLATES` so the caller can tell the list was cut.
+def _list_templates(vault: Vault, templates_folder: str | None) -> list[str] | None:
+    """List the templates the prompt can show (#2608).
 
     Args:
-        root: Resolved absolute templates folder.
-        folder: The templates folder as configured, vault-relative.
+        vault: The vault the prompt is for.
+        templates_folder: The configured templates folder.
 
     Returns:
-        Vault-relative template paths spelled under *folder*.
-
-    Raises:
-        OSError: If a directory under *root* cannot be listed.
-    """
-    found: list[str] = []
-    for dirpath, dirnames, filenames in os.walk(root, onerror=_raise_walk_error):
-        dirnames[:] = sorted(d for d in dirnames if _listable_name(d))
-        base = Path(dirpath)
-        for name in sorted(filenames):
-            path = base / name
-            if not (_listable_name(name) and is_note(name)):
-                continue
-            if not (is_regular_file(path) and path.resolve().is_relative_to(root)):
-                continue
-            found.append((PurePosixPath(folder) / path.relative_to(root)).as_posix())
-            if len(found) > _MAX_LISTED_TEMPLATES:
-                return found
-    return found
-
-
-def _list_templates(source_dir: Path, templates_folder: str) -> list[str] | None:
-    """List the templates in *templates_folder*, read from disk (#2608).
-
-    Reads the folder directly, as the conventions resolver reads conventions
-    files, so the index-exclude setting does not hide a template from it.
-
-    Args:
-        source_dir: Root directory of the vault.
-        templates_folder: The configured vault-relative templates folder.
-
-    Returns:
-        Up to one more than :data:`_MAX_LISTED_TEMPLATES` vault-relative
-        template paths (an empty list for a folder with none), or ``None``
-        when the folder is missing, lies outside the vault or cannot be read.
+        Their vault-relative paths, or ``None`` when there is no folder to
+        list or it cannot be listed, which the log says.
     """
     try:
-        root = resolve_inside(templates_folder, source_dir)
-        if not is_directory(root):
-            return None
-        return _walk_templates(root, templates_folder)
+        found = vault.list_templates()
     except InvalidRequestError:
         _warn_listing_failed(templates_folder, "outside_vault")
-    # RuntimeError: a symlink loop under Path.resolve before Python 3.13.
-    except (OSError, RuntimeError):
+    except OSError:
         _warn_listing_failed(templates_folder, "unreadable")
+    else:
+        if found is None:
+            return None
+        # The folder's own name is the operator's, so only what is below counts.
+        folder = PurePosixPath(templates_folder or "")
+        return [
+            path
+            for path in found
+            if _fits_code_span(str(PurePosixPath(path).relative_to(folder)))
+        ]
     return None
 
 
-def _warn_listing_failed(templates_folder: str, reason: str) -> None:
+def _warn_listing_failed(templates_folder: str | None, reason: str) -> None:
     """Log, once per process, why *templates_folder* could not be listed.
 
     The cause is the operator's configuration or the folder's permissions,
@@ -602,23 +565,23 @@ def _clean_template_name(template_name: str) -> str:
     return str(PurePosixPath(*resolved)) if resolved else ""
 
 
-def _register_create_from_template(
-    mcp: FastMCP, templates_folder: str | None, source_dir: Path | None = None
-) -> None:
+def _register_create_from_template(mcp: FastMCP, templates_folder: str | None) -> None:
     """Register the built-in ``create_from_template`` prompt on *mcp*.
 
     The prompt body closes over *templates_folder* so the guidance references
     the configured templates directory. Path components in ``template_name`` are
     normalized (``..`` segments are popped) so the displayed example path
     cannot escape the templates folder. Without a ``template_name``, the prompt
-    lists the templates under *source_dir* at render time (#2608); with no
-    *source_dir*, or a folder it cannot list, it has the model ask the user
+    lists the vault's templates at render time (#2608); with no templates
+    folder, or one it cannot list, it has the model ask the user
     for the template's name, since templates are vault metadata that no
     listing tool returns (#1442).
     """
 
     @mcp.prompt(tags={"write"}, icons=_TOOL_ICONS["write"])
-    def create_from_template(template_name: str = "") -> str:
+    async def create_from_template(
+        template_name: str = "", vault: Vault = Depends(get_vault)
+    ) -> str:
         """Create a new note from one of the vault's templates.
 
         Args:
@@ -635,11 +598,9 @@ def _register_create_from_template(
             else ""
         )
         templates = (
-            _list_templates(source_dir, templates_folder)
-            if not template_name_clean
-            and source_dir is not None
-            and templates_folder is not None
-            else None
+            None
+            if template_name_clean
+            else await asyncio.to_thread(_list_templates, vault, templates_folder)
         )
         return (
             "## Role\n"
@@ -716,7 +677,6 @@ def register_domain_prompts(
     prompts_folder: str | None,
     *,
     summarize_tool_available: bool = False,
-    source_dir: Path | None = None,
 ) -> None:
     """Register the config-dependent prompts on *mcp*.
 
@@ -749,9 +709,6 @@ def register_domain_prompts(
             is registered (``config.summarize.has_provider()``); controls
             whether ``summarize-subtree`` recommends it via its
             ``${route_note}`` slot (#1035).
-        source_dir: The vault root, from which ``create_from_template`` lists
-            the templates folder when rendered (#2608). ``None`` keeps the
-            prompt asking the user for the template's name instead.
     """
     user_prompt_defs = _load_user_prompt_defs(prompts_folder)
     if user_prompt_defs:
@@ -762,7 +719,7 @@ def register_domain_prompts(
         )
 
     if "create_from_template" not in user_prompt_defs:
-        _register_create_from_template(mcp, templates_folder, source_dir)
+        _register_create_from_template(mcp, templates_folder)
 
     if "summarize-subtree" not in user_prompt_defs:
         _register_summarize_subtree(mcp, summarize_tool_available)

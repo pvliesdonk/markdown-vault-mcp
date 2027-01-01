@@ -11,13 +11,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 from unittest.mock import create_autospec
 
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.interfaces import ContentEnumerator, EmbeddingStore
-from markdown_vault_mcp.managers.link import LinkManager
-from markdown_vault_mcp.managers.search import SearchManager
-from markdown_vault_mcp.scanner import parse_note_content
-from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
-from markdown_vault_mcp.types import (
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.interfaces import ContentEnumerator, EmbeddingStore
+from markdown_vault_core.managers.link import LinkManager
+from markdown_vault_core.managers.search import SearchManager
+from markdown_vault_core.scanner import parse_note_content
+from markdown_vault_core.stores.numpy_sidecar import NumpySidecarBackend
+from markdown_vault_core.types import (
     ANY_TOKEN,
     ContentEntry,
     ContentListing,
@@ -31,8 +31,8 @@ from tests.fixtures.paths import ABSENT_DIR
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
-    from markdown_vault_mcp.providers import EmbeddingProvider
-    from markdown_vault_mcp.scanner import ChunkStrategy
+    from markdown_vault_core.providers import EmbeddingProvider
+    from markdown_vault_core.scanner import ChunkStrategy
 
 
 def _index_of(
@@ -104,7 +104,7 @@ def content_store(files: Mapping[str, str | None], *, complete: bool = True) -> 
         complete: Whether the listing says every folder was read.
 
     Returns:
-        A stub of :class:`~markdown_vault_mcp.interfaces.ContentEnumerator`,
+        A stub of :class:`~markdown_vault_core.interfaces.ContentEnumerator`,
         whose files all changed at time 0.
     """
     content = create_autospec(ContentEnumerator, instance=True)
@@ -202,7 +202,7 @@ def ranked_vectors(
             ``None`` gives every row the text ``zebra``.
 
     Returns:
-        A stub of :class:`~markdown_vault_mcp.interfaces.EmbeddingStore`; a
+        A stub of :class:`~markdown_vault_core.interfaces.EmbeddingStore`; a
         test reads the limits it was asked for from ``search.call_args_list``.
     """
     rows = [

@@ -1,4 +1,4 @@
-"""Tests for markdown_vault_mcp.utils.text."""
+"""Tests for markdown_vault_core.utils.text."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import pytest
 if TYPE_CHECKING:
     from pathlib import Path
 
-from markdown_vault_mcp.utils.text import (
+from markdown_vault_core.utils.text import (
     CHAR_SUBS,
     build_position_map,
     find_closest_match,
@@ -225,7 +225,7 @@ class TestFindClosestMatch:
 class TestUtf8BomHelpers:
     @pytest.mark.medium
     def test_read_text_utf8_passes_through_without_bom(self, tmp_path) -> None:
-        from markdown_vault_mcp.utils.text import read_text_utf8
+        from markdown_vault_core.utils.text import read_text_utf8
 
         p = tmp_path / "plain.md"
         p.write_text("# Title\n\nbody\n", encoding="utf-8")
@@ -233,7 +233,7 @@ class TestUtf8BomHelpers:
 
     @pytest.mark.small
     def test_decode_utf8_strips_leading_bom(self) -> None:
-        from markdown_vault_mcp.utils.text import decode_utf8
+        from markdown_vault_core.utils.text import decode_utf8
 
         assert (
             decode_utf8(b"\xef\xbb\xbf---\ntitle: x\n---\n") == "---\ntitle: x\n---\n"
@@ -241,7 +241,7 @@ class TestUtf8BomHelpers:
 
     @pytest.mark.small
     def test_decode_utf8_passes_through_without_bom(self) -> None:
-        from markdown_vault_mcp.utils.text import decode_utf8
+        from markdown_vault_core.utils.text import decode_utf8
 
         assert decode_utf8(b"plain text\n") == "plain text\n"
 
@@ -249,7 +249,7 @@ class TestUtf8BomHelpers:
     def test_decode_utf8_raises_on_non_utf8(self) -> None:
         import pytest
 
-        from markdown_vault_mcp.utils.text import decode_utf8
+        from markdown_vault_core.utils.text import decode_utf8
 
         with pytest.raises(UnicodeDecodeError):
             decode_utf8(b"\xff\xfe\x80")

@@ -10,38 +10,42 @@ import contextlib
 import logging
 import subprocess
 import threading
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, get_args
 from unittest.mock import MagicMock, create_autospec
 
 import pytest
 
-from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.config_sections import VaultSettings
-from markdown_vault_mcp.config_sections._assembly import (
-    to_vault_instances,
-    to_vault_settings,
-)
-from markdown_vault_mcp.config_sections.git import VERSION_CONTROL_VALUES, GitConfig
-from markdown_vault_mcp.exceptions import ConfigurationError, SubmodulePathError
-from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.git._engine import EngineRefusal
-from markdown_vault_mcp.git._engines import (
+from markdown_vault_core.exceptions import ConfigurationError, SubmodulePathError
+from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git._engine import EngineRefusal
+from markdown_vault_core.git._engines import (
     GIT_COMMAND_LINE,
     NO_VERSION_CONTROL,
     NoVersionControl,
     engine_builder,
 )
-from markdown_vault_mcp.git._no_history import NO_HISTORY
-from markdown_vault_mcp.git.bootstrap import RepoBootstrap
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core.git._no_history import NO_HISTORY
+from markdown_vault_core.git.bootstrap import RepoBootstrap
+from markdown_vault_core.git.types import VersionControl
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
+from markdown_vault_mcp.config import ProjectConfig
+from markdown_vault_mcp.config_sections._assembly import (
+    settings_from_config,
+    to_vault_instances,
+    to_vault_settings,
+)
+from markdown_vault_mcp.config_sections.git import VERSION_CONTROL_VALUES, GitConfig
 from tests.fixtures.declared_store import DeclaredStore
 from tests.fixtures.git import make_superproject
+from tests.fixtures.logging import own_logs_at
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-    from markdown_vault_mcp.git import VersionedStore
+    from markdown_vault_core.git import VersionedStore
+    from markdown_vault_core.git._engines import EngineBuilder
 
 _PREFIX = "MARKDOWN_VAULT_MCP_"
 _URL = "https://example.invalid/vault.git"
@@ -168,7 +172,7 @@ class TestTheSetting:
         monkeypatch: pytest.MonkeyPatch,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp"):
+        with own_logs_at(caplog, logging.INFO):
             config = _serve(
                 monkeypatch,
                 absent_dir,
@@ -178,7 +182,7 @@ class TestTheSetting:
             )
         assert config.git.token == "t0k"
         assert config.git.synchronises is False
-        assert VaultSettings.from_project_config(config).git_pull_interval_s == 0
+        assert settings_from_config(config).git_pull_interval_s == 0
         assert caplog.records == []
 
     def test_a_vault_synchronises_only_with_a_remote_and_version_control(self) -> None:
@@ -187,9 +191,44 @@ class TestTheSetting:
         assert GitConfig(token="t0k").synchronises is True
         assert GitConfig(token="t0k", version_control="none").synchronises is False
 
-    def test_every_value_names_a_builder(self) -> None:
-        builders = [engine_builder(value) for value in VERSION_CONTROL_VALUES]
-        assert builders == [GIT_COMMAND_LINE, NO_VERSION_CONTROL]
+    def test_the_server_offers_what_the_library_has_a_builder_for(self) -> None:
+        values = get_args(VersionControl)
+        assert values == VERSION_CONTROL_VALUES
+        assert [engine_builder(value) for value in values] == [
+            GIT_COMMAND_LINE,
+            NO_VERSION_CONTROL,
+        ]
+
+
+@pytest.mark.small
+class TestTheLibrarysSetting:
+    """``GitWriteSettings.version_control`` chooses for a program of one's own."""
+
+    @pytest.mark.parametrize(
+        ("settings", "builder"),
+        [
+            (GitWriteSettings(), GIT_COMMAND_LINE),
+            (GitWriteSettings(version_control="none"), NO_VERSION_CONTROL),
+            (
+                GitWriteSettings(version_control="none", engines=GIT_COMMAND_LINE),
+                GIT_COMMAND_LINE,
+            ),
+        ],
+        ids=["default", "none", "a builder of one's own"],
+    )
+    def test_it_names_the_builder_of_the_store(
+        self, settings: GitWriteSettings, builder: EngineBuilder
+    ) -> None:
+        store = GitWriteStrategy(settings)
+        assert store._bootstrap.engines is builder
+        store.close()
+
+    def test_another_value_is_refused(self) -> None:
+        with pytest.raises(ConfigurationError) as raised:
+            GitWriteSettings(version_control="svn")  # type: ignore[arg-type]
+        assert str(raised.value) == (
+            "version_control must be one of git, none; got 'svn'."
+        )
 
 
 @pytest.mark.small
@@ -221,7 +260,7 @@ class TestTheBuilderIsInPlaceFirst:
         config = ProjectConfig(
             source_dir=absent_dir, version_control="none", git_token="t"
         )
-        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp"):
+        with own_logs_at(caplog, logging.INFO):
             instances = to_vault_instances(config)
         try:
             assert instances.git_pull_interval_s == 0
@@ -341,7 +380,7 @@ class TestTheGuardInsideASuperproject:
     ) -> None:
         source = make_superproject(tmp_path)
         vault = serve(_serve(monkeypatch, source, VERSION_CONTROL="none"))
-        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.INFO, logger="markdown_vault_core.git"):
             vault.writer.write("sub/new.md", "# New\n")
             vault.writer.write("top-level.md", "# Top\n")
             vault.close()

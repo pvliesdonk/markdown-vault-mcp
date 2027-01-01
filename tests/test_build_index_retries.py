@@ -8,13 +8,13 @@ from unittest import mock
 
 import pytest
 
-from markdown_vault_mcp.fts_index import FTSIndex
+from markdown_vault_core.fts_index import FTSIndex
 from tests.fixtures.coordinator import make_coordinator
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from markdown_vault_mcp.types import ParsedNote
+    from markdown_vault_core.types import ParsedNote
 
 
 @pytest.mark.medium

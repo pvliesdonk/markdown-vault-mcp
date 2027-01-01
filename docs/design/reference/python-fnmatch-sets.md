@@ -36,7 +36,7 @@ can match nothing, and the paths it names are then served (#3180).
 - Covers: where a bracket set ends, which characters in it are literal, and
   what an unclosed `[` and a backwards range mean.
 - Does not cover: `*`, `?`, `os.path.normcase`, or the `glob` module.
-- Depended on by: `src/markdown_vault_mcp/_path_policy.py` (`any_case_glob`),
+- Depended on by: `packages/markdown-vault-core/src/markdown_vault_core/_path_policy.py` (`any_case_glob`),
   `docs/design/design.md`, the path admission section.
 
 ## Claims

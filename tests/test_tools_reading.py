@@ -18,9 +18,9 @@ from unittest.mock import call
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp.citations import CitationReport
-from markdown_vault_mcp.exceptions import DocumentNotFoundError, InvalidRequestError
-from markdown_vault_mcp.types import (
+from markdown_vault_core.citations import CitationReport
+from markdown_vault_core.exceptions import DocumentNotFoundError, InvalidRequestError
+from markdown_vault_core.types import (
     AttachmentContent,
     AttachmentInfo,
     FileEtag,
@@ -186,11 +186,16 @@ async def test_an_outline_of_either_shape_is_a_result(
 async def test_the_counts_come_with_the_state_of_the_bundle(
     stub_tools: StubTools,
 ) -> None:
-    report = {"capabilities": {"read_semantics": "off"}}
+    capabilities = {"read_semantics": "off"}
     stub_tools.vault.reader.stats.return_value = _STATS
-    stub_tools.vault.okf_stats_report.return_value = report
+    stub_tools.vault.okf_stats_report.return_value = {"capabilities": capabilities}
+    stub_tools.configure(okf_verify="off")
     result = await stub_tools.call("stats")
-    assert result.structured_content == {**asdict(_STATS), "okf": report}
+    verify = {"configured": False, "effective": False, "reason": "verify_off"}
+    assert result.structured_content == {
+        **asdict(_STATS),
+        "okf": {"capabilities": {**capabilities, "verify": verify}},
+    }
 
 
 @pytest.mark.small
@@ -208,7 +213,7 @@ async def test_stats_date_the_last_synchronization(
     """The tool and the resource say the same (#3246)."""
     vault = stub_tools.vault
     vault.reader.stats.return_value = _STATS
-    vault.okf_stats_report.return_value = {}
+    vault.okf_stats_report.return_value = {"capabilities": {}}
     vault.synchronizes, vault.last_synchronized = True, last
 
     tool = (await stub_tools.call("stats")).structured_content
@@ -267,6 +272,17 @@ async def test_a_note_that_is_not_there_is_an_error(stub_tools: StubTools) -> No
     text = result.content[0].text
     assert "gone.md" in text
     assert "with search" in text  # What to do next.
+
+
+@pytest.mark.small
+async def test_read_returns_no_attachment_over_the_servers_limit(
+    stub_tools: StubTools,
+) -> None:
+    stub_tools.configure(max_attachment_size_mb=16 / 1048576)
+    stub_tools.vault.reader.attachment_size.return_value = 17
+    result = await stub_tools.call("read", path="p.png")
+    assert result.is_error
+    assert "over the 16-byte limit" in result.content[0].text
 
 
 @pytest.mark.medium  # The server builds a vault of files, with its writer thread.

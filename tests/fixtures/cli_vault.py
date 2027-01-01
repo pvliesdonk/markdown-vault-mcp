@@ -2,23 +2,23 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 from unittest.mock import Mock, patch
 
 import pytest
 
+from markdown_vault_core.facets.index import IndexFacet
+from markdown_vault_core.facets.reader import ReaderFacet
+from markdown_vault_core.facets.writer import WriterFacet
+from markdown_vault_core.types import IndexStats, ReindexResult
+from markdown_vault_core.vault import Vault
 from markdown_vault_mcp import cli
-from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.config_sections._assembly import VaultInstances
-from markdown_vault_mcp.facets.index import IndexFacet
-from markdown_vault_mcp.facets.reader import ReaderFacet
-from markdown_vault_mcp.facets.writer import WriterFacet
-from markdown_vault_mcp.types import IndexStats, ReindexResult
-from markdown_vault_mcp.vault import Vault
+from tests.fixtures.embedding_provider import MockEmbeddingProvider
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 
 class BuiltVault(NamedTuple):
@@ -27,7 +27,6 @@ class BuiltVault(NamedTuple):
     build: Mock
     vault: Mock
     instances: Mock
-    settings: VaultSettings
 
 
 @pytest.fixture
@@ -47,12 +46,30 @@ def built_vault() -> Iterator[BuiltVault]:
     vault.reader = Mock(spec=ReaderFacet)
     vault.reader.search.return_value = []
     vault.writer = Mock(spec=WriterFacet)
-    vault.okf.state.return_value.active = False
+    vault.okf_state.return_value.active = False
     instances = Mock(spec=VaultInstances)
-    settings = VaultSettings()
     with patch.object(cli, "_build_vault", autospec=True) as build:
-        build.return_value = cli._BuiltVault(vault, instances, settings)
-        yield BuiltVault(build, vault, instances, settings)
+        build.return_value = cli._BuiltVault(vault, instances)
+        yield BuiltVault(build, vault, instances)
+
+
+@pytest.fixture
+def resolved_instances(monkeypatch: pytest.MonkeyPatch) -> Iterator[Mock]:
+    """Resolve no model or repository for a command that reads its configuration.
+
+    The vault's folder is one that exists; nothing lists or reads it. Yields the
+    call that asks for the collaborators, which returns stubs of them.
+    """
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(Path(__file__).parent))
+    instances = Mock(spec=VaultInstances)
+    instances.embedding_provider = MockEmbeddingProvider()
+    instances.git_pull_interval_s = 0
+    with patch(
+        "markdown_vault_mcp.config_sections._assembly.to_vault_instances",
+        autospec=True,
+        return_value=instances,
+    ) as resolve:
+        yield resolve
 
 
 @pytest.fixture

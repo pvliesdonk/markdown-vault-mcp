@@ -1,187 +1,216 @@
-"""Guard for the public import surface of the `markdown_vault_mcp` package root.
+"""Guard for the library's supported surface: `markdown_vault_core.__all__` (#1436).
 
-A change that removes or renames a name importable from the package root is a
-breaking change to the public library interface, and must be marked as such
-(`feat!:` / `fix!:`) so the release pipeline
-cuts a major.  Historically this class of break shipped unmarked: the author
-sees an internal refactor, downstream consumers see `ImportError`.  These tests
-make the surface mechanical — the project-owned snapshot
-`tests/public_import_surface.txt` is the expected set of names, and any drift
-between it and the real, imported package fails at PR time with instructions.
+Removing or renaming a supported name, or changing its members, parameters,
+fields, defaults or allowed values, breaks programs that use the library. The
+snapshot `tests/public_import_surface.txt` records them all, and a difference
+fails here with what to do. Regenerate it with::
 
-The surface definition: every non-underscore name in ``dir(package)`` or
-``__all__`` that resolves via ``getattr``, enumerated in a fresh interpreter.
-``dir()`` + ``getattr`` (rather than a static ``__all__`` read) is deliberate —
-a root that re-exports through a lazy PEP 562 ``__getattr__`` map still counts,
-and a minimal root exporting nothing yields an empty surface.  The fresh
-interpreter keeps the result independent of whatever submodules earlier tests
-happened to import.
+    uv run python -m tests.test_import_surface --update
 
-Ownership: this file is template-owned (re-rendered on `copier update`); the
-snapshot is project-owned (seeded once, then yours).  Regenerate it with::
-
-    uv run python tests/test_import_surface.py --update
+It records shapes, not behaviour: an attribute that only `__init__` sets, such
+as `DocumentUnreadableError.path`, is not in it.
 """
 
 from __future__ import annotations
 
-import json
-import subprocess
+import inspect
+import re
 import sys
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
-# The snapshot is a file, and the names are read in a process of their own.
-pytestmark = pytest.mark.medium
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-SNAPSHOT = REPO_ROOT / "tests" / "public_import_surface.txt"
-UPDATE_COMMAND = "uv run python tests/test_import_surface.py --update"
-
-_HEADER = """\
-# Public import surface of the `markdown_vault_mcp` package root — one name
-# per line, sorted.  `#` lines and blank lines are ignored.
-#
-# Project-owned (seeded once by the template, never re-rendered), consumed by
-# the template-owned tests/test_import_surface.py.  Regenerate with:
-#
-#     uv run python tests/test_import_surface.py --update
-#
-# Removing a name from this file is a breaking change to the public library
-# interface: the commit that does it must be marked breaking (`feat!:` /
-# `fix!:`) per the versioning policy
-# (pvliesdonk/fastmcp-server-template#342).
-"""
-
-# Runs in a fresh interpreter so the enumeration cannot be polluted by
-# submodules that earlier tests imported (importing `pkg.sub` binds `sub` as an
-# attribute of `pkg` for the rest of the process).
-_ENUMERATE = """\
-import importlib
-import json
-
-module = importlib.import_module("markdown_vault_mcp")
-names = set(dir(module)) | set(getattr(module, "__all__", ()))
-missing = object()
-public = sorted(
-    name
-    for name in names
-    if not name.startswith("_") and getattr(module, name, missing) is not missing
+import markdown_vault_core
+from markdown_vault_core import exceptions
+from tests.fixtures.library_surface import (
+    ONLY_MEMBERS,
+    UNSUPPORTED_MEMBERS,
+    signature,
+    surface_lines,
+    type_names,
 )
-print(json.dumps(public))
+from tests.fixtures.source_roots import REPO_ROOT
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+SNAPSHOT = REPO_ROOT / "tests" / "public_import_surface.txt"
+API_PAGES = REPO_ROOT / "docs" / "reference" / "api"
+UPDATE_COMMAND = "uv run python -m tests.test_import_surface --update"
+
+_HEADER = f"""\
+# The library's supported surface: every name in `markdown_vault_core.__all__`
+# with its members. Read by tests/test_import_surface.py. Regenerate with:
+#
+#     {UPDATE_COMMAND}
+#
+# Removing or changing a line is a breaking change to the public library
+# interface when the last stable release has that line (AGENTS.md, "Breaking
+# Changes and the `!` Marker"). Adding one is not.
 """
 
+#: Types a supported signature names that are not supported themselves, because
+#: a caller never has to name them.
+_NOT_SUPPORTED_TYPES = {
+    "ChunkStrategy": "implementing one: #2011; a caller names a strategy",
+    "EmbeddingStore": "implementing one: #2011",
+    "VectorBackend": "implementing one: #2011",
+    "VersionedStore": "implementing one: #2011; a caller uses `GitWriteStrategy`",
+}
+#: Types of the standard library.
+_STANDARD_TYPES = {
+    "AbstractContextManager",
+    "Any",
+    "Callable",
+    "False",
+    "Future",
+    "Iterator",
+    "Literal",
+    "Mapping",
+    "None",
+    "NotRequired",
+    "OSError",
+    "Path",
+    "RuntimeError",
+    "Sequence",
+    "True",
+    "ValueError",
+    "datetime",
+}
 
-def current_surface() -> list[str]:
-    """Enumerate the package root's public names in a fresh interpreter.
 
-    Returns:
-        Sorted list of public attribute names importable from the package root.
-    """
-    proc = subprocess.run(
-        [sys.executable, "-P", "-c", _ENUMERATE],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    result: list[str] = json.loads(proc.stdout)
-    return result
-
-
-def snapshot_names() -> list[str]:
-    """Parse the snapshot file: one name per line, `#` comments and blanks ignored.
-
-    Returns:
-        The declared names, in file order.
-    """
+def _snapshot_lines() -> list[str]:
+    """Return the recorded lines, without comments and blank lines."""
     lines = SNAPSHOT.read_text(encoding="utf-8").splitlines()
-    stripped = (line.strip() for line in lines)
-    return [line for line in stripped if line and not line.startswith("#")]
+    return [line for line in lines if line and not line.startswith("#")]
 
 
-def test_snapshot_file_exists() -> None:
-    """The snapshot is the contract; without it there is nothing to hold."""
-    assert SNAPSHOT.is_file(), (
-        f"{SNAPSHOT.relative_to(REPO_ROOT)} is missing — it records the public "
-        f"import surface of `markdown_vault_mcp`. Generate it with:\n"
-        f"    {UPDATE_COMMAND}\n"
-        "and commit the result."
+@pytest.mark.medium  # reads the snapshot
+def test_the_supported_surface_is_the_recorded_one() -> None:
+    actual, recorded = surface_lines(), _snapshot_lines()
+    present, known = set(actual), set(recorded)
+    changed = [
+        *(f"  - {line}" for line in recorded if line not in present),
+        *(f"  + {line}" for line in actual if line not in known),
+    ]
+    assert not changed, "\n".join(
+        [
+            "The library's supported surface changed.",
+            *changed,
+            "A line that is gone or changed breaks programs that use the library:",
+            "restore it, or mark the pull request breaking (`feat!:` / `fix!:`)",
+            "when the last stable release has it. A new line breaks nothing.",
+            f"Then record the surface: {UPDATE_COMMAND}",
+        ]
     )
+    assert actual == recorded, f"The snapshot is out of order: {UPDATE_COMMAND}"
 
 
-def test_snapshot_is_sorted_and_unique() -> None:
-    """A canonical (sorted, deduplicated) snapshot keeps its diffs reviewable."""
-    names = snapshot_names()
-    assert names == sorted(set(names)), (
-        f"{SNAPSHOT.relative_to(REPO_ROOT)} is not sorted/deduplicated — "
-        f"regenerate it with:\n    {UPDATE_COMMAND}"
+@pytest.mark.small
+def test_a_supported_signature_names_only_supported_types() -> None:
+    """A caller can import every type it gets from, or hands to, the library."""
+    named = set().union(*map(type_names, surface_lines()))
+    supported = set(markdown_vault_core.__all__)
+    assert named - supported - _STANDARD_TYPES == _NOT_SUPPORTED_TYPES.keys()
+    assert not supported & _NOT_SUPPORTED_TYPES.keys()
+
+
+@pytest.mark.small
+@pytest.mark.parametrize(
+    ("line", "names"),
+    [
+        ("Page.items: tuple[Item, ...] = ()", {"Item"}),
+        ("Page.policy: Policy = Other(count=0)", {"Policy"}),
+        ("Page.find(query: Query = None) -> Hit", {"Query", "None", "Hit"}),
+        ("Page(Base)", {"Base"}),
+        ("Mode = 'Fast' | 'slow'", set()),
+    ],
+)
+def test_the_types_of_a_line_are_found(line: str, names: set[str]) -> None:
+    assert type_names(line) == names
+
+
+def _separators(a: int, /, b: int, *, c: int) -> None: ...
+def _only_positional(a: int, /) -> None: ...
+def _variadic(*args: int, c: int, **more: int) -> None: ...
+def _sentinel(a: object = object()) -> None: ...
+
+
+@pytest.mark.small
+@pytest.mark.parametrize(
+    ("function", "shown"),
+    [
+        (_separators, "(a: int, /, b: int, *, c: int) -> None"),
+        (_only_positional, "(a: int, /) -> None"),
+        (_variadic, "(*args: int, c: int, **more: int) -> None"),
+        (_sentinel, "(a: object = <object object>) -> None"),
+    ],
+)
+def test_a_signature_shows_how_each_parameter_is_passed(
+    function: Callable[..., None], shown: str
+) -> None:
+    assert signature(function) == shown
+
+
+@pytest.mark.small
+def test_every_exception_of_the_library_is_supported() -> None:
+    raised = {
+        name
+        for name, value in vars(exceptions).items()
+        if inspect.isclass(value)
+        and issubclass(value, Exception)
+        and value.__module__ == exceptions.__name__
+    }
+    assert raised <= set(markdown_vault_core.__all__)
+
+
+@pytest.mark.small
+def test_every_exempt_member_exists() -> None:
+    """An exemption that outlives its member would hide a later one."""
+    members = [
+        *UNSUPPORTED_MEMBERS,
+        *(f"{name}.{member}" for name, only in ONLY_MEMBERS.items() for member in only),
+    ]
+    missing = []
+    for exempt in members:
+        name, member = exempt.split(".")
+        cls = getattr(markdown_vault_core, name)
+        if not hasattr(cls, member) and member not in cls.__annotations__:
+            missing.append(exempt)
+    assert not missing
+
+
+@pytest.mark.medium  # reads the page
+def test_the_page_of_supported_names_lists_each_one() -> None:
+    page = (API_PAGES / "supported-names.md").read_text(encoding="utf-8")
+    rows = [row.split("|") for row in page.splitlines() if row.startswith("| ")]
+    listed = [
+        name
+        for row in rows
+        # A name is in the second column, or in the first of the aliases' table.
+        for name in re.findall(r"`(\w+)`", row[1] + (row[2] if len(row) == 5 else ""))
+    ]
+    assert sorted(listed) == sorted(markdown_vault_core.__all__)
+
+
+@pytest.mark.medium  # reads the pages
+def test_every_supported_class_and_function_has_a_reference_entry() -> None:
+    pages = "\n".join(
+        page.read_text(encoding="utf-8") for page in sorted(API_PAGES.glob("*.md"))
     )
-
-
-def test_public_import_surface_matches_snapshot() -> None:
-    """The imported surface and the snapshot must agree exactly, both ways.
-
-    Removals are the dangerous direction (an unmarked library break); additions
-    fail too, so the snapshot diff stays the reviewable record of every surface
-    change rather than silently lagging reality.
-    """
-    actual = set(current_surface())
-    expected = set(snapshot_names())
-    removed = sorted(expected - actual)
-    added = sorted(actual - expected)
-    problems: list[str] = []
-    if removed:
-        problems.append(
-            "public names REMOVED from the import surface of "
-            f"`markdown_vault_mcp`: {', '.join(removed)}\n"
-            "  Removing or renaming a public name is a BREAKING change to the "
-            "public library interface.\n"
-            "  Either restore the names, or — if the removal is intentional —\n"
-            f"    1. regenerate the snapshot:  {UPDATE_COMMAND}\n"
-            "    2. mark the commit/PR breaking (`feat!:` / `fix!:`)\n"
-            "       per the versioning policy's public-library-interface tier "
-            "(pvliesdonk/fastmcp-server-template#342)."
-        )
-    if added:
-        problems.append(
-            "public names ADDED to the import surface of "
-            f"`markdown_vault_mcp`: {', '.join(added)}\n"
-            "  Additions are not breaking — record them so the snapshot stays "
-            "the reviewed surface:\n"
-            f"    {UPDATE_COMMAND}\n"
-            "  then commit the updated snapshot with this change."
-        )
-    assert not problems, "\n".join(problems)
-
-
-def _update_snapshot() -> int:
-    """Rewrite the snapshot from the currently importable surface.
-
-    Returns:
-        Number of names written.
-    """
-    names = current_surface()
-    SNAPSHOT.write_text(
-        _HEADER + "".join(f"{name}\n" for name in names), encoding="utf-8"
-    )
-    return len(names)
+    missing = [
+        name
+        for name in markdown_vault_core.__all__
+        if inspect.isroutine(value := getattr(markdown_vault_core, name))
+        or (inspect.isclass(value) and value is not str)
+        if f"::: markdown_vault_core.{name}\n" not in pages
+    ]
+    assert not missing, f"no `::: markdown_vault_core.<name>` for {missing}"
 
 
 if __name__ == "__main__":
-    import argparse
-
-    parser = argparse.ArgumentParser(
-        description="Public import-surface snapshot tool for `markdown_vault_mcp`."
-    )
-    parser.add_argument(
-        "--update",
-        action="store_true",
-        help="regenerate tests/public_import_surface.txt from the imported package",
-    )
-    if not parser.parse_args().update:
-        parser.error("nothing to do — pass --update to regenerate the snapshot")
-    count = _update_snapshot()
-    sys.stdout.write(
-        f"wrote {SNAPSHOT.relative_to(REPO_ROOT)} ({count} public names)\n"
+    if sys.argv[1:] != ["--update"]:
+        sys.exit(f"usage: {UPDATE_COMMAND}")
+    SNAPSHOT.write_text(
+        _HEADER + "".join(f"{line}\n" for line in surface_lines()), encoding="utf-8"
     )

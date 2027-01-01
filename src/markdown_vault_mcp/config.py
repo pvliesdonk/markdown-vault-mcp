@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core import (
     # For CONFIG-VALIDATE, which raises it.  The redundant alias marks an
     # explicit re-export, so ruff accepts the import whether or not a check
     # uses it; a `noqa: F401` would become an unused directive (RUF100) the
@@ -69,11 +69,11 @@ from markdown_vault_mcp.config_sections._helpers import (
     opt_path,
     parse_opt_int,
     parse_weight_map,
+    store_search_mode,
 )
 from markdown_vault_mcp.config_sections.embeddings import read_embed_context
 from markdown_vault_mcp.config_sections.indexing import (
     read_exclude,
-    store_default_search,
 )
 from markdown_vault_mcp.config_sections.server import ServerConfig
 
@@ -1387,9 +1387,8 @@ class ProjectConfig:
                 f"{', '.join(embedding_stores)}; got {self.embedding_store!r}."
             )
         if not self.embedding_search:  # unset: the store's default
-            object.__setattr__(
-                self, "embedding_search", store_default_search(self.embedding_store)
-            )
+            search = store_search_mode(self.embedding_store)
+            object.__setattr__(self, "embedding_search", search)
         embedding_searches = ("resident", "streamed")
         if self.embedding_search not in embedding_searches:
             raise ConfigurationError(

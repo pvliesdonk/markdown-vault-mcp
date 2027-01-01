@@ -16,26 +16,25 @@ import typer
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from markdown_vault_mcp._cli_read import local_read, read_payload
-from markdown_vault_mcp._read_payloads import ReadPayloadError
-from markdown_vault_mcp.config_sections._assembly import VaultInstances
-from markdown_vault_mcp.conventions import ConventionsResolver
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     ConfigurationError,
     DocumentNotFoundError,
     IndexUnavailableError,
     InvalidRequestError,
 )
-from markdown_vault_mcp.facets.index import IndexFacet
-from markdown_vault_mcp.facets.reader import ReaderFacet
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.git.bootstrap import RepoBootstrap
-from markdown_vault_mcp.types import (
+from markdown_vault_core.facets.index import IndexFacet
+from markdown_vault_core.facets.reader import ReaderFacet
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.git.bootstrap import RepoBootstrap
+from markdown_vault_core.types import (
     AttachmentContent,
     NoteContent,
     RevisionContent,
 )
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core.vault import Vault
+from markdown_vault_mcp._cli_read import local_read, read_payload
+from markdown_vault_mcp._read_payloads import ReadPayloadError
+from markdown_vault_mcp.config_sections._assembly import VaultInstances
 from tests.fixtures.git import _git_commit
 from tests.fixtures.hypothesis_budget import examples
 
@@ -56,11 +55,11 @@ _READS: list[tuple[str, dict[str, Any]]] = [
 ]
 
 
-def _vault(*, cap_mb: float = 1.0) -> Mock:
+def _vault() -> Mock:
     """A vault that is no bundle and whose reader is a stub."""
-    vault = Mock(spec=Vault, max_attachment_size_mb=cap_mb)
+    vault = Mock(spec=Vault)
     vault.reader = Mock(spec=ReaderFacet)
-    vault.okf.state.return_value.active = False
+    vault.okf_state.return_value.active = False
     return vault
 
 
@@ -79,7 +78,7 @@ class TestReadPayload:
             modified_at=1.0,
             etag="e",
         )
-        assert read_payload(vault, "a.md") == {
+        assert read_payload(vault, "a.md", max_attachment_size_mb=1.0) == {
             "path": "a.md",
             "title": "A",
             "folder": "",
@@ -93,10 +92,10 @@ class TestReadPayload:
     def test_a_note_without_readable_frontmatter_has_no_annotation(self) -> None:
         """#3253: an annotation would report its records as missing."""
         vault = _vault()
-        vault.okf.state.return_value.active = True
+        vault.okf_state.return_value.active = True
         note = NoteContent("a.md", "A", "", "text", {}, 1.0, frontmatter_error="bad")
         vault.reader.read.return_value = note
-        payload = read_payload(vault, "a.md")
+        payload = read_payload(vault, "a.md", max_attachment_size_mb=1.0)
         assert payload["frontmatter_error"] == "bad"
         assert "okf" not in payload
 
@@ -104,14 +103,16 @@ class TestReadPayload:
         vault = _vault()
         vault.reader.read.return_value = None
         with pytest.raises(DocumentNotFoundError, match=r"a\.md"):
-            read_payload(vault, "a.md")
+            read_payload(vault, "a.md", max_attachment_size_mb=1.0)
 
     def test_a_revision_has_no_etag_and_no_annotation(self) -> None:
         vault = _vault()
-        vault.okf.state.return_value.active = True
+        vault.okf_state.return_value.active = True
         revision = RevisionContent("a.md", "old.md", "abc", "# Old")
         vault.reader.read_revision.return_value = revision
-        assert read_payload(vault, "a.md", revision="ab", section="Old") == {
+        assert read_payload(
+            vault, "a.md", max_attachment_size_mb=1.0, revision="ab", section="Old"
+        ) == {
             "path": "a.md",
             "historical_path": "old.md",
             "revision": "abc",
@@ -127,7 +128,7 @@ class TestReadPayload:
     def test_an_attachment_within_the_cap_is_read(
         self, cap_mb: float, size: int
     ) -> None:
-        vault = _vault(cap_mb=cap_mb)
+        vault = _vault()
         vault.reader.attachment_size.return_value = size
         vault.reader.read_attachment.return_value = AttachmentContent(
             path="a.png",
@@ -137,7 +138,7 @@ class TestReadPayload:
             modified_at=1.0,
             etag="e",
         )
-        assert read_payload(vault, "a.png") == {
+        assert read_payload(vault, "a.png", max_attachment_size_mb=cap_mb) == {
             "path": "a.png",
             "mime_type": "image/png",
             "size_bytes": size,
@@ -147,10 +148,10 @@ class TestReadPayload:
         }
 
     def test_an_attachment_over_the_cap_is_refused_unread(self) -> None:
-        vault = _vault(cap_mb=16 / 1048576)
+        vault = _vault()
         vault.reader.attachment_size.return_value = 17
         with pytest.raises(InvalidRequestError, match="17 bytes, over the 16-byte"):
-            read_payload(vault, "a.png")
+            read_payload(vault, "a.png", max_attachment_size_mb=16 / 1048576)
         vault.reader.read_attachment.assert_not_called()
 
 
@@ -255,10 +256,18 @@ class TestThePayload:
         section = local_read("read", {"path": "note.md", "section": "Detail"}, None)
         assert section["content"].strip() == "Here."
 
+    def test_an_attachment_over_the_configured_limit_is_refused(
+        self, source: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (source / "a.png").write_bytes(b"x" * 1100)
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB", "0.001")
+        with pytest.raises(InvalidRequestError, match="1,100 bytes, over the 1,048"):
+            local_read("read", {"path": "a.png"}, None)
+
     @pytest.mark.usefixtures("source")
     def test_a_context_without_its_conventions_is_still_a_context(self) -> None:
         with patch.object(
-            ConventionsResolver, "for_path", autospec=True, side_effect=ValueError
+            Vault, "get_conventions", autospec=True, side_effect=ValueError
         ):
             context = local_read(
                 "get_context", {"path": "note.md", "similar_limit": 0}, None
@@ -359,7 +368,7 @@ class TestTheIndex:
     ) -> None:
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER", "fastembed")
         with patch(
-            "markdown_vault_mcp.providers.get_embedding_provider", autospec=True
+            "markdown_vault_core.get_embedding_provider", autospec=True
         ) as get_model:
             assert local_read("list_folders", {}, None) == [""]
         get_model.assert_not_called()

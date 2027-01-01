@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.config_sections import VaultSettings
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from tests.fixtures.embedding_provider import CountingProvider
 
 if TYPE_CHECKING:
@@ -168,11 +168,11 @@ def test_index_force_is_the_deliberate_way_to_empty_a_vault(
 ) -> None:
     from typer.testing import CliRunner
 
-    import markdown_vault_mcp.providers as providers_mod
+    import markdown_vault_core
     from markdown_vault_mcp.cli import _ENV_PREFIX, app
 
     monkeypatch.setattr(
-        providers_mod, "get_embedding_provider", lambda _c: CountingProvider()
+        markdown_vault_core, "get_embedding_provider", lambda _c: CountingProvider()
     )
     monkeypatch.setenv(f"{_ENV_PREFIX}_SOURCE_DIR", str(built))
     monkeypatch.setenv(f"{_ENV_PREFIX}_INDEX_PATH", str(tmp_path / "index.db"))
@@ -317,7 +317,7 @@ def test_the_index_command_fails_over_an_empty_vault_folder(
 def test_no_note_is_written_into_an_empty_vault_folder(
     tmp_path: Path, built: Path
 ) -> None:
-    from markdown_vault_mcp.exceptions import VaultUnavailableError
+    from markdown_vault_core.exceptions import VaultUnavailableError
 
     aside = tmp_path / "aside"
     shutil.move(built, aside)
@@ -360,7 +360,7 @@ def test_a_new_empty_vault_takes_its_first_note(tmp_path: Path) -> None:
 def test_a_refused_build_walks_nothing(
     tmp_path: Path, built: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from markdown_vault_mcp.managers import index as index_mod
+    from markdown_vault_core.managers import index as index_mod
 
     for name in NOTES:
         (built / name).unlink()

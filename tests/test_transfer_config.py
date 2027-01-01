@@ -13,9 +13,9 @@ import dataclasses
 
 import pytest
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp._config_surface import domain_env_suffixes, domain_env_surface
 from markdown_vault_mcp.config_sections import TransferConfig
-from markdown_vault_mcp.exceptions import ConfigurationError
 
 # The full literal env surface TransferConfig.from_env reads; the drift gate
 # (domain_env_suffixes) and from_env must agree on exactly this set.

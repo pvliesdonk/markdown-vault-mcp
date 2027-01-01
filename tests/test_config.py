@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp.config import (
     ProjectConfig,
     derive_max_chunk_chars,
@@ -26,7 +27,6 @@ from markdown_vault_mcp.config_sections._assembly import (
     to_vault_instances,
     to_vault_settings,
 )
-from markdown_vault_mcp.exceptions import ConfigurationError
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 
 
@@ -362,16 +362,6 @@ class TestReportUnresolvedLinks:
                 f"Expected False for {val!r}"
             )
 
-    def test_reaches_vault_settings(self) -> None:
-        settings = to_vault_settings(
-            ProjectConfig(
-                version_control="none",
-                source_dir=Path("/tmp/vault"),
-                report_unresolved_links=True,
-            )
-        )
-        assert settings.report_unresolved_links is True
-
 
 @pytest.mark.small
 class TestLoadConfig:
@@ -428,11 +418,11 @@ class TestVaultAssembly:
     def test_includes_all_vault_params(self, monkeypatch) -> None:
         # Monkeypatch the resolver so the test is deterministic (the old form
         # relied on a live FastEmbed model download and was flaky-xfail).
-        import markdown_vault_mcp.providers as providers_mod
+        import markdown_vault_core
 
         fake = MockEmbeddingProvider(context_length=512)
         monkeypatch.setattr(
-            providers_mod, "get_embedding_provider", lambda _config: fake
+            markdown_vault_core, "get_embedding_provider", lambda _config: fake
         )
         config = ProjectConfig(
             version_control="none",
@@ -456,7 +446,6 @@ class TestVaultAssembly:
         assert settings.required_frontmatter == ("title",)
         assert settings.exclude_patterns == (".obsidian/**",)
         assert settings.attachment_extensions is None
-        assert settings.max_attachment_size_mb == 1.0
         assert settings.git_pull_interval_s == 0
         assert instances.embedding_provider is fake
         # The resolved provider's context length drives the chunk char cap (#649).
@@ -511,12 +500,12 @@ class TestVaultInstancesProvider:
         self, monkeypatch, absent_dir, exc
     ) -> None:
         """An explicit provider that can't load fails hard (no silent degrade)."""
-        import markdown_vault_mcp.providers as providers_mod
+        import markdown_vault_core
 
         def _boom(_config):
             raise exc
 
-        monkeypatch.setattr(providers_mod, "get_embedding_provider", _boom)
+        monkeypatch.setattr(markdown_vault_core, "get_embedding_provider", _boom)
         config = self._config(provider="openai", absent_dir=absent_dir)
         with pytest.raises(ConfigurationError, match="openai"):
             to_vault_instances(config)
@@ -530,12 +519,12 @@ class TestVaultInstancesProvider:
     @pytest.mark.parametrize("exc", [ImportError("missing dep"), RuntimeError("none")])
     def test_autodetect_failure_degrades(self, monkeypatch, absent_dir, exc) -> None:
         """Auto-detection (no explicit provider) degrades to keyword-only, no raise."""
-        import markdown_vault_mcp.providers as providers_mod
+        import markdown_vault_core
 
         def _boom(_config):
             raise exc
 
-        monkeypatch.setattr(providers_mod, "get_embedding_provider", _boom)
+        monkeypatch.setattr(markdown_vault_core, "get_embedding_provider", _boom)
         config = self._config(provider=None, absent_dir=absent_dir)
         instances = to_vault_instances(config)
         settings = to_vault_settings(config, instances=instances)
@@ -547,11 +536,11 @@ class TestVaultInstancesProvider:
         self, monkeypatch, absent_dir
     ) -> None:
         """A configured provider turns semantic search on by itself (#1708)."""
-        import markdown_vault_mcp.providers as providers_mod
+        import markdown_vault_core
 
         fake = MockEmbeddingProvider(context_length=512)
         monkeypatch.setattr(
-            providers_mod, "get_embedding_provider", lambda _config: fake
+            markdown_vault_core, "get_embedding_provider", lambda _config: fake
         )
         config = ProjectConfig(
             version_control="none",
@@ -580,14 +569,14 @@ class TestVaultInstancesProvider:
         exc: Exception | None,
     ) -> None:
         """Before #1708 such a provider was never loaded; it must not stop startup."""
-        import markdown_vault_mcp.providers as providers_mod
+        import markdown_vault_core
 
         if exc is not None:
 
             def _boom(_config: object) -> None:
                 raise exc
 
-            monkeypatch.setattr(providers_mod, "get_embedding_provider", _boom)
+            monkeypatch.setattr(markdown_vault_core, "get_embedding_provider", _boom)
         config = ProjectConfig(
             version_control="none",
             source_dir=absent_dir,
@@ -605,12 +594,12 @@ class TestVaultInstancesProvider:
         self, monkeypatch, absent_dir
     ) -> None:
         """Without a provider or a path, detection never runs (#1708)."""
-        import markdown_vault_mcp.providers as providers_mod
+        import markdown_vault_core
 
         def _boom(_config):
             raise RuntimeError("should not be called")
 
-        monkeypatch.setattr(providers_mod, "get_embedding_provider", _boom)
+        monkeypatch.setattr(markdown_vault_core, "get_embedding_provider", _boom)
         config = ProjectConfig(
             version_control="none",
             source_dir=absent_dir,
@@ -623,10 +612,10 @@ class TestVaultInstancesProvider:
         self, monkeypatch, absent_dir
     ) -> None:
         """A database keeps the vectors as well as a file does (#1504)."""
-        import markdown_vault_mcp.providers as providers_mod
+        import markdown_vault_core
 
         monkeypatch.setattr(
-            providers_mod,
+            markdown_vault_core,
             "get_embedding_provider",
             lambda _config: MockEmbeddingProvider(context_length=512),
         )
@@ -646,7 +635,7 @@ class TestVaultInstancesProvider:
         )
 
     def test_postgres_has_no_embeddings_file(self, absent_dir) -> None:
-        from markdown_vault_mcp.config_sections import VaultSettings
+        from markdown_vault_core.vault_settings import VaultSettings
 
         settings = VaultSettings(
             index_path=absent_dir / "index.db",
@@ -665,11 +654,11 @@ class TestVaultInstancesProvider:
 
     def test_provider_loads_sets_instance(self, monkeypatch, absent_dir) -> None:
         """A successfully resolved provider is threaded into the instances."""
-        import markdown_vault_mcp.providers as providers_mod
+        import markdown_vault_core
 
         fake = MockEmbeddingProvider(context_length=512)
         monkeypatch.setattr(
-            providers_mod, "get_embedding_provider", lambda _config: fake
+            markdown_vault_core, "get_embedding_provider", lambda _config: fake
         )
         config = self._config(provider="openai", absent_dir=absent_dir)
         instances = to_vault_instances(config)
@@ -758,7 +747,7 @@ class TestGitCommitterConfig:
 
     def test_to_vault_instances_includes_commit_identity(self) -> None:
         """to_vault_instances() passes commit identity to GitWriteStrategy."""
-        from markdown_vault_mcp.git import GitWriteStrategy
+        from markdown_vault_core.git import GitWriteStrategy
 
         config = ProjectConfig(
             version_control="none",
@@ -778,7 +767,7 @@ class TestGitCommitterConfig:
 
     def test_to_vault_instances_with_default_identity(self) -> None:
         """to_vault_instances() uses defaults when no custom identity is set."""
-        from markdown_vault_mcp.git import GitWriteStrategy
+        from markdown_vault_core.git import GitWriteStrategy
 
         config = ProjectConfig(
             version_control="none",
@@ -881,15 +870,13 @@ class TestAttachmentConfig:
     def test_attachment_config_passed_through_to_vault_settings(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """to_vault_settings() includes attachment_extensions and max_attachment_size_mb."""
+        """to_vault_settings() includes attachment_extensions."""
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_VERSION_CONTROL", "none")
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", "/tmp/vault")
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_ATTACHMENT_EXTENSIONS", "pdf,png")
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB", "5.0")
         config = ProjectConfig.from_env()
         settings = to_vault_settings(config)
         assert settings.attachment_extensions == ("pdf", "png")
-        assert settings.max_attachment_size_mb == 5.0
 
 
 @pytest.mark.small
@@ -919,7 +906,7 @@ class TestGitLfsConfig:
 
     def test_git_lfs_passed_to_strategy(self, absent_dir: Path) -> None:
         """to_vault_instances() passes git_lfs to GitWriteStrategy."""
-        from markdown_vault_mcp.git import GitWriteStrategy
+        from markdown_vault_core.git import GitWriteStrategy
 
         config = ProjectConfig(
             version_control="none",
@@ -934,7 +921,7 @@ class TestGitLfsConfig:
 
     def test_git_lfs_default_true_in_strategy(self, absent_dir: Path) -> None:
         """to_vault_instances() passes git_lfs=True to strategy by default."""
-        from markdown_vault_mcp.git import GitWriteStrategy
+        from markdown_vault_core.git import GitWriteStrategy
 
         config = ProjectConfig(
             version_control="none",
@@ -950,7 +937,7 @@ class TestGitLfsConfig:
 @pytest.mark.small
 def test_push_delay_and_username_passed_to_strategy(absent_dir: Path) -> None:
     """to_vault_instances() passes git_push_delay_s and git_username on."""
-    from markdown_vault_mcp.git import GitWriteStrategy
+    from markdown_vault_core.git import GitWriteStrategy
 
     config = ProjectConfig(
         version_control="none",
@@ -972,7 +959,7 @@ def test_an_existing_checkout_is_synchronised_only_with_a_token(
     tmp_path: Path, token: str | None, synchronises: bool, interval: int
 ) -> None:
     """Without a repository URL, a vault is recorded in the checkout it is in."""
-    from markdown_vault_mcp.git import GitWriteStrategy
+    from markdown_vault_core.git import GitWriteStrategy
 
     config = ProjectConfig(source_dir=tmp_path, git_token=token)
     instances = to_vault_instances(config)
@@ -991,7 +978,7 @@ def test_assembly_tells_the_identity_layer_which_claims_to_read(
     absent_dir: Path,
 ) -> None:
     """The claims (#1231) and the service subjects (#1480) are not the store's."""
-    from markdown_vault_mcp import _identity
+    from markdown_vault_mcp import _token_identity
 
     config = ProjectConfig(
         version_control="none",
@@ -1001,8 +988,11 @@ def test_assembly_tells_the_identity_layer_which_claims_to_read(
         service_subjects=["4f7e-sa"],
     )
     to_vault_instances(config)
-    assert (_identity._name_claim, _identity._email_claim) == ("name", "email")
-    assert _identity._service_subjects == frozenset({"4f7e-sa"})
+    assert (_token_identity._name_claim, _token_identity._email_claim) == (
+        "name",
+        "email",
+    )
+    assert _token_identity._service_subjects == frozenset({"4f7e-sa"})
 
 
 @pytest.mark.small

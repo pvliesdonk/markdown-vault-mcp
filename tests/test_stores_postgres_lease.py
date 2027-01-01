@@ -13,14 +13,14 @@ import pytest
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     StoreBusyError,
     StoreNotConfiguredError,
     StoreUnavailableError,
 )
-from markdown_vault_mcp.stores import _postgres as pg
-from markdown_vault_mcp.stores import _postgres_lease as leases
-from markdown_vault_mcp.stores._postgres_lease import Lease, LeaseRegistry
+from markdown_vault_core.stores import _postgres as pg
+from markdown_vault_core.stores import _postgres_lease as leases
+from markdown_vault_core.stores._postgres_lease import Lease, LeaseRegistry
 from tests.fixtures.postgres import lease_is_free
 
 if TYPE_CHECKING:
@@ -84,7 +84,7 @@ def test_ensure_keeps_a_held_lease(postgres_schema: PostgresSchema) -> None:
 def test_ensure_takes_a_lost_lease_back(
     postgres_schema: PostgresSchema, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO, logger="markdown_vault_mcp.stores._postgres_lease")
+    caplog.set_level(logging.INFO, logger="markdown_vault_core.stores._postgres_lease")
     lease = Lease.acquire(_conninfo(postgres_schema), schema=postgres_schema.name)
     try:
         old = lease.pid
@@ -375,7 +375,7 @@ def test_concurrent_ensures_after_a_loss_both_recover(
     """Two writers' ensure() on one lost lease: one reconnects, the other waits for it."""
     import threading
 
-    caplog.set_level(logging.INFO, logger="markdown_vault_mcp.stores._postgres_lease")
+    caplog.set_level(logging.INFO, logger="markdown_vault_core.stores._postgres_lease")
     lease = Lease.acquire(_conninfo(postgres_schema), schema=postgres_schema.name)
     real_locked = leases._locked_connection
     both_in = threading.Barrier(2, timeout=5)
@@ -422,7 +422,7 @@ def test_a_dropped_schema_logs_no_lost_lease(
 ) -> None:
     from tests.fixtures.postgres import scratch_schema
 
-    caplog.set_level(logging.INFO, logger="markdown_vault_mcp.stores._postgres_lease")
+    caplog.set_level(logging.INFO, logger="markdown_vault_core.stores._postgres_lease")
     with scratch_schema(postgres_server.dsn) as name:
         lease = Lease.acquire(
             pg.prepare_conninfo(postgres_server.dsn, schema=name), schema=name

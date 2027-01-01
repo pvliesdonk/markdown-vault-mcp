@@ -9,14 +9,14 @@ import psycopg
 import pytest
 from psycopg import sql
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     StoreCorruptError,
     StoreUnavailableError,
     StoreUnsupportedSchemaError,
 )
-from markdown_vault_mcp.stores import _postgres as pg
-from markdown_vault_mcp.stores import _postgres_tables as tables
-from markdown_vault_mcp.types import EmbeddingIdentity
+from markdown_vault_core.stores import _postgres as pg
+from markdown_vault_core.stores import _postgres_tables as tables
+from markdown_vault_core.types import EmbeddingIdentity
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

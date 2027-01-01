@@ -7,12 +7,11 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp import write_callback as write_callback_module
-from markdown_vault_mcp._commit_scope import bound_commit_scope
-from markdown_vault_mcp.git._cli_engine import GitCliEngine
-from markdown_vault_mcp.git._engine import Accepted, PendingChange
-from markdown_vault_mcp.git._engines import GitCommandLine
-from markdown_vault_mcp.git.strategy import (
+from markdown_vault_core import write_callback as write_callback_module
+from markdown_vault_core.git._cli_engine import GitCliEngine
+from markdown_vault_core.git._engine import Accepted, PendingChange
+from markdown_vault_core.git._engines import GitCommandLine
+from markdown_vault_core.git.strategy import (
     GitWriteSettings,
     GitWriteStrategy,
     _CommitIdentity,
@@ -20,9 +19,9 @@ from markdown_vault_mcp.git.strategy import (
     _record_write,
     _WrittenItem,
 )
-from markdown_vault_mcp.managers._write_notifier import WriteNotifier
-from markdown_vault_mcp.vault import Vault, VaultSettings
-from markdown_vault_mcp.write_callback import WriteCallbackDispatcher
+from markdown_vault_core.managers._write_notifier import WriteNotifier
+from markdown_vault_core.vault import Vault, VaultSettings
+from markdown_vault_core.write_callback import WriteCallbackDispatcher
 from tests.fixtures.recording import (
     ROOT,
     FakeRecorder,
@@ -33,7 +32,7 @@ from tests.fixtures.recording import (
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
-    from markdown_vault_mcp.types import WriteBatchItem
+    from markdown_vault_core.types import WriteBatchItem
 
 _IDENTITY = _CommitIdentity("Server", "server@example.com")
 _PNG = b"\x89PNG\xff\xfe\x00\r\n"
@@ -318,9 +317,8 @@ class TestCallbacksThatDidNotAsk:
         callback = _Batching()
         callback.accepts_written_bytes = False  # type: ignore[misc]
         dispatcher = WriteCallbackDispatcher(callback)
-        with bound_commit_scope("tool") as scope:
+        with dispatcher.group("tool"):
             dispatcher.fire(Path("a.md"), "a", "write", written_bytes=b"a")
-        dispatcher.end_scope(scope)
         dispatcher.close()
         assert callback.batches == [(["a.md"], {})]
 
@@ -332,11 +330,10 @@ class TestDispatcher:
     def test_a_batch_gets_one_entry_per_item_in_order(self) -> None:
         callback = _Batching()
         dispatcher = WriteCallbackDispatcher(callback)
-        with bound_commit_scope("tool") as scope:
+        with dispatcher.group("tool"):
             dispatcher.fire(Path("a.md"), "a", "write", written_bytes=b"a")
             dispatcher.fire(Path("b.md"), "", "delete")
             dispatcher.fire(Path("c.png"), "", "write", written_bytes=b"")
-        dispatcher.end_scope(scope)
         dispatcher.close()
         assert callback.batches == [
             (["a.md", "b.md", "c.png"], {"written_bytes": (b"a", None, b"")})
@@ -350,11 +347,10 @@ class TestDispatcher:
         callback = _Batching()
         dispatcher = WriteCallbackDispatcher(callback)
         with caplog.at_level("DEBUG", logger=write_callback_module.__name__):
-            with bound_commit_scope("tool") as scope:
+            with dispatcher.group("tool"):
                 dispatcher.fire(Path("a.md"), "abc", "write", written_bytes=b"abc")
                 dispatcher.fire(Path("b.md"), "de", "write", written_bytes=b"de")
                 dispatcher.fire(Path("c.md"), "f", "write", written_bytes=b"f")
-            dispatcher.end_scope(scope)
             assert dispatcher.drain(timeout=10) is True
             # The flush released what was held, so the next write is kept.
             dispatcher.fire(Path("d.md"), "gh", "write", written_bytes=b"gh")
@@ -451,9 +447,8 @@ class TestStrategyHandsBytesToThePort:
         store = Older(recording_settings(engine))
         assert store.accepts_written_bytes is False
         dispatcher = WriteCallbackDispatcher(store)
-        with bound_commit_scope("write") as scope:
+        with dispatcher.group("write"):
             dispatcher.fire(ROOT / "a.md", "a\n", "write", written_bytes=b"a\n")
-        dispatcher.end_scope(scope)
         dispatcher.close()
         assert engine.changes == [PendingChange("put", ROOT / "a.md")]
 
@@ -493,9 +488,8 @@ def test_the_vault_hands_the_strategy_the_bytes_on_disk(
         vault.writer.write("note.md", "héllo\r\n")
         # Without the wait the delete below could land first (#2128).
         assert vault._write_callback.drain(timeout=10) is True
-        with bound_commit_scope("write_attachment") as scope:
+        with vault.group_writes("write_attachment"):
             vault.writer.write_attachment("pic.png", _PNG)
-        vault.end_commit_scope(scope)
         vault.writer.delete("note.md")
     finally:
         vault.close()

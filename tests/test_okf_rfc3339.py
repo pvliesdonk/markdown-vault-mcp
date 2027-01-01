@@ -12,7 +12,7 @@ import datetime as dt
 import pytest
 from scripts.check_references import _as_instant
 
-from markdown_vault_mcp.okf import _parse_timestamp
+from markdown_vault_core.okf import _parse_timestamp
 
 UTC = dt.UTC
 

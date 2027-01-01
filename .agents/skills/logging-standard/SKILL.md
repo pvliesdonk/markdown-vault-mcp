@@ -10,8 +10,8 @@ description: >-
 
 ### Scope
 
-This standard governs **first-party code only** — `src/markdown_vault_mcp/`
-and `tests/`. Two categories of log output are explicitly **out of scope**;
+This standard governs **first-party code only** — the published packages in `src/`
+and `packages/`, and `tests/`. Two categories of log output are explicitly **out of scope**;
 do not try to make them conform, silence them, or reformat them:
 
 - **The request-logging middleware** (`_request_logging.py`): emits
@@ -101,7 +101,7 @@ library logging keeps the template (`record.msg`) and the values
 *template* recovers typed fields from every call, but only when the
 template follows the grammar below. `_log_grammar.py` defines that grammar
 and `_log_conformance.py` the check; `tests/test_logging_standard.py` runs it
-over `src/` and fails the build on any call that breaks it.
+over every package and fails the build on any call that breaks it.
 
 **Why it is a rule and not a preference.** In JSON mode a conforming record
 renders as `{"ts": …, "level": …, "logger": …, "event": "<name>",

@@ -7,17 +7,17 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.git import query
-from markdown_vault_mcp.git._cli_engine import _EMPTY_TREE_SHA, GitCliEngine
-from markdown_vault_mcp.git._engine import (
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.git import query
+from markdown_vault_core.git._cli_engine import _EMPTY_TREE_SHA, GitCliEngine
+from markdown_vault_core.git._engine import (
     Change,
     Comparison,
     EngineError,
     RevisionChanges,
     RevisionInfo,
 )
-from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git.strategy import GitWriteSettings, GitWriteStrategy
 from tests.fixtures.git import _git_commit, _git_head, _run_git
 from tests.fixtures.one_engine import OneEngine
 
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
     from pathlib import Path
 
-    from markdown_vault_mcp.types import RevisionDiff
+    from markdown_vault_core.types import RevisionDiff
 
 _BINARY = bytes(range(256)) * 4
 

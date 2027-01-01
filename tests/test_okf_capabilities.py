@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp._okf_capabilities import OkfCapabilityGrants, capability_report
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.okf import OkfState
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core._okf_capabilities import OkfCapabilityGrants, capability_report
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.okf import OkfState
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 _DECLARATION = '---\nokf_version: "0.3"\n---\n'
 _AUTO_UNDECLARED = OkfState(mode="auto", declared_version=None, active=False)
 _AUTO_GRANTED = OkfState(
-    mode="auto", declared_version=None, active=False, server_actions_active=True
+    mode="auto", declared_version=None, active=False, own_actions_active=True
 )
 _OFF = OkfState(mode="off", declared_version=None, active=False)
 
@@ -31,7 +31,6 @@ def _grants(**overrides: Any) -> OkfCapabilityGrants:
         "maintain_index": False,
         "maintain_log": False,
         "generated_indexes": (),
-        "verify": "elicit",
         "read_only": False,
     }
     values.update(overrides)
@@ -98,38 +97,11 @@ class TestGrantReasons:
 
     def test_declaration_never_appears_in_a_grant_reason(self) -> None:
         declared = OkfState(
-            mode="auto", declared_version="0.3", active=True, server_actions_active=True
+            mode="auto", declared_version="0.3", active=True, own_actions_active=True
         )
         report = capability_report(_grants(), declared)
         for name in ("stamp", "maintain_index", "maintain_log"):
             assert report[name]["reason"] == "not_granted"
-
-
-@pytest.mark.small
-class TestVerifyReasons:
-    """okf_verify follows the general write policy, not a grant (#2380)."""
-
-    @pytest.mark.parametrize(
-        ("verify", "read_only", "state", "configured", "reason"),
-        [
-            ("elicit", False, _AUTO_UNDECLARED, True, "active"),
-            ("trust-auth", False, _AUTO_UNDECLARED, True, "active"),
-            ("off", False, _AUTO_UNDECLARED, False, "verify_off"),
-            ("elicit", True, _AUTO_UNDECLARED, True, "read_only"),
-            ("elicit", True, _OFF, True, "okf_mode_off"),
-            ("off", True, _OFF, False, "okf_mode_off"),
-        ],
-    )
-    def test_reason(
-        self,
-        verify: str,
-        read_only: bool,
-        state: OkfState,
-        configured: bool,
-        reason: str,
-    ) -> None:
-        report = capability_report(_grants(verify=verify, read_only=read_only), state)
-        assert report["verify"] == _entry(configured, reason)
 
 
 class TestReadSemantics:
@@ -165,7 +137,7 @@ class TestReadSemantics:
         vault = Vault(source_dir=tmp_path, settings=VaultSettings())
         try:
             index.unlink()
-            state = vault.okf.state()
+            state = vault.okf_state()
             assert state.declared_version is None
             assert vault.okf_capabilities(state)["read_semantics"] == {
                 "active": True,
@@ -263,7 +235,7 @@ class TestReportFollowsBehaviour:
 
 @pytest.mark.medium
 class TestSurfacesAgree:
-    """config://vault and stats report the one report the vault builds."""
+    """config://vault and stats carry the same report."""
 
     @pytest.mark.parametrize("declared", [False, True])
     async def test_config_and_stats_carry_the_same_report(

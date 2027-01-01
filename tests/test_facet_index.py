@@ -7,10 +7,10 @@ from unittest.mock import Mock, create_autospec
 
 import pytest
 
-from markdown_vault_mcp.facets.index import IndexFacet
-from markdown_vault_mcp.indexing import IndexWriteCoordinator
-from markdown_vault_mcp.managers.index import IndexManager
-from markdown_vault_mcp.types import SkippedFile
+from markdown_vault_core.facets.index import IndexFacet
+from markdown_vault_core.indexing import IndexWriteCoordinator
+from markdown_vault_core.managers.index import IndexManager
+from markdown_vault_core.types import SkippedFile
 
 pytestmark = pytest.mark.small
 
@@ -67,6 +67,12 @@ def test_a_request_without_an_answer_is_passed_on(
 def test_the_index_manager_answers_for_the_index_contents(method: str) -> None:
     facet, _coordinator, index = _facet()
     assert getattr(facet, method)() is getattr(index, method).return_value
+
+
+def test_the_index_manager_says_which_folder_is_left_out() -> None:
+    facet, _coordinator, index = _facet()
+    assert facet.leaves_out_folder("drafts") is index.leaves_out_folder.return_value
+    index.leaves_out_folder.assert_called_once_with("drafts")
 
 
 def test_the_status_joins_the_build_state_and_the_skipped_files() -> None:

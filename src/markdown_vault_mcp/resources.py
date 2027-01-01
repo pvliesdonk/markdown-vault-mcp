@@ -24,12 +24,12 @@ from fastmcp.exceptions import ResourceError
 from fastmcp.resources import ResourceContent, ResourceResult
 from fastmcp.server.context import Context
 
+from markdown_vault_core import InvalidRequestError, Vault
 from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.utils.serialization import toc_payload
-from markdown_vault_mcp.vault import Vault
 
 from ._icons import _TOOL_ICONS
+from ._okf_report import capabilities_payload
 from ._server_queryable import needs_queryable
 from ._tools._common import attach_sync_state
 from .domain import get_vault
@@ -116,9 +116,9 @@ def register_resources(mcp: FastMCP) -> None:
         config = _get_config(ctx)
         gen_before = vault.index.write_generation()
         stats = await asyncio.to_thread(vault.reader.stats)
-        convention_folders = await asyncio.to_thread(vault.conventions.list_folders)
-        okf_state = await asyncio.to_thread(vault.okf.state)
-        capabilities = vault.okf_capabilities(okf_state)
+        convention_folders = await asyncio.to_thread(vault.list_convention_folders)
+        okf_state = await asyncio.to_thread(vault.okf_state)
+        capabilities = capabilities_payload(vault, config, okf_state)
         return _stale_resource(
             vault,
             json.dumps(

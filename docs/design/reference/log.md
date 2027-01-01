@@ -14,6 +14,9 @@
 - Added: [What GitHub and GitLab do after a failed webhook delivery](webhook-delivery-failures.md)
   for #3209, from GitHub's documentation and GitLab's documentation and source
   at 85d5eb1a. Next review: 2027-06-30.
+- Updated: [Python packaging boundaries](python-packaging-boundaries.md) for
+  #2019, with which uv versions take a release candidate that only another
+  package requires. Observed; the page's other claims keep their dates.
 - Updated: [Python frontmatter serialization and mapping order](python-frontmatter-pyyaml.md)
   for #3071, from the installed python-frontmatter 1.3.0: a block that is not a
   mapping is dropped without an error.

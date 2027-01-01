@@ -8,12 +8,12 @@ import time
 
 import pytest
 
-from markdown_vault_mcp.scanner import (
+from markdown_vault_core.scanner import (
     _RE_INLINE_CODE,
     _strip_inline_code,
     extract_links,
 )
-from markdown_vault_mcp.utils.links import trailing_title_pattern
+from markdown_vault_core.utils.links import trailing_title_pattern
 
 _OLD_CODE = re.compile(r"`+[^`\n]+`+")
 _OLD_TITLE = re.compile(

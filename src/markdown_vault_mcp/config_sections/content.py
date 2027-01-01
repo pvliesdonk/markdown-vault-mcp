@@ -8,8 +8,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from markdown_vault_mcp.config_sections.vault_settings import DEFAULT_CONVENTIONS_FILE
-from markdown_vault_mcp.exceptions import ConfigurationError
+from markdown_vault_core import ConfigurationError, VaultSettings
 
 
 @dataclass(frozen=True)
@@ -44,7 +43,7 @@ class ContentConfig:
     ``service_subjects``), ``"off"`` hides the tool.
 
     ``service_subjects`` lists token ``sub`` values the operator declares are
-    applications; the identity layer resolves them to service principals
+    applications; ``_token_identity`` resolves them to service principals
     (#1480).
     """
 
@@ -53,7 +52,7 @@ class ContentConfig:
     max_note_read_bytes: int = 262144  # 256 KB; 0 = unlimited
     templates_folder: str = "_templates"
     prompts_folder: str | None = None
-    conventions_file: str | None = DEFAULT_CONVENTIONS_FILE
+    conventions_file: str | None = VaultSettings.conventions_file
     okf_mode: str = "auto"
     okf_write: bool = False
     okf_maintain_index: bool = False

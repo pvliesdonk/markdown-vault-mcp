@@ -14,10 +14,10 @@ from unittest.mock import patch
 
 import pytest
 
-from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
-from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.git.strategy import _record_accepted
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git.strategy import _record_accepted
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from tests.fixtures.git import GitRepoPair, _run_git
 
 if TYPE_CHECKING:
@@ -140,7 +140,7 @@ def test_the_strategy_reports_its_own_commits(
     try:
         with (
             patch(
-                "markdown_vault_mcp.git.strategy._record_accepted",
+                "markdown_vault_core.git.strategy._record_accepted",
                 side_effect=commit_or_fail,
             ),
             patch.object(strategy, "_observe_worktree") as observe_worktree,

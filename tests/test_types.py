@@ -6,7 +6,7 @@ import dataclasses
 
 import pytest
 
-from markdown_vault_mcp.types import SKIP_CATEGORIES, MoveFolderResult, SkippedFile
+from markdown_vault_core.types import SKIP_CATEGORIES, MoveFolderResult, SkippedFile
 
 pytestmark = pytest.mark.small
 

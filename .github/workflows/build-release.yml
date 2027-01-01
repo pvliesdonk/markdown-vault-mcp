@@ -110,7 +110,7 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # A job of its own, which uploads nothing: it runs the wheel's third-party
+  # A job of its own, which uploads nothing: it runs the wheels' third-party
   # dependencies, and those must not share a machine with files that are
   # still to be handed over.
   python-check:
@@ -185,7 +185,7 @@ jobs:
           overwrite: true
 
   # The plugin zip is the channel's thick artifact: it vendors the project's
-  # own wheel and launches it from ${CLAUDE_PLUGIN_ROOT}, so unlike the
+  # own wheels and launches from them in ${CLAUDE_PLUGIN_ROOT}, so unlike the
   # marketplace entry (a thin PyPI pointer) it installs at a version PyPI has
   # never seen.  That is what makes an rc's plugin testable:
   # `claude --plugin-url <asset>` loads it for one session with no marketplace

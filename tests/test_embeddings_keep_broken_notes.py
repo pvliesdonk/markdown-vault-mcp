@@ -7,10 +7,11 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.config_sections import VaultSettings
-from markdown_vault_mcp.scanner import HeadingChunker
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core.scanner import HeadingChunker
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from tests.fixtures.embedding_provider import CountingProvider
+from tests.fixtures.logging import own_logs_at
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -158,7 +159,7 @@ def test_a_tombstone_is_kept_quietly(
     try:
         (root / "alpha.md").write_text(BROKEN["unread frontmatter"])
         caplog.clear()
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+        with own_logs_at(caplog, logging.DEBUG):
             _settle(vault)
             _settle(vault)
     finally:

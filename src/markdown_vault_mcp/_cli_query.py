@@ -6,6 +6,7 @@ from typing import Annotated, Any, Literal
 
 import typer
 
+from markdown_vault_core import ConfigurationError, MarkdownMCPError
 from markdown_vault_mcp._cli_client import ClientError, ClientOptions, resolve_settings
 from markdown_vault_mcp._cli_options import (
     Agent,
@@ -29,7 +30,6 @@ from markdown_vault_mcp._read_payloads import (
     query_request,
     validate_query_payload,
 )
-from markdown_vault_mcp.exceptions import ConfigurationError, MarkdownMCPError
 
 _Json = Annotated[
     bool, typer.Option("--json", help="Return the original structured payload.")

@@ -4,15 +4,16 @@ Run by the `build-plugin-zip` composite action against a freshly unzipped
 copy of the artifact it just packed, so the assertions read the bytes that
 will actually ship rather than the staging tree that produced them.
 
-The check that matters is the last one.  A `--from` pin that survived the
-repin still names a PyPI version, which installs fine from a stable tag and
-fails on every rc and edge build — the exact class of failure this asset
-exists to remove, and one that no structural check on the archive would
-otherwise catch.
+The checks that matter are the last ones.  A `--from` pin that survived the
+repin, or a vendored wheel that nothing names, leaves a version to come from
+PyPI, which installs fine from a stable tag and fails on every rc and edge
+build — the exact class of failure this asset exists to remove, and one that
+no structural check on the archive would otherwise catch.
 """
 
 from __future__ import annotations
 
+import itertools
 import json
 import pathlib
 import sys
@@ -28,22 +29,39 @@ class VerifyError(RuntimeError):
     """An artifact that must not ship."""
 
 
-def launch_spec(mcp: dict) -> str:
-    specs = []
+def launch_specs(mcp: dict) -> list[str]:
+    """Return the `--from` spec, then each `--with` spec."""
+    specs: dict[str, list[str]] = {"--from": [], "--with": []}
     for server in servers_of(mcp).values():
         if not isinstance(server, dict):
             continue
         args = server.get("args", [])
-        specs += [
-            args[i + 1]
-            for i, arg in enumerate(args)
-            if arg == "--from" and i + 1 < len(args)
-        ]
-    if len(specs) != 1:
+        for flag, value in itertools.pairwise(args):
+            if flag in specs:
+                specs[flag].append(value)
+    if len(specs["--from"]) != 1:
         raise VerifyError(
-            f".mcp.json: expected exactly one '--from' spec, found {len(specs)}"
+            ".mcp.json: expected exactly one '--from' spec, "
+            f"found {len(specs['--from'])}"
         )
-    return specs[0]
+    return specs["--from"] + specs["--with"]
+
+
+def vendored_wheel(root: pathlib.Path, spec: str) -> pathlib.Path:
+    """Return the wheel in the archive that the launch spec *spec* names."""
+    if not spec.startswith(PLUGIN_ROOT_VAR):
+        raise VerifyError(f"not pinned to a vendored wheel: {spec}")
+    # Strip the leading ${CLAUDE_PLUGIN_ROOT}/ and any trailing [extras].
+    rel = spec[len("${CLAUDE_PLUGIN_ROOT}/") :].split("[", 1)[0]
+    # The path comes from the archive itself: it must name a wheel inside
+    # the archive's wheels/ directory, not a file `..` or a link reaches (#694).
+    try:
+        target = inside(root / "wheels", root / rel)
+    except VendorError as exc:
+        raise VerifyError(f".mcp.json names {rel}, outside the archive") from exc
+    if target.suffix != ".whl" or not target.is_file():
+        raise VerifyError(f".mcp.json names {rel}, not a wheel in the archive")
+    return target
 
 
 def main(argv: list[str]) -> int:
@@ -69,21 +87,14 @@ def main(argv: list[str]) -> int:
     if packed != version:
         raise VerifyError(f"plugin.json version {packed!r} != {version!r}")
 
-    spec = launch_spec(json.loads(mcp_path.read_text(encoding="utf-8")))
-    if not spec.startswith(PLUGIN_ROOT_VAR):
-        raise VerifyError(f"--from is not pinned to a vendored wheel: {spec}")
-    # Strip the leading ${CLAUDE_PLUGIN_ROOT}/ and any trailing [extras].
-    rel = spec[len("${CLAUDE_PLUGIN_ROOT}/") :].split("[", 1)[0]
-    # The path comes from the archive itself: it must name a wheel inside
-    # the archive's wheels/ directory, not a file `..` or a link reaches (#694).
-    try:
-        target = inside(root / "wheels", root / rel)
-    except VendorError as exc:
-        raise VerifyError(f"--from names {rel}, which is outside the archive") from exc
-    if target.suffix != ".whl" or not target.is_file():
-        raise VerifyError(f"--from names {rel}, which is not a wheel in the archive")
+    specs = launch_specs(json.loads(mcp_path.read_text(encoding="utf-8")))
+    launched = [vendored_wheel(root, spec) for spec in specs]
+    unused = {w.resolve() for w in (root / "wheels").glob("*.whl")} - set(launched)
+    if unused:
+        raise VerifyError(f"nothing launches {sorted(w.name for w in unused)}")
 
-    print(f"verify: plugin {packed} launches from {rel}")
+    names = ", ".join(wheel.name for wheel in launched)
+    print(f"verify: plugin {packed} launches from {names}")
     return 0
 
 

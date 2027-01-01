@@ -11,9 +11,9 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.query_types import NoteGrouping, NoteQuery
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.query_types import NoteGrouping, NoteQuery
 from tests.fixtures.hypothesis_budget import examples
 from tests.fixtures.structured_queries import add_note
 
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from markdown_vault_mcp.query_types import QueryScope
+    from markdown_vault_core.query_types import QueryScope
 
 
 @pytest.fixture
@@ -217,7 +217,7 @@ def test_count_and_group_do_not_read_frontmatter_or_sections(
     index: FTSIndex, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Count and group do not read frontmatter or sections."""
-    from markdown_vault_mcp._fts_queries import QueryExecutor
+    from markdown_vault_core._fts_queries import QueryExecutor
 
     add_note(index, "a.md")
     statements = []
@@ -237,7 +237,7 @@ def test_read_only_page_total_share_view(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Read only page total share view."""
-    from markdown_vault_mcp._fts_queries import QueryExecutor
+    from markdown_vault_core._fts_queries import QueryExecutor
 
     database = tmp_path / "index.db"
     writer = FTSIndex(database)
@@ -356,7 +356,7 @@ def test_a_stored_row_that_cannot_be_decoded_is_no_refusal(
 @pytest.mark.small
 def test_tombstones_excluded_and_full_sections(index: FTSIndex) -> None:
     """Tombstones excluded and full sections."""
-    from markdown_vault_mcp.types import SkippedFile
+    from markdown_vault_core.types import SkippedFile
 
     add_note(index, "a.md", bodies=["target " * 300])
     index.upsert_tombstone(

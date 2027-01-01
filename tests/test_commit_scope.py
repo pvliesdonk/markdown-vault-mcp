@@ -1,40 +1,46 @@
-"""Tests for per-tool-call commit scoping (issue #1264).
+"""Tests for grouping writes into one recorded change (#1264, #3200).
 
-Pins the four properties the grouping depends on: writes fired under one scope
-reach the callback as a single batch named after the tool; concurrent scopes
-never merge; a write with no scope keeps the previous per-write contract; and a
-drain flushes still-open scopes rather than reporting success over work no
-commit contains.
+Pins what the grouping depends on: writes fired in one group reach the callback
+as a single batch named after its label; concurrent groups never merge; a write
+in no open group of its own vault keeps the per-write contract; and a drain
+flushes still-open groups rather than reporting success over work no commit
+contains.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import os
 import threading
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest import mock
 
 import pytest
 
-from markdown_vault_mcp._commit_scope import (
+from markdown_vault_core._commit_scope import (
     CommitScope,
     auxiliary_commit_writes,
     bound_commit_scope,
+    bound_folder_move,
     current_commit_scope,
     current_folder_move,
     is_auxiliary_commit_write,
 )
+from markdown_vault_core._identity import change_author
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.write_callback import WriteCallbackDispatcher
 from markdown_vault_mcp._server_commit_scope import CommitScopeMiddleware
-from markdown_vault_mcp.write_callback import WriteCallbackDispatcher
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
+    from contextlib import AbstractContextManager
     from typing import Any
 
-    from markdown_vault_mcp.git.strategy import GitWriteStrategy
-    from markdown_vault_mcp.types import WriteBatchItem
+    from markdown_vault_core.git.strategy import GitWriteStrategy
+    from markdown_vault_core.types import WriteBatchItem
 
 
 class _BatchRecorder:
@@ -77,6 +83,25 @@ class _PrimaryRecorder(_BatchRecorder):
         self.primary.append(primary_paths)
 
 
+class _AuthorRecorder(_BatchRecorder):
+    """Records who each write of a batch was made by."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.changes: list[tuple[str, list[tuple[str | None, str]]]] = []
+
+    def on_write_batch(self, items: Sequence[WriteBatchItem], tool_name: str) -> None:
+        self.changes.append(
+            (
+                tool_name,
+                [
+                    (who.display_name if who else None, path.name)
+                    for path, _, _, who in items
+                ],
+            )
+        )
+
+
 class _PlainRecorder:
     """A callback that has NOT opted into batching."""
 
@@ -94,20 +119,69 @@ class _PlainRecorder:
 
 @pytest.mark.small
 class TestScopeBinding:
-    def test_no_scope_outside_a_tool_call(self) -> None:
-        assert current_commit_scope() is None
+    """Which scope a write belongs to, asked by the dispatcher that fires it."""
 
-    def test_scope_is_reset_afterward(self) -> None:
-        with bound_commit_scope("write") as scope:
-            assert current_commit_scope() is scope
-        assert current_commit_scope() is None
+    @staticmethod
+    def _bind(
+        label: str, owner: object, closed: list[CommitScope] | None = None
+    ) -> AbstractContextManager[None]:
+        def close(scope: CommitScope) -> None:
+            scope.closed = True
+            if closed is not None:
+                closed.append(scope)
+
+        return bound_commit_scope(label, owner=owner, close=close)
+
+    @staticmethod
+    def _label(owner: object) -> str | None:
+        scope = current_commit_scope(owner)
+        return None if scope is None else scope.label
+
+    def test_a_scope_is_bound_for_the_block_and_then_closed(self) -> None:
+        owner = object()
+        closed: list[CommitScope] = []
+        assert self._label(owner) is None
+        with self._bind("write", owner, closed):
+            assert self._label(owner) == "write"
+            assert closed == []
+        assert self._label(owner) is None
+        assert [scope.label for scope in closed] == ["write"]
+
+    def test_a_raising_block_still_closes_its_scope(self) -> None:
+        owner = object()
+        closed: list[CommitScope] = []
+        with pytest.raises(RuntimeError, match="boom"), self._bind("x", owner, closed):
+            raise RuntimeError("boom")
+        assert [scope.label for scope in closed] == ["x"]
 
     def test_each_binding_gets_a_distinct_token(self) -> None:
-        with bound_commit_scope("write") as first:
-            pass
-        with bound_commit_scope("write") as second:
-            pass
-        assert first.token != second.token
+        closed: list[CommitScope] = []
+        for _ in range(2):
+            with self._bind("write", object(), closed):
+                pass
+        assert closed[0].token != closed[1].token
+
+    def test_a_nested_scope_hides_only_its_own_owners_scope(self) -> None:
+        ours, theirs = object(), object()
+        with self._bind("outer", ours):
+            with self._bind("other vault", theirs):
+                assert self._label(ours) == "outer"
+                assert self._label(theirs) == "other vault"
+                with self._bind("inner", ours):
+                    assert self._label(ours) == "inner"
+            assert self._label(ours) == "outer"
+
+    def test_a_context_that_outlives_the_block_is_in_no_scope(self) -> None:
+        owner = object()
+        with self._bind("write", owner):
+            left_running = contextvars.copy_context()
+        assert left_running.run(self._label, owner) is None
+
+    @pytest.mark.parametrize("label", ["", "  ", "two\nlines", "line\n"])
+    def test_a_label_that_is_not_one_line_is_refused(self, label: str) -> None:
+        dispatcher = WriteCallbackDispatcher(None)
+        with pytest.raises(InvalidRequestError, match="one line"):
+            dispatcher.group(label)
 
 
 @pytest.mark.medium
@@ -120,46 +194,115 @@ class TestGrouping:
             def __init__(self) -> None:
                 super().__init__()
                 self.roots: list[tuple[Path, Path] | None] = []
-                self.scopes: list[CommitScope | None] = []
 
             def on_write_batch(
                 self, items: Sequence[WriteBatchItem], tool_name: str
             ) -> None:
                 self.roots.append(current_folder_move())
-                self.scopes.append(current_commit_scope())
                 super().on_write_batch(items, tool_name)
                 if raise_batch and tool_name == "move_folder":
                     raise RuntimeError("batch failure")
 
             def __call__(self, abs_path: Path, content: str, operation: str) -> None:
                 self.roots.append(current_folder_move())
-                self.scopes.append(current_commit_scope())
                 super().__call__(abs_path, content, operation)
 
         cb = Recorder()
         dispatcher = WriteCallbackDispatcher(cb)
-        with bound_commit_scope("write"):
+        with dispatcher.group("write"):
             dispatcher.fire(Path("other.md"), "x", "write")
-        with bound_commit_scope("move_folder") as folder:
-            folder.folder_move = (Path("a"), Path("b"))
+        with (
+            dispatcher.group("move_folder"),
+            bound_folder_move((Path("a"), Path("b"))),
+        ):
             dispatcher.fire(Path("b/x.md"), "x", "rename", old_path=Path("a/x.md"))
         assert dispatcher.drain(timeout=10)
         dispatcher.fire(Path("unscoped.md"), "x", "write")
         dispatcher.close()
         assert cb.roots == [None, (Path("a"), Path("b")), None]
-        assert cb.scopes == [None, None, None]
         assert cb.batches == [
             ("write", [Path("other.md")]),
             ("move_folder", [Path("b/x.md")]),
         ]
 
+    @pytest.mark.parametrize("also", ["write", "second move", "maintenance"])
+    def test_only_a_group_that_is_one_folder_move_carries_its_roots(
+        self, also: str
+    ) -> None:
+        """A move beside other work must not name the whole change after itself."""
+        seen: list[tuple[Path, Path] | None] = []
+
+        class Recorder(_BatchRecorder):
+            def on_write_batch(
+                self,
+                items: Sequence[WriteBatchItem],  # noqa: ARG002
+                tool_name: str,  # noqa: ARG002
+            ) -> None:
+                seen.append(current_folder_move())
+
+        roots = (Path("a"), Path("b"))
+        dispatcher = WriteCallbackDispatcher(Recorder())
+        with dispatcher.group("tidy"):
+            with bound_folder_move(roots):
+                dispatcher.fire(Path("b/x.md"), "", "rename", Path("a/x.md"))
+            if also == "write":
+                dispatcher.fire(Path("c.md"), "c", "write")
+            elif also == "second move":
+                with bound_folder_move((Path("c"), Path("d"))):
+                    dispatcher.fire(Path("d/y.md"), "", "rename", Path("c/y.md"))
+            else:
+                with auxiliary_commit_writes():
+                    dispatcher.fire(Path("index.md"), "i", "write")
+        dispatcher.close()
+        assert seen == [roots if also == "maintenance" else None]
+
+    def test_a_write_by_another_author_starts_a_new_change(self) -> None:
+        """A change has one author, and the order of the writes is kept."""
+        recorder = _AuthorRecorder()
+        dispatcher = WriteCallbackDispatcher(recorder)
+        with dispatcher.group("import"):
+            for name, note in [("Ann", "a"), ("Ann", "b"), ("Bo", "a"), ("Ann", "c")]:
+                with change_author(name=name):
+                    dispatcher.fire(Path(f"/v/{note}.md"), "x", "write")
+            dispatcher.fire(Path("/v/d.md"), "x", "write")
+        dispatcher.close()
+        assert recorder.changes == [
+            ("import", [("Ann", "a.md"), ("Ann", "b.md")]),
+            ("import", [("Bo", "a.md")]),
+            ("import", [("Ann", "c.md")]),
+            ("import", [(None, "d.md")]),
+        ]
+
+    def test_a_group_holds_no_write_to_another_vault(self) -> None:
+        """Another vault's write is recorded at once, not held by this group."""
+        ours, theirs = _BatchRecorder(), _BatchRecorder()
+        mine, other = WriteCallbackDispatcher(ours), WriteCallbackDispatcher(theirs)
+        with mine.group("import"):
+            mine.fire(Path("a.md"), "a", "write")
+            other.fire(Path("b.md"), "b", "write")
+        mine.close()
+        other.close()
+        assert (ours.batches, ours.singles) == ([("import", [Path("a.md")])], [])
+        assert (theirs.batches, theirs.singles) == ([], [(Path("b.md"), "write")])
+
+    def test_a_write_after_the_block_is_recorded_on_its_own(self) -> None:
+        """Work that outlives its block must not wait for a marker already gone."""
+        cb = _BatchRecorder()
+        dispatcher = WriteCallbackDispatcher(cb)
+        with dispatcher.group("import"):
+            dispatcher.fire(Path("a.md"), "a", "write")
+            left_running = contextvars.copy_context()
+        left_running.run(dispatcher.fire, Path("late.md"), "l", "write")
+        dispatcher.close()
+        assert cb.batches == [("import", [Path("a.md")])]
+        assert cb.singles == [(Path("late.md"), "write")]
+
     def test_one_scope_produces_one_batch(self) -> None:
         cb = _BatchRecorder()
         dispatcher = WriteCallbackDispatcher(cb)
-        with bound_commit_scope("okf_convert_links") as scope:
+        with dispatcher.group("okf_convert_links"):
             for i in range(5):
                 dispatcher.fire(Path(f"{i}.md"), str(i), "write")
-            dispatcher.end_scope(scope)
         dispatcher.close()
 
         assert cb.singles == []
@@ -173,7 +316,7 @@ class TestGrouping:
     ) -> None:
         cb = _PrimaryRecorder() if aware else _BatchRecorder()
         dispatcher = WriteCallbackDispatcher(cb)
-        with bound_commit_scope("write") as first:
+        with dispatcher.group("write"):
             # Reserved names can be primary, and arbitrary names secondary.
             dispatcher.fire(Path("index.md"), "manual", "write")
             with (
@@ -183,10 +326,8 @@ class TestGrouping:
                 dispatcher.fire(Path("derived.md"), "derived", "write")
                 raise RuntimeError("maintenance failed")
             assert not is_auxiliary_commit_write()
-            with bound_commit_scope("write") as second:
+            with dispatcher.group("write"):
                 dispatcher.fire(Path("other.md"), "other", "write")
-                dispatcher.end_scope(second)
-            dispatcher.end_scope(first)
         dispatcher.close()
 
         assert cb.batches == [
@@ -202,8 +343,8 @@ class TestGrouping:
     def test_a_scope_that_wrote_nothing_produces_no_batch(self) -> None:
         cb = _BatchRecorder()
         dispatcher = WriteCallbackDispatcher(cb)
-        with bound_commit_scope("search") as scope:
-            dispatcher.end_scope(scope)
+        with dispatcher.group("search"):
+            pass
         dispatcher.close()
 
         assert cb.batches == []
@@ -230,10 +371,9 @@ class TestGrouping:
         started = threading.Barrier(2)
 
         def worker(tool: str, name: str) -> None:
-            with bound_commit_scope(tool) as scope:
+            with dispatcher.group(tool):
                 started.wait(timeout=5)
                 dispatcher.fire(Path(name), "body", "write")
-                dispatcher.end_scope(scope)
 
         threads = [
             threading.Thread(target=worker, args=("write", "one.md")),
@@ -271,12 +411,11 @@ class TestBatchOptIn:
             arrived.set()
 
         dispatcher = WriteCallbackDispatcher(recording)
-        with bound_commit_scope("okf_convert_links") as scope:
+        with dispatcher.group("okf_convert_links"):
             dispatcher.fire(Path("a.md"), "body", "write")
             assert arrived.wait(timeout=10), "write was buffered instead of dispatched"
             assert dispatcher._open_scopes == {}
             dispatcher.fire(Path("b.md"), "body", "delete")
-            dispatcher.end_scope(scope)
         dispatcher.close()
 
         assert cb.singles == [(Path("a.md"), "write"), (Path("b.md"), "delete")]
@@ -292,9 +431,9 @@ class TestDrainFlushesOpenScopes:
         """
         cb = _BatchRecorder()
         dispatcher = WriteCallbackDispatcher(cb)
-        with bound_commit_scope("okf_convert_links"):
+        with dispatcher.group("okf_convert_links"):
             dispatcher.fire(Path("a.md"), "body", "write")
-            # Deliberately no end_scope: the scope is still open.
+            # The group is still open.
             assert dispatcher.drain(timeout=10) is True
             assert cb.batches == [("okf_convert_links", [Path("a.md")])]
         dispatcher.close()
@@ -302,19 +441,18 @@ class TestDrainFlushesOpenScopes:
     def test_close_flushes_a_still_open_scope(self) -> None:
         cb = _BatchRecorder()
         dispatcher = WriteCallbackDispatcher(cb)
-        with bound_commit_scope("move_folder"):
+        with dispatcher.group("move_folder"):
             dispatcher.fire(Path("a.md"), "body", "write")
-        dispatcher.close()
+            dispatcher.close()
 
         assert cb.batches == [("move_folder", [Path("a.md")])]
 
-    def test_end_scope_after_a_drain_is_a_noop(self) -> None:
+    def test_a_block_that_ends_after_a_drain_adds_nothing(self) -> None:
         cb = _BatchRecorder()
         dispatcher = WriteCallbackDispatcher(cb)
-        with bound_commit_scope("write") as scope:
+        with dispatcher.group("write"):
             dispatcher.fire(Path("a.md"), "body", "write")
             dispatcher.drain(timeout=10)
-            dispatcher.end_scope(scope)
         dispatcher.close()
 
         assert cb.batches == [("write", [Path("a.md")])]
@@ -333,31 +471,29 @@ class TestFailureIsolation:
 
         cb = _Exploding()
         dispatcher = WriteCallbackDispatcher(cb)
-        with bound_commit_scope("boom") as first:
+        with dispatcher.group("boom"):
             dispatcher.fire(Path("a.md"), "body", "write")
-            dispatcher.end_scope(first)
-        with bound_commit_scope("write") as second:
+        with dispatcher.group("write"):
             dispatcher.fire(Path("b.md"), "body", "write")
-            dispatcher.end_scope(second)
         dispatcher.close()
 
         assert cb.batches == [("write", [Path("b.md")])]
 
     @pytest.mark.small
-    def test_end_scope_is_a_noop_when_no_callback_is_configured(self) -> None:
+    def test_a_group_is_a_noop_when_no_callback_is_configured(self) -> None:
         dispatcher = WriteCallbackDispatcher(None)
-        with bound_commit_scope("write") as scope:
-            dispatcher.end_scope(scope)
+        with dispatcher.group("write"):
+            pass
         dispatcher.close()
 
     @pytest.mark.medium
-    def test_end_scope_after_close_is_a_noop(self) -> None:
+    def test_a_group_after_close_is_a_noop(self) -> None:
         cb = _BatchRecorder()
         dispatcher = WriteCallbackDispatcher(cb)
         dispatcher.fire(Path("a.md"), "body", "write")
         dispatcher.close()
-        with bound_commit_scope("write") as scope:
-            dispatcher.end_scope(scope)
+        with dispatcher.group("write"):
+            pass
         assert cb.batches == []
 
 
@@ -372,84 +508,70 @@ class _FakeMiddlewareContext:
         self.fastmcp_context = fastmcp_context
 
 
+class _GroupingVault:
+    """A stand-in vault that records the groups opened and closed on it."""
+
+    def __init__(self) -> None:
+        self.events: list[str] = []
+
+    @contextmanager
+    def group_writes(self, label: str) -> Iterator[None]:
+        self.events.append(f"open {label}")
+        try:
+            yield
+        finally:
+            self.events.append(f"close {label}")
+
+
 @pytest.mark.small
 class TestMiddleware:
     @staticmethod
     async def _run(
-        middleware: CommitScopeMiddleware,
-        context: object,
-        seen: list[CommitScope | None],
-        *,
-        raises: bool = False,
+        fastmcp_context: object | None, events: list[str], *, raises: bool = False
     ) -> str:
         async def call_next(_ctx: object) -> str:
-            seen.append(current_commit_scope())
+            events.append("call")
             if raises:
                 raise RuntimeError("tool blew up")
             return "ok"
 
-        return await middleware.on_call_tool(context, call_next)  # type: ignore[arg-type]
+        context = _FakeMiddlewareContext("write", fastmcp_context)
+        return await CommitScopeMiddleware().on_call_tool(context, call_next)  # type: ignore[arg-type]
 
     @pytest.mark.asyncio
-    async def test_scope_is_bound_during_the_call_and_reset_after(self) -> None:
-        middleware = CommitScopeMiddleware()
-        context = _FakeMiddlewareContext("write", None)
-        seen: list[CommitScope | None] = []
-
-        result = await self._run(middleware, context, seen)
-
-        assert result == "ok"
-        assert seen[0] is not None
-        assert seen[0].tool_name == "write"
-        assert current_commit_scope() is None
-
-    @pytest.mark.asyncio
-    async def test_scope_closes_even_when_the_tool_raises(self) -> None:
+    @pytest.mark.parametrize("raises", [False, True])
+    async def test_the_call_runs_in_a_group_named_after_the_tool(
+        self, raises: bool
+    ) -> None:
         """A tool that writes then fails must still commit what it wrote."""
-        closed: list[CommitScope] = []
-
-        class _Vault:
-            def end_commit_scope(self, scope: CommitScope) -> None:
-                closed.append(scope)
-
-        middleware = CommitScopeMiddleware()
-        context = _FakeMiddlewareContext("write", object())
-        seen: list[CommitScope | None] = []
-
+        vault = _GroupingVault()
+        ends = pytest.raises(RuntimeError, match="blew up") if raises else nullcontext()
         with (
-            mock.patch("markdown_vault_mcp.domain.get_vault", return_value=_Vault()),
-            pytest.raises(RuntimeError, match="tool blew up"),
+            mock.patch("markdown_vault_mcp.domain.get_vault", return_value=vault),
+            ends,
         ):
-            await self._run(middleware, context, seen, raises=True)
-
-        assert len(closed) == 1
-        assert closed[0].tool_name == "write"
-        assert current_commit_scope() is None
+            assert await self._run(object(), vault.events, raises=raises) == "ok"
+        assert vault.events == ["open write", "call", "close write"]
 
     @pytest.mark.asyncio
-    async def test_close_is_skipped_without_a_fastmcp_context(self) -> None:
-        middleware = CommitScopeMiddleware()
-        context = _FakeMiddlewareContext("write", None)
-        seen: list[CommitScope | None] = []
-
+    async def test_no_vault_is_sought_without_a_fastmcp_context(self) -> None:
         with mock.patch("markdown_vault_mcp.domain.get_vault") as get_vault:
-            assert await self._run(middleware, context, seen) == "ok"
+            assert await self._run(None, []) == "ok"
         get_vault.assert_not_called()
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
         "error", [RuntimeError("Vault not initialised"), ValueError("unexpected")]
     )
-    async def test_close_failure_does_not_destroy_the_result(
-        self, error: Exception
+    async def test_a_missing_vault_does_not_refuse_the_call(
+        self, error: Exception, caplog: pytest.LogCaptureFixture
     ) -> None:
         """A bookkeeping failure must not replace a tool's result."""
-        middleware = CommitScopeMiddleware()
-        context = _FakeMiddlewareContext("write", object())
-        seen: list[CommitScope | None] = []
-
         with mock.patch("markdown_vault_mcp.domain.get_vault", side_effect=error):
-            assert await self._run(middleware, context, seen) == "ok"
+            assert await self._run(object(), []) == "ok"
+        assert [r.getMessage() for r in caplog.records] == [
+            "write_grouping_skipped tool=write"
+        ]
 
 
 def _repo(tmp_path: Path) -> Path:
@@ -514,7 +636,7 @@ class TestBatchCommitsForReal:
     def _strategy(
         repo: Path, strategy_cls: type[GitWriteStrategy] | None = None
     ) -> GitWriteStrategy:
-        from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
+        from markdown_vault_core.git.strategy import GitWriteSettings, GitWriteStrategy
 
         return (strategy_cls or GitWriteStrategy)(
             GitWriteSettings(
@@ -533,12 +655,11 @@ class TestBatchCommitsForReal:
         dispatcher = WriteCallbackDispatcher(strategy)
         before = len(_subjects(repo))
 
-        with bound_commit_scope("okf_convert_links") as scope:
+        with dispatcher.group("okf_convert_links"):
             for i in range(4):
                 target = repo / f"n{i}.md"
                 target.write_text(f"# {i}\n", encoding="utf-8")
                 dispatcher.fire(target, f"# {i}\n", "write")
-            dispatcher.end_scope(scope)
         dispatcher.close()
         strategy.close()
 
@@ -552,7 +673,7 @@ class TestBatchCommitsForReal:
         self, tmp_path: Path, tool: str
     ) -> None:
         """Maintenance stays in the commit without replacing the note's subject."""
-        from markdown_vault_mcp.vault import Vault, VaultSettings
+        from markdown_vault_core.vault import Vault, VaultSettings
 
         repo = _repo(tmp_path)
         strategy = self._strategy(repo)
@@ -571,14 +692,13 @@ class TestBatchCommitsForReal:
         vault.index.build_index()
         before = len(_subjects(repo))
         try:
-            with bound_commit_scope(tool) as scope:
+            with vault.group_writes(tool):
                 if tool == "write":
                     vault.writer.write("note.md", "# Changed\n")
                 elif tool == "edit":
                     vault.writer.edit("note.md", "# Note", "# Changed")
                 else:
                     vault.writer.append("note.md", "More.\n")
-                vault.end_commit_scope(scope)
         finally:
             vault.close()
             strategy.close()
@@ -588,14 +708,42 @@ class TestBatchCommitsForReal:
         assert len(_subjects(repo)) == before + 1
         assert _files_in_head(repo) == {"note.md", "index.md", "log.md"}
 
+    def test_the_author_of_a_change_is_not_the_writer_of_the_text(
+        self, tmp_path: Path
+    ) -> None:
+        """The commit names who asked; the OKF stamp does not (OKF north star)."""
+        from markdown_vault_core import Vault, VaultSettings
+        from markdown_vault_core.git._run import run_git
+
+        repo = _repo(tmp_path)
+        strategy = self._strategy(repo)
+        vault = Vault(
+            source_dir=repo,
+            settings=VaultSettings(read_only=False, okf_mode="on", okf_write=True),
+            on_write=strategy,
+        )
+        vault.index.build_index()
+        try:
+            with change_author(name="Ann", email="ann@example.com"):
+                vault.writer.write("a.md", "---\ntype: Note\n---\nText.\n")
+        finally:
+            vault.close()
+            strategy.close()
+
+        shown = run_git(str(repo), "log", "-1", "--format=%an <%ae>, %cn")
+        assert shown.strip() == "Ann <ann@example.com>, markdown-vault-mcp"
+        text = (repo / "a.md").read_text(encoding="utf-8")
+        assert "by: markdown-vault-mcp/" in text
+        assert "Ann" not in text
+
     @pytest.mark.parametrize("okf", [False, True])
     @pytest.mark.parametrize("backlinks", [False, True])
     def test_rename_subject_keeps_both_paths_with_derived_writes(
         self, tmp_path: Path, okf: bool, backlinks: bool
     ) -> None:
         """A rename names its source and destination, not its consequences."""
-        from markdown_vault_mcp.git._run import run_git
-        from markdown_vault_mcp.vault import Vault, VaultSettings
+        from markdown_vault_core.git._run import run_git
+        from markdown_vault_core.vault import Vault, VaultSettings
 
         repo = _repo(tmp_path)
         if backlinks:
@@ -618,9 +766,8 @@ class TestBatchCommitsForReal:
         vault.index.build_index()
         before = len(_subjects(repo))
         try:
-            with bound_commit_scope("rename") as scope:
+            with vault.group_writes("rename"):
                 result = vault.writer.rename("note.md", "renamed.md", update_links=True)
-                vault.end_commit_scope(scope)
         finally:
             vault.close()
             strategy.close()
@@ -638,7 +785,7 @@ class TestBatchCommitsForReal:
 
     def _run_in_scope(self, repo: Path, tool: str, op: Callable[[Any], object]) -> None:
         """Run *op* against a fresh vault on *repo* inside one tool's scope."""
-        from markdown_vault_mcp.vault import Vault, VaultSettings
+        from markdown_vault_core.vault import Vault, VaultSettings
 
         strategy = self._strategy(repo)
         vault = Vault(
@@ -648,16 +795,15 @@ class TestBatchCommitsForReal:
         )
         vault.index.build_index()
         try:
-            with bound_commit_scope(tool) as scope:
+            with vault.group_writes(tool):
                 op(vault)
-                vault.end_commit_scope(scope)
         finally:
             vault.close()
             strategy.close()
 
     def test_rename_of_self_linking_note_keeps_both_paths(self, tmp_path: Path) -> None:
         """The renamed note's own link rewrite does not count as a second note."""
-        from markdown_vault_mcp.git._run import run_git
+        from markdown_vault_core.git._run import run_git
 
         repo = _repo(tmp_path)
         (repo / "note.md").write_text("[Me](note.md)\n", encoding="utf-8")
@@ -676,7 +822,7 @@ class TestBatchCommitsForReal:
         self, tmp_path: Path
     ) -> None:
         """A delete's index-listing refresh does not replace its subject."""
-        from markdown_vault_mcp.vault import Vault, VaultSettings
+        from markdown_vault_core.vault import Vault, VaultSettings
 
         repo = _repo(tmp_path)
         strategy = self._strategy(repo)
@@ -695,14 +841,12 @@ class TestBatchCommitsForReal:
         vault.index.build_index()
         try:
             for name in ("seed.md", "other.md"):
-                with bound_commit_scope("write") as scope:
+                with vault.group_writes("write"):
                     vault.writer.write(name, f"# {name}\n")
-                    vault.end_commit_scope(scope)
             assert vault._write_callback.drain(timeout=10) is True
             assert "other.md" in (repo / "index.md").read_text(encoding="utf-8")
-            with bound_commit_scope("delete") as scope:
+            with vault.group_writes("delete"):
                 vault.writer.delete("other.md")
-                vault.end_commit_scope(scope)
         finally:
             vault.close()
             strategy.close()
@@ -717,8 +861,8 @@ class TestBatchCommitsForReal:
         self, tmp_path: Path, okf: bool, override: bool
     ) -> None:
         """Moved notes, backlinks and OKF maintenance share the folder subject."""
-        from markdown_vault_mcp.git._run import run_git
-        from markdown_vault_mcp.git.strategy import GitWriteStrategy
+        from markdown_vault_core.git._run import run_git
+        from markdown_vault_core.git.strategy import GitWriteStrategy
 
         class CustomStrategy(GitWriteStrategy):
             called = False
@@ -740,7 +884,7 @@ class TestBatchCommitsForReal:
         run_git(str(repo), "add", "a")
         run_git(str(repo), "commit", "-m", "folder")
 
-        from markdown_vault_mcp.vault import Vault, VaultSettings
+        from markdown_vault_core.vault import Vault, VaultSettings
 
         (repo / "source.md").write_text("[X](a/x.md)\n", encoding="utf-8")
         run_git(str(repo), "add", "source.md")
@@ -761,9 +905,8 @@ class TestBatchCommitsForReal:
         vault.index.build_index()
         before = len(_subjects(repo))
         try:
-            with bound_commit_scope("move_folder") as scope:
+            with vault.group_writes("move_folder"):
                 vault.writer.move_folder("a", "b")
-                vault.end_commit_scope(scope)
         finally:
             vault.close()
             strategy.close()
@@ -781,8 +924,8 @@ class TestBatchCommitsForReal:
         self, tmp_path: Path
     ) -> None:
         """Two scopes flushed together keep their own Git subjects."""
-        from markdown_vault_mcp.git._run import run_git
-        from markdown_vault_mcp.vault import Vault, VaultSettings
+        from markdown_vault_core.git._run import run_git
+        from markdown_vault_core.vault import Vault, VaultSettings
 
         repo = _repo(tmp_path)
         (repo / "a").mkdir()
@@ -795,11 +938,11 @@ class TestBatchCommitsForReal:
         )
         vault.index.build_index()
         try:
-            with bound_commit_scope("move_folder"):
+            with vault.group_writes("move_folder"):
                 vault.writer.move_folder("a", "b")
-            with bound_commit_scope("write"):
-                vault.writer.write("plain.md", "plain\n")
-            assert vault._write_callback.drain(timeout=10)
+                with vault.group_writes("write"):
+                    vault.writer.write("plain.md", "plain\n")
+                    assert vault._write_callback.drain(timeout=10)
         finally:
             vault.close()
             strategy.close()
@@ -809,9 +952,9 @@ class TestBatchCommitsForReal:
         self, tmp_path: Path
     ) -> None:
         """A batch callback's follow-up write commits while the vault stays open."""
-        from markdown_vault_mcp.git._run import run_git
-        from markdown_vault_mcp.git.strategy import GitWriteStrategy
-        from markdown_vault_mcp.vault import Vault, VaultSettings
+        from markdown_vault_core.git._run import run_git
+        from markdown_vault_core.git.strategy import GitWriteStrategy
+        from markdown_vault_core.vault import Vault, VaultSettings
 
         finished = threading.Event()
 
@@ -841,9 +984,8 @@ class TestBatchCommitsForReal:
         )
         vault.index.build_index()
         try:
-            with bound_commit_scope("move_folder") as scope:
+            with vault.group_writes("move_folder"):
                 vault.writer.move_folder("a", "b")
-                vault.end_commit_scope(scope)
             assert finished.wait(timeout=5), (
                 "callback write remains buffered without a scope end"
             )

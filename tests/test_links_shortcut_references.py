@@ -48,7 +48,7 @@ import time
 
 import pytest
 
-from markdown_vault_mcp.scanner import extract_links
+from markdown_vault_core.scanner import extract_links
 from tests.fixtures.sizes import sized_lengths
 
 SRC = "source.md"

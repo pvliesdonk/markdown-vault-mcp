@@ -7,9 +7,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.git._cli_engine import GitCliEngine
-from markdown_vault_mcp.git._engine import EngineCommandError
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_core.git._cli_engine import GitCliEngine
+from markdown_vault_core.git._engine import EngineCommandError
+from markdown_vault_core.git.strategy import GitWriteStrategy
 from tests.fixtures.git import GitRepoPair, _git_clone, _git_commit, _run_git
 
 if TYPE_CHECKING:

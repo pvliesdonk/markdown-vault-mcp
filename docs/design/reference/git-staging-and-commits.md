@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: Git staging, commits and rebase state
-description: "git command-line behaviour that the staging, committing and pull/rebase code in src/markdown_vault_mcp/git/ depends on: pathspec magic, add and check-ignore, partial commits and identity, merge-base and fast-forward, rebase state on disk and conflict markers"
+description: "git command-line behaviour that the staging, committing and pull/rebase code in packages/markdown-vault-core/src/markdown_vault_core/git/ depends on: pathspec magic, add and check-ignore, partial commits and identity, merge-base and fast-forward, rebase state on disk and conflict markers"
 subject_version: "git-scm.com manual pages ('last updated in' 2.42.0–2.55.0; push/commit/log/diff/config say 2.55.0); git source at master and v2.43.0; observed on git 2.43.0; auto-maintenance detaching observed on 2.43.0, 2.47.3 and 2.55.0"
 valid_for: "git 2.x"
 generated:
@@ -98,7 +98,7 @@ sources:
 # Git staging, commits and rebase state
 
 What git's command line does where the staging, committing and pull/rebase
-code in `src/markdown_vault_mcp/git/` relies on it: how pathspecs are read,
+code in `packages/markdown-vault-core/src/markdown_vault_core/git/` relies on it: how pathspecs are read,
 what `add`/`check-ignore`/`commit --only` accept, how identity is taken, how
 ancestry and fast-forwards are decided, how a rebase leaves state on disk. Not
 a tutorial, not branching strategy. Claims marked `observed:` were reproduced on git 2.43.0 in throwaway
@@ -191,7 +191,7 @@ By function; the design anchor is `docs/design/design.md` § "Write + Git Integr
 - **`_ignored_paths`, `_move_entries`, `_put_entries` (`_cli_engine.py`)** — exit 1 read as "none", `--no-index --stdin -z`, an ignored new path and an old path `HEAD` does not hold dropped, a tracked-but-ignored deletion recorded; the outcomes `git add` gave, reached without it. A written file that is tracked under an ignored directory is recorded, where `git add` refuses it. ("Excluded paths (#1238)", #1250, #2727.)
 - **`_commit`, `_recording_base` (`_cli_engine.py`)** — no `commit --only` since #2727: the commit is made from a private index, and the engine itself refuses during a merge, a rebase or on a detached `HEAD`, where git would have refused only the merge. ("What recording refuses, and what it only detects (#2728)".)
 - **`_sanitize_git_identity` (`strategy.py`)** — strips `\r \n < >`, a superset of what git drops (git keeps interior `\r`); a name or email sanitised to empty is unhandled and would make `--author` fall into pattern search and die. ("Write identity (#1160)".)
-- **Startup identity probe removed (#1236)** — the former `_check_identity` read only `git config user.email`. The strategy already supplies its configured/default committer to writes and rebases, so missing checkout identity no longer produces a warning. The per-request unusable-claim warning remains owned by `_identity.py`.
+- **Startup identity probe removed (#1236)** — the former `_check_identity` read only `git config user.email`. The strategy already supplies its configured/default committer to writes and rebases, so missing checkout identity no longer produces a warning. The per-request unusable-claim warning remains owned by `_token_identity.py`.
 - **`_git_env` (`strategy.py`) / `git_env` (`_run.py`)** — every git subprocess of the pull pipeline (since #2742 `commit-tree`, where it was `rebase`) receives the configured commit identity as `GIT_AUTHOR_*`/`GIT_COMMITTER_*`, so a served clone with no `user.*` config records its merge revision as the same principal a per-write commit uses (`-c user.*`); before #1362 only the askpass variables travelled and the rebase of that time inherited whatever the process had, which in the container was nothing. `_commit` (`_cli_engine.py`) runs without the env and decides its committer by `-c` alone. (#1362.)
 - **`_recording_base` (`_cli_engine.py`)**, **`GitCliEngine.clone` (`_cli_engine.py`), which `_clone_into` (`bootstrap.py`) calls** — `rebase-merge`/`rebase-apply` resolved with `rev-parse --git-path`, not `REBASE_HEAD` (#466); full-depth clone; both match git's defaults.
 

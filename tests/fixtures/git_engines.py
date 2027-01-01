@@ -7,7 +7,7 @@ them every registered value in turn, so an engine registered later runs the
 scenarios with no edit to them (#2517).
 
 A scenario needs an engine that keeps a history.  The engine is asked
-(:meth:`~markdown_vault_mcp.git._engine.Engine.keeps_history`), never
+(:meth:`~markdown_vault_core.git._engine.Engine.keeps_history`), never
 recognised by name: a value whose engine keeps none is skipped, with that as
 the reason.
 """
@@ -19,9 +19,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from markdown_vault_core.git._engines import engine_builder
+from markdown_vault_core.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.config_sections.git import VERSION_CONTROL_VALUES
-from markdown_vault_mcp.git._engines import engine_builder
-from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

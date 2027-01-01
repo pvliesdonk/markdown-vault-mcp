@@ -16,7 +16,7 @@ import math
 import os
 from typing import Literal, TypeVar, overload
 
-from markdown_vault_mcp.exceptions import ConfigurationError
+from markdown_vault_core import ConfigurationError
 
 logger = logging.getLogger(__name__)
 

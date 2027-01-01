@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 
-from markdown_vault_mcp.config_sections import VaultSettings
-from markdown_vault_mcp.exceptions import StoreCorruptError, StoreUnavailableError
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core.exceptions import StoreCorruptError, StoreUnavailableError
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.sidecar_v5_1.notes import NOTES as RELEASED_NOTES
 
@@ -109,8 +109,8 @@ def test_a_corrupt_store_is_moved_aside_and_rebuilt(
 def test_a_corrupt_sqlite_store_is_moved_aside_with_its_wal(tmp_path: Path) -> None:
     # SQLite discards a WAL it cannot use while the open fails, so the files
     # are laid out by hand behind an open that reports them corrupt.
-    from markdown_vault_mcp.managers._vector_slot import VectorStoreSlot
-    from markdown_vault_mcp.stores.sqlite_vectors import SqliteVectorBackend
+    from markdown_vault_core.managers._vector_slot import VectorStoreSlot
+    from markdown_vault_core.stores.sqlite_vectors import SqliteVectorBackend
 
     class _Corrupt(SqliteVectorBackend):
         def open(self, location: Any, identity: Any = None, **kw: Any) -> Any:

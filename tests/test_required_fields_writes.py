@@ -16,20 +16,21 @@ from unittest.mock import Mock
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp._required_fields import RequiredFieldsGuard
+from markdown_vault_core._required_fields import RequiredFieldsGuard
+from markdown_vault_core.okf import OkfState
+from markdown_vault_core.types import EditResult, WriteResult
+from markdown_vault_core.vault import Vault, VaultSettings
 from markdown_vault_mcp._tools.writer import _write_payload
-from markdown_vault_mcp.okf import OkfState
-from markdown_vault_mcp.types import EditResult, WriteResult
-from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import wait_for_mcp_writer_drain
 from tests.fixtures.document_manager import document_manager
+from tests.fixtures.logging import own_logs_at
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from markdown_vault_mcp.managers.document import DocumentManager
+    from markdown_vault_core.managers.document import DocumentManager
 
 TITLED = "---\ntitle: T\n---\nBody.\n"
 BROKEN = "---\ntitle: [unclosed\n---\nBody.\n"
@@ -103,7 +104,7 @@ class TestWhatIsMissing:
         assert _check("a.md", "Body.\n", required=required) == required
 
     def test_the_log_names_the_setting(self, caplog: pytest.LogCaptureFixture) -> None:
-        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp"):
+        with own_logs_at(caplog, logging.INFO):
             _check("a.md", "Body.\n")
         [record] = caplog.records
         assert record.levelno == logging.INFO
@@ -153,10 +154,10 @@ class TestExemptPaths:
     ) -> None:
         """The role is read from the written content (OKF north star).
 
-        An operator's grant is no bundle: ``server_actions_active`` is ignored.
+        An operator's grant is no bundle: ``own_actions_active`` is ignored.
         """
         state = OkfState(
-            mode=mode, declared_version=None, active=False, server_actions_active=True
+            mode=mode, declared_version=None, active=False, own_actions_active=True
         )
         assert _check(path, written, okf_state=lambda: state) == missing
 

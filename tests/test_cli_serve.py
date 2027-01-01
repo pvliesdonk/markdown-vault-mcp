@@ -8,8 +8,8 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp import cli
-from markdown_vault_mcp.exceptions import ConfigurationError
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

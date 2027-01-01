@@ -74,7 +74,7 @@ which [git-staging-and-commits.md](git-staging-and-commits.md) covers.
   `commit --only` and a staged version of the same path; gc.
 - Does not cover: two processes committing in one checkout (#2728), rebase
   and merge mechanics, pushing.
-- Depended on by: `src/markdown_vault_mcp/git/_cli_engine.py` (the recording
+- Depended on by: `packages/markdown-vault-core/src/markdown_vault_core/git/_cli_engine.py` (the recording
   operations of `GitCliEngine`), `docs/design/design.md` § "`on_write`
   callback", "Recording what was written".
 

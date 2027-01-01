@@ -8,15 +8,15 @@ from unittest.mock import Mock, patch
 import pytest
 from typer.testing import CliRunner
 
-from markdown_vault_mcp.cli import app
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     EmbeddingsNotConfiguredError,
     EmbeddingsNotPublishedError,
     EmbeddingsRebuildFailedError,
     StoreBusyError,
     StoreUnavailableError,
 )
-from markdown_vault_mcp.types import IndexStats, ReindexResult
+from markdown_vault_core.types import IndexStats, ReindexResult
+from markdown_vault_mcp.cli import app
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.keyword_index_holder import Holder
 
@@ -96,16 +96,14 @@ class TestTheRequest:
 class TestAFault:
     """How a command ends that could not do its work."""
 
-    @pytest.mark.parametrize(
-        "command", ["index", "reindex", "embeddings import --from numpy"]
-    )
+    @_BOTH
     def test_a_store_that_does_not_open_is_one_line(
         self, built_vault: BuiltVault, command: str
     ) -> None:
         built_vault.build.side_effect = StoreUnavailableError(
             "no such volume", backend="sqlite", location="i.db"
         )
-        result = CliRunner().invoke(app, ["admin", *command.split()])
+        result = CliRunner().invoke(app, ["admin", command])
         assert result.exit_code == 1
         assert result.stderr == "ERROR: no such volume\n"
         assert result.stdout == ""
@@ -243,7 +241,7 @@ class TestOnDisk:
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH", str(vectors))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER", "fastembed")
         with patch(
-            "markdown_vault_mcp.providers.get_embedding_provider",
+            "markdown_vault_core.get_embedding_provider",
             autospec=True,
             return_value=MockEmbeddingProvider(),
         ):

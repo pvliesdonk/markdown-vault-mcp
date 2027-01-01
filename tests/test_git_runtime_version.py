@@ -10,8 +10,8 @@ from unittest.mock import patch
 
 import pytest
 
-from markdown_vault_mcp.git.bootstrap import RepoBootstrap
-from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git.bootstrap import RepoBootstrap
+from markdown_vault_core.git.strategy import GitWriteSettings, GitWriteStrategy
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -57,7 +57,7 @@ def test_plain_directory_does_not_probe_version(absent_dir: Path) -> None:
     )
     with (
         patch.object(bootstrap, "ensure_git_root", return_value=None),
-        patch("markdown_vault_mcp.git._cli_engine.subprocess.run") as run,
+        patch("markdown_vault_core.git._cli_engine.subprocess.run") as run,
     ):
         bootstrap.validate_startup(absent_dir)
     run.assert_not_called()
@@ -86,7 +86,7 @@ def test_version_probe_is_bounded_and_diagnostic_only(
     )
     with (
         patch.object(bootstrap, "ensure_git_root", return_value=absent_dir),
-        patch("markdown_vault_mcp.git._cli_engine.subprocess.run") as run,
+        patch("markdown_vault_core.git._cli_engine.subprocess.run") as run,
         caplog.at_level(logging.DEBUG),
     ):
         if isinstance(outcome, Exception):

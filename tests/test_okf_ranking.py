@@ -16,24 +16,24 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.managers._ranking import apply_okf_downweight
-from markdown_vault_mcp.okf import (
+from markdown_vault_core.fts_index import FTSIndex
+from markdown_vault_core.managers._ranking import apply_okf_downweight
+from markdown_vault_core.okf import (
     OKF_DEPRECATED_WEIGHT,
     OKF_RESERVED_WEIGHT,
     OKF_STALE_WEIGHT,
     derive_annotation,
     okf_downweight_factor,
 )
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.fixtures.okf import stub_detector
 from tests.fixtures.search_manager import ranked_vectors, search_manager
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from markdown_vault_mcp.managers.search import SearchManager
-    from markdown_vault_mcp.okf import OkfDetector
+    from markdown_vault_core.managers.search import SearchManager
+    from markdown_vault_core.okf import OkfDetector
 
 
 # ---------------------------------------------------------------------------

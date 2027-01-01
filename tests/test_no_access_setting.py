@@ -6,10 +6,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from markdown_vault_core.exceptions import ConfigurationError, InvalidRequestError
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
-from markdown_vault_mcp.exceptions import ConfigurationError, InvalidRequestError
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_mcp.config_sections._assembly import settings_from_config
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -24,7 +25,7 @@ def test_the_env_var_sets_the_list(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_NO_ACCESS", ", ".join(_HOME_LIST))
     config = ProjectConfig.from_env()
     assert config.no_access == _HOME_LIST
-    settings = VaultSettings.from_project_config(config)
+    settings = settings_from_config(config)
     assert tuple(settings.no_access_patterns or ()) == _HOME_LIST
 
 
@@ -109,7 +110,7 @@ def cased(tmp_path: Path) -> Iterator[Vault]:
 @pytest.mark.parametrize("path", [".GIT/config", "sub/.Git/HEAD"])
 def test_git_in_another_case_is_not_served(cased: Vault, path: str) -> None:
     # A case-insensitive file system reaches the real `.git` this way.
-    from markdown_vault_mcp.exceptions import DocumentNotFoundError
+    from markdown_vault_core.exceptions import DocumentNotFoundError
 
     with pytest.raises(DocumentNotFoundError):
         cased.reader.read_attachment(path)
@@ -140,7 +141,7 @@ def test_a_link_into_a_listed_folder_is_never_indexed(home: Vault) -> None:
 def test_replace_covers_served_dot_paths_but_no_link_into_a_closed_one(
     home: Vault,
 ) -> None:
-    from markdown_vault_mcp.managers.text_replace import ReplaceRequest
+    from markdown_vault_core.managers.text_replace import ReplaceRequest
 
     (home.source_dir / "notes" / "b.md").write_text("# B\n\nremembered\n")
     (home.source_dir / "private" / "secret.md").write_text("# S\n\nremembered\n")
@@ -176,14 +177,12 @@ def test_the_index_closes_in_any_case(tmp_path: Path) -> None:
 @pytest.mark.medium
 def test_the_watcher_watches_what_the_list_leaves_open(home: Vault) -> None:
     from markdown_vault_mcp._file_watcher import _derive_watch_roots
-    from markdown_vault_mcp._path_policy import closed_patterns
-    from markdown_vault_mcp.utils.fs import ClosedPattern
 
     root = home.source_dir
     (root / ".git").mkdir()
     (root / "obs").symlink_to(root / ".obsidian", target_is_directory=True)
-    closed = [ClosedPattern(p) for p in closed_patterns(_HOME_LIST)]
-    roots = {r.path.name for r in _derive_watch_roots(root, closed) if r.recursive}
+    derived = _derive_watch_roots(root, home.index.leaves_out_folder)
+    roots = {r.path.name for r in derived if r.recursive}
     # `.claude` is watched again (#828); `.obsidian`, `private`, `.git` and a
     # link into `.obsidian` are not.
     assert roots == {".claude", "notes"}
@@ -206,11 +205,9 @@ async def test_the_server_hands_the_list_to_the_watcher(tmp_path: Path) -> None:
     ):
         async with Client(make_server(transport="stdio", config=config)):
             pass
-    from markdown_vault_mcp._path_policy import closed_patterns
-
-    watcher = start.call_args.args[0]
-    assert set(closed_patterns(_HOME_LIST)) <= set(watcher._exclude_patterns)
-    assert ".*" not in watcher._exclude_patterns
+    leaves_out = start.call_args.args[0]._leaves_out
+    assert leaves_out("private")
+    assert not leaves_out(".claude")
 
 
 @pytest.mark.medium
@@ -227,7 +224,6 @@ async def test_the_watcher_shares_the_index_exclusion(tmp_path: Path) -> None:
         source_dir=tmp_path,
         read_only=False,
         index_exclude=["drafts/**"],
-        conventions_file="house-rules.md",
     )
     with (
         patch.object(VaultFileWatcher, "start", autospec=True) as start,
@@ -235,19 +231,6 @@ async def test_the_watcher_shares_the_index_exclusion(tmp_path: Path) -> None:
     ):
         async with Client(make_server(transport="stdio", config=config)):
             pass
-    patterns = start.call_args.args[0]._exclude_patterns
-    # The configured pattern and the conventions-file derivation the index uses.
-    assert {"drafts/**", "house-rules.md", "**/house-rules.md"} <= set(patterns)
-
-
-@pytest.mark.medium
-def test_the_watcher_closes_in_any_case(tmp_path: Path) -> None:
-    from markdown_vault_mcp._file_watcher import _derive_watch_roots
-    from markdown_vault_mcp._path_policy import closed_patterns
-    from markdown_vault_mcp.utils.fs import ClosedPattern
-
-    for name in (".GIT", "PRIVATE", ".claude", "notes"):
-        (tmp_path / name).mkdir()
-    closed = [ClosedPattern(p) for p in closed_patterns(["Private/**"])]
-    roots = {r.path.name for r in _derive_watch_roots(tmp_path, closed) if r.recursive}
-    assert roots == {".claude", "notes"}
+    leaves_out = start.call_args.args[0]._leaves_out
+    assert leaves_out("drafts")
+    assert not leaves_out("notes")

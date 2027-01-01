@@ -27,7 +27,7 @@ from tests.fixtures.link_index import link_index, targets
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from markdown_vault_mcp.fts_index import FTSIndex
+    from markdown_vault_core.fts_index import FTSIndex
 
 VAULT_1 = {
     "Note.md": "root\n",

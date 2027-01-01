@@ -21,14 +21,15 @@ from typing import TYPE_CHECKING, Any
 import frontmatter as fm
 import pytest
 
-from markdown_vault_mcp._okf_convention import ConventionMaintainer
-from markdown_vault_mcp._okf_write import okf_write_suppressed
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.okf import ReservedFrontmatterPolicy
-from markdown_vault_mcp.scanner import parse_frontmatter
-from markdown_vault_mcp.types import NoteContent
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core._okf_convention import ConventionMaintainer
+from markdown_vault_core._okf_write import okf_write_suppressed
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.okf import ReservedFrontmatterPolicy
+from markdown_vault_core.scanner import parse_frontmatter
+from markdown_vault_core.types import NoteContent
+from markdown_vault_core.vault import Vault, VaultSettings
 from tests.conftest import wait_for_writer_drain
+from tests.fixtures.logging import own_logs_at
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -47,7 +48,7 @@ class _FakeDetector:
         self._active = active
 
     def state(self) -> Any:
-        return type("S", (), {"server_actions_active": self._active})()
+        return type("S", (), {"own_actions_active": self._active})()
 
 
 class _FakeMigrate:
@@ -202,7 +203,7 @@ class TestMaintainerNativePathGuard:
     def test_windows_reserved_path_triggers_nothing(
         self, monkeypatch: pytest.MonkeyPatch, entry: Any, path: str
     ) -> None:
-        monkeypatch.setattr("markdown_vault_mcp._okf_convention.Path", PureWindowsPath)
+        monkeypatch.setattr("markdown_vault_core._okf_convention.Path", PureWindowsPath)
         m, doc, migrate = _maintainer()
         entry(m, path)
         assert doc.writes == [] and migrate.index_calls == []
@@ -211,7 +212,7 @@ class TestMaintainerNativePathGuard:
     def test_windows_note_path_still_triggers(
         self, monkeypatch: pytest.MonkeyPatch, entry: Any
     ) -> None:
-        monkeypatch.setattr("markdown_vault_mcp._okf_convention.Path", PureWindowsPath)
+        monkeypatch.setattr("markdown_vault_core._okf_convention.Path", PureWindowsPath)
         m, doc, migrate = _maintainer()
         entry(m, r"guides\note.md")
         assert doc.writes or migrate.index_calls
@@ -382,7 +383,7 @@ class TestConventionMaintenanceIntegration:
         (root / "guides" / "Index.md").write_text("# Mine\n", encoding="utf-8")
         (root / "guides" / "Log.md").write_text("# Mine too\n", encoding="utf-8")
         enforced_vault.index.build_index()
-        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp"):
+        with own_logs_at(caplog, logging.INFO):
             enforced_vault.writer.write("guides/a.md", "# A\n")
             wait_for_writer_drain(enforced_vault)
         assert sorted(p.name for p in (root / "guides").iterdir()) == [
@@ -716,7 +717,7 @@ class TestMaintainerFolderWalks:
             raise PermissionError(path)
 
         monkeypatch.setattr(
-            "markdown_vault_mcp._okf_convention.is_regular_file", refuse
+            "markdown_vault_core._okf_convention.is_regular_file", refuse
         )
         assert self._maintainer(absent_dir).indexed_anchor("a/b") == "a/b"
 

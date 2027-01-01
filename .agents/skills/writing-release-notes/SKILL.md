@@ -256,7 +256,8 @@ covers prepare-time drafting where the tag does not exist yet) —
 classified against the breaking-change policy in `AGENTS.md` (operator
 surface and public library interface, assessed against the last stable):
 
-- import surface: diff `tests/public_import_surface.txt` at the two refs;
+- import surface: diff `tests/public_import_surface.txt` at the two refs (up to v8.x
+  that file records only the empty package root of the server, so it says nothing there);
 - operator surface: diff `.env.example` / the config surface at the two refs;
 - tool surface: compare the registered-tools docs at the two refs (not
   breaking on its own, but worth a migration note when behaviour moved).

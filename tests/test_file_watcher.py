@@ -12,7 +12,7 @@ Failure modes covered:
   but not on stdio, where its route is never mounted (#1263)
 
 The debounce conditions themselves (one call per burst, stop, resume, a
-raising callback) are tested small on the Debouncer in test_scheduler.py, and
+raising callback) are tested small on the Debouncer in test_debounce.py, and
 the settings in test_config.py.
 """
 
@@ -45,6 +45,7 @@ from watchdog.events import (
 )
 
 from markdown_vault_mcp import _file_watcher
+from markdown_vault_mcp._debounce import Debouncer
 from markdown_vault_mcp._file_watcher import (
     VaultFileWatcher,
     _contains_internal_dir,
@@ -57,7 +58,6 @@ from markdown_vault_mcp._file_watcher import (
     _WatchRoot,
     should_start_file_watcher,
 )
-from markdown_vault_mcp._scheduler import Debouncer
 from tests.fixtures.hypothesis_budget import examples
 from tests.fixtures.scheduler import FakeScheduler
 
@@ -200,7 +200,7 @@ def _capture_watch_subscriptions(
         source_dir,
         lambda: None,
         root_floor=root_floor,
-        exclude_patterns=["excluded/**"],
+        leaves_out=lambda folder: folder in {"excluded", ".claude"},
         internal_dirs=[source_dir / "state"],
     )
     with patch("markdown_vault_mcp._file_watcher.Observer") as observer:
@@ -412,7 +412,9 @@ class TestTheDebounce:
         """The scheduler the watcher's debouncer waits on."""
         timers = FakeScheduler()
         monkeypatch.setattr(
-            _file_watcher, "Debouncer", partial(Debouncer, scheduler=timers)
+            _file_watcher,
+            "Debouncer",
+            partial(Debouncer, start_timer=timers.call_later),
         )
         return timers
 
@@ -661,7 +663,9 @@ def test_only_the_visible_change_restarts_the_wait(
             handled.set()
 
     monkeypatch.setattr(
-        _file_watcher, "Debouncer", partial(Debouncer, scheduler=_Restarts())
+        _file_watcher,
+        "Debouncer",
+        partial(Debouncer, start_timer=_Restarts().call_later),
     )
     monkeypatch.setattr(_VaultEventHandler, "on_any_event", record)
     watcher = _make_watcher(source_dir, lambda: None)
@@ -856,41 +860,13 @@ def _root_names(roots: list[_WatchRoot]) -> set[str]:
 
 
 @pytest.mark.medium
-def test_derive_watch_roots_prunes_anchored_top_level_dir(tmp_path: Path) -> None:
-    """An anchored ``PREFIX/**`` exclude prunes that top-level dir's watch."""
+def test_derive_watch_roots_skips_a_folder_the_index_leaves_out(
+    tmp_path: Path,
+) -> None:
+    """Which folders those are is the index's to say (test_managers_index.py)."""
     (tmp_path / "go").mkdir()
     (tmp_path / "notes").mkdir()
-    roots = _derive_watch_roots(tmp_path, ["go/**"])
-    names = _root_names(roots)
-    assert "go" not in names, "an anchored-excluded top-level dir must not be watched"
-    assert "notes" in names, "a non-excluded top-level dir must be watched recursively"
-
-
-@pytest.mark.medium
-def test_derive_watch_roots_keeps_top_level_anydepth_name(tmp_path: Path) -> None:
-    """A ``**/NAME/**`` exclude does NOT prune a *top-level* dir named NAME.
-
-    ``_should_prune_dir`` (the reused source of truth) only prunes ``NAME`` when
-    it is a non-leading component, because ``**/node_modules/**`` does not match
-    root-level ``node_modules/file.md``. A top-level ``node_modules`` therefore
-    still gets a recursive watch; locking this in guards the shared semantics.
-    """
-    (tmp_path / "node_modules").mkdir()
-    roots = _derive_watch_roots(tmp_path, ["**/node_modules/**"])
-    assert "node_modules" in _root_names(roots)
-
-
-@pytest.mark.medium
-def test_derive_watch_roots_never_watches_a_dot_root(tmp_path: Path) -> None:
-    """A dot folder is never a watch root, whatever the patterns (#2602).
-
-    Before #2602 a ``.claude`` root was watched when only a subtree was
-    excluded; no dot path is indexed now, so there is nothing to watch.
-    """
-    (tmp_path / ".claude").mkdir()
-    (tmp_path / "notes").mkdir()
-    (tmp_path / "alias").symlink_to(tmp_path / ".claude", target_is_directory=True)
-    roots = _derive_watch_roots(tmp_path, [".claude/plugins/**"])
+    roots = _derive_watch_roots(tmp_path, lambda folder: folder == "go")
     assert _root_names(roots) == {"notes"}
 
 
@@ -900,7 +876,7 @@ def test_derive_watch_roots_always_appends_non_recursive_source_dir(
 ) -> None:
     """The non-recursive ``source_dir`` root is always present and last."""
     (tmp_path / "notes").mkdir()
-    roots = _derive_watch_roots(tmp_path, ["go/**"])
+    roots = _derive_watch_roots(tmp_path, None)
     assert roots[-1] == _WatchRoot(tmp_path.resolve(), recursive=False)
     assert sum(1 for r in roots if not r.recursive) == 1
 
@@ -927,11 +903,10 @@ def test_derive_watch_roots_falls_back_on_enumeration_error(tmp_path: Path) -> N
 def test_derive_watch_roots_skips_internal_state_and_git_dirs(tmp_path: Path) -> None:
     """The vault's own state dir and ``.git`` are never watch roots (#830).
 
-    With no ``exclude_patterns`` the scoped-watch change would otherwise promote
-    every top-level dir — including the default state dir ``.markdown_vault_mcp``
-    (which ``reindex`` writes ``state.json`` into on every run) and ``.git`` — to
-    a recursive watch root, closing a self-feedback reindex loop. No dot
-    folder is watched at all since #2602, which a user dot-root shows.
+    Where the index leaves nothing out, every top-level dir would otherwise
+    become a recursive watch root, the state dir ``.markdown_vault_mcp``
+    (which ``reindex`` writes ``state.json`` into on every run) and ``.git``
+    included, closing a self-feedback reindex loop.
     """
     (tmp_path / ".markdown_vault_mcp").mkdir()
     (tmp_path / ".git").mkdir()
@@ -944,7 +919,7 @@ def test_derive_watch_roots_skips_internal_state_and_git_dirs(tmp_path: Path) ->
     names = _root_names(roots)
     assert ".markdown_vault_mcp" not in names, "state dir must not be a watch root"
     assert ".git" not in names, ".git must not be a watch root"
-    assert ".claude" not in names, "no dot folder is watched (#2602)"
+    assert ".claude" in names, "an open dot folder is watched (#828)"
 
 
 @pytest.mark.medium
@@ -1262,12 +1237,12 @@ def test_derive_watch_roots_prunes_by_link_name_not_resolved_basename(
 ) -> None:
     """Prune matches the vault-visible child name, not the resolved target base.
 
-    Locks the ordering invariant the docstring promises: ``_should_prune_dir``
-    runs on ``child.name`` (the symlink's own name) *before* the child is
-    resolved, so a link named ``drop`` pointing at target ``keep`` is pruned by
-    ``drop/**`` and untouched by ``keep/**``. A regression that resolved before
-    pruning would match on the target basename and invert both assertions; the
-    same-name fixtures elsewhere in this file cannot catch that.
+    Locks the ordering invariant the docstring promises: the index is asked
+    about ``child.name`` (the symlink's own name) *before* the child is
+    resolved, so a link named ``drop`` pointing at target ``keep`` is skipped
+    when ``drop`` is left out and watched when ``keep`` is. A regression that
+    resolved first would ask about the target basename and invert both
+    assertions; the same-name fixtures elsewhere in this file cannot catch that.
     """
     target = tmp_path / "targets" / "keep"
     target.mkdir(parents=True)
@@ -1276,13 +1251,13 @@ def test_derive_watch_roots_prunes_by_link_name_not_resolved_basename(
     (farm / "drop").symlink_to(target, target_is_directory=True)
 
     # Excluding the resolved target's basename must NOT prune the link.
-    kept = _derive_watch_roots(farm, ["keep/**"])
+    kept = _derive_watch_roots(farm, lambda folder: folder == "keep")
     assert _WatchRoot(target.resolve(), recursive=True) in kept, (
         "prune must match link name 'drop', not resolved basename 'keep'"
     )
 
     # Excluding the vault-visible link name DOES prune it.
-    pruned = _derive_watch_roots(farm, ["drop/**"])
+    pruned = _derive_watch_roots(farm, lambda folder: folder == "drop")
     assert _WatchRoot(target.resolve(), recursive=True) not in pruned
     assert "drop" not in _root_names(pruned)
 

@@ -61,7 +61,7 @@ v0.3](okf-v0.3.md), "Timestamps".
 - Does not cover: RFC 9557's IXDTF suffix (`[Europe/Paris]`, §3–4), which
   OKF does not admit; ISO 8601 itself, which is not freely available;
   leap-second tables.
-- Depended on by: `src/markdown_vault_mcp/okf.py` (`_DATE_TIME_RE`,
+- Depended on by: `packages/markdown-vault-core/src/markdown_vault_core/okf.py` (`_DATE_TIME_RE`,
   `_rfc3339_date_time`, `_parse_timestamp`, and `okf_timestamp`, which
   writes the server's own stamps), `scripts/check_references.py`
   (`_as_instant`), `docs/design/okf.md` § 1 ("Lifecycle").

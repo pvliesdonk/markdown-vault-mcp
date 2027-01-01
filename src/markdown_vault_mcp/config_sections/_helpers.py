@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import overload
 
+from markdown_vault_core import VaultSettings
 from markdown_vault_mcp._env import env as _raw_env
 from markdown_vault_mcp._env import env_float as _raw_env_float
 from markdown_vault_mcp._env import env_int as _raw_env_int
@@ -80,7 +81,7 @@ def parse_weight_map(raw: str | None, var: str) -> dict[str, float] | None:
             carries a non-numeric weight, or repeats a key with a different
             weight. The message names the env var.
     """
-    from markdown_vault_mcp.exceptions import ConfigurationError
+    from markdown_vault_core import ConfigurationError
 
     if raw is None or not raw.strip():
         return None
@@ -144,7 +145,7 @@ def parse_opt_int(raw: str | None, var: str) -> int | None:
     Raises:
         ConfigurationError: If *raw* is set but not a valid integer.
     """
-    from markdown_vault_mcp.exceptions import ConfigurationError
+    from markdown_vault_core import ConfigurationError
 
     cleaned = (raw or "").strip()
     if not cleaned:
@@ -153,3 +154,15 @@ def parse_opt_int(raw: str | None, var: str) -> int | None:
         return int(cleaned)
     except ValueError as exc:
         raise ConfigurationError(f"{var} must be an integer, got {cleaned!r}") from exc
+
+
+def store_search_mode(store: str) -> str:
+    """Return the search mode an embedding store gets when none is set (#1900).
+
+    Args:
+        store: The embedding store's name.
+
+    Returns:
+        ``"streamed"`` or ``"resident"``, as the library decides it.
+    """
+    return VaultSettings(embedding_store=store).effective_embedding_search()

@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import pytest
 
+from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp._config_surface import domain_env_suffixes, domain_env_surface
 from markdown_vault_mcp.config_sections import JobsConfig
-from markdown_vault_mcp.exceptions import ConfigurationError
 
 _PREFIX = "MVM_JOBS_TEST"
 

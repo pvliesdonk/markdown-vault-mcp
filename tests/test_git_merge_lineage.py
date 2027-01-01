@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git.strategy import GitWriteSettings, GitWriteStrategy
 from tests.fixtures.git import _git_head, _run_git
 
 if TYPE_CHECKING:
@@ -431,8 +431,8 @@ class TestSegmentWalkEdges:
         self, tmp_path: Path
     ) -> None:
         """A parent-less commit leaves nothing older to exclude."""
-        from markdown_vault_mcp.git._cli_engine import GitCliEngine
-        from markdown_vault_mcp.git.query import _first_parent
+        from markdown_vault_core.git._cli_engine import GitCliEngine
+        from markdown_vault_core.git.query import _first_parent
 
         repo = tmp_path / "vault"
         _init(repo)
@@ -457,8 +457,8 @@ class TestTheFollowWalkThatCrossesTheMergeItself:
 
     def test_the_one_other_name_git_reports_is_adopted(self) -> None:
         """A block naming only the earlier path moves the walk onto it."""
-        from markdown_vault_mcp.git._cli_engine import _block_changes as parse
-        from markdown_vault_mcp.git.query import _followed_name
+        from markdown_vault_core.git._cli_engine import _block_changes as parse
+        from markdown_vault_core.git.query import _followed_name
 
         assert _followed_name(parse(["M", "old.md"]), "renamed.md") == "old.md"
         # The rename's destination is the name git follows at that commit.
@@ -467,16 +467,16 @@ class TestTheFollowWalkThatCrossesTheMergeItself:
 
     def test_a_block_naming_the_tracked_path_keeps_it(self) -> None:
         """Git's records already say where the note is; nothing to adopt."""
-        from markdown_vault_mcp.git._cli_engine import _block_changes as parse
-        from markdown_vault_mcp.git.query import _followed_name
+        from markdown_vault_core.git._cli_engine import _block_changes as parse
+        from markdown_vault_core.git.query import _followed_name
 
         records = parse(["R096", "old.md", "renamed.md"])
         assert _followed_name(records, "renamed.md") == "renamed.md"
 
     def test_an_ambiguous_or_empty_block_keeps_the_tracked_path(self) -> None:
         """No records, or records for two other paths, name no single note."""
-        from markdown_vault_mcp.git._cli_engine import _block_changes as parse
-        from markdown_vault_mcp.git.query import _followed_name
+        from markdown_vault_core.git._cli_engine import _block_changes as parse
+        from markdown_vault_core.git.query import _followed_name
 
         assert _followed_name(parse([]), "renamed.md") == "renamed.md"
         records = parse(["M", "a.md", "M", "b.md"])
@@ -484,8 +484,8 @@ class TestTheFollowWalkThatCrossesTheMergeItself:
 
     def test_the_creation_under_the_earlier_name_is_the_boundary(self) -> None:
         """Adopting the reported name lets the walk stop at the note's birth."""
-        from markdown_vault_mcp.git._cli_engine import _block_changes as parse
-        from markdown_vault_mcp.git.query import _followed_name, _track_records
+        from markdown_vault_core.git._cli_engine import _block_changes as parse
+        from markdown_vault_core.git.query import _followed_name, _track_records
 
         tracked = "renamed.md"
         for tokens, birth in ((["M", "old.md"], False), (["A", "old.md"], True)):

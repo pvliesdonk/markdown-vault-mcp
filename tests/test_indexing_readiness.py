@@ -18,11 +18,11 @@ from unittest.mock import patch
 
 import pytest
 
+from markdown_vault_core.exceptions import IndexUnavailableError
+from markdown_vault_core.types import ListedNote
+from markdown_vault_core.vault import Vault, VaultSettings
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.domain import Service
-from markdown_vault_mcp.exceptions import IndexUnavailableError
-from markdown_vault_mcp.types import ListedNote
-from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.held_build import held_build
 
@@ -191,7 +191,7 @@ async def test_the_server_starts_without_waiting_for_its_builds(
     with (
         held_build() as held,
         patch(
-            "markdown_vault_mcp.providers.get_embedding_provider",
+            "markdown_vault_core.get_embedding_provider",
             return_value=MockEmbeddingProvider(),
         ),
     ):

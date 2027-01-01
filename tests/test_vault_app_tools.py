@@ -15,12 +15,11 @@ from unittest.mock import call
 import pytest
 from fastmcp import Client
 
-from markdown_vault_mcp._server_apps import _APP_TOOL_NAMES, _APP_URI, _hashed
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     DocumentNotFoundError,
     EmbeddingsNotConfiguredError,
 )
-from markdown_vault_mcp.types import (
+from markdown_vault_core.types import (
     AttachmentInfo,
     BacklinkInfo,
     DocumentMeta,
@@ -35,6 +34,7 @@ from markdown_vault_mcp.types import (
     SectionHit,
     VaultStats,
 )
+from markdown_vault_mcp._server_apps import _APP_TOOL_NAMES, _APP_URI, _hashed
 
 if TYPE_CHECKING:
     from tests.fixtures.stub_tools import StubTools

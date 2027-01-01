@@ -11,14 +11,17 @@ from unittest.mock import Mock, create_autospec
 
 import pytest
 
-from markdown_vault_mcp.exceptions import IndexUnavailableError
-from markdown_vault_mcp.facets.reader import ReaderFacet
-from markdown_vault_mcp.managers.citations import CitationManager
-from markdown_vault_mcp.managers.document import DocumentManager
-from markdown_vault_mcp.managers.git_query import GitQueryManager
-from markdown_vault_mcp.managers.search import SearchManager
-from markdown_vault_mcp.query_types import NoteGrouping, NoteQuery, PathQuery
-from markdown_vault_mcp.types import HistoryEntry
+from markdown_vault_core.exceptions import (
+    DocumentNotFoundError,
+    IndexUnavailableError,
+)
+from markdown_vault_core.facets.reader import ReaderFacet
+from markdown_vault_core.managers.citations import CitationManager
+from markdown_vault_core.managers.document import DocumentManager
+from markdown_vault_core.managers.git_query import GitQueryManager
+from markdown_vault_core.managers.search import SearchManager
+from markdown_vault_core.query_types import NoteGrouping, NoteQuery, PathQuery
+from markdown_vault_core.types import HistoryEntry
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -153,3 +156,30 @@ def test_a_history_is_asked_for_with_its_limits() -> None:
     limits: dict[str, Any] = {"since": "yesterday", "until": "now", "limit": 3}
     assert managers.facet().get_history("a.md", **limits) == [entry]
     managers.git.get_history.assert_called_once_with("a.md", **limits)
+
+
+@pytest.mark.parametrize(
+    ("check", "asked", "canonical", "looks"),
+    [
+        ("check_file", "./n//a.md", "n/a.md", "require_file"),
+        ("check_folder", "/n//sub/", "n/sub", "require_folder"),
+    ],
+)
+def test_a_check_looks_at_the_canonical_path_and_returns_it(
+    check: str, asked: str, canonical: str, looks: str
+) -> None:
+    managers = _Managers()
+    assert getattr(managers.facet(), check)(asked) == canonical
+    getattr(managers.documents, looks).assert_called_once_with(canonical)
+
+
+def test_a_closed_path_is_not_looked_at() -> None:
+    managers = _Managers()
+    managers.documents.missing_file.side_effect = DocumentNotFoundError.note
+    facet = managers.facet()
+    with pytest.raises(DocumentNotFoundError, match="Document not found"):
+        facet.check_file(".obsidian/w.md")
+    with pytest.raises(DocumentNotFoundError, match="Folder not found"):
+        facet.check_folder(".obsidian")
+    managers.documents.require_file.assert_not_called()
+    managers.documents.require_folder.assert_not_called()

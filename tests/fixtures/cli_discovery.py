@@ -11,6 +11,7 @@ import pytest
 from fastmcp import Client
 
 from markdown_vault_mcp.config import ProjectConfig
+from markdown_vault_mcp.config_sections._assembly import settings_from_config
 from markdown_vault_mcp.server import make_server
 from tests.fixtures.cli_http import serve_http
 from tests.fixtures.logging import reader_logging
@@ -87,7 +88,7 @@ def stored_reader_index(
     request: pytest.FixtureRequest,
 ) -> Path:
     """Seed a completed synthetic index using the same operator configuration."""
-    from markdown_vault_mcp.vault import Vault, VaultSettings
+    from markdown_vault_core.vault import Vault
 
     if getattr(request, "param", False):
         for path in discovery_source.rglob("*"):
@@ -96,9 +97,7 @@ def stored_reader_index(
     index = tmp_path / "shared.sqlite"
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_INDEX_PATH", str(index))
     config = ProjectConfig.from_env()
-    vault = Vault(
-        source_dir=discovery_source, settings=VaultSettings.from_project_config(config)
-    )
+    vault = Vault(source_dir=discovery_source, settings=settings_from_config(config))
     try:
         vault.index.build_index()
     finally:

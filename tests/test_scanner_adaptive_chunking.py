@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from markdown_vault_mcp.scanner import HeadingChunker
-from markdown_vault_mcp.types import Chunk
+from markdown_vault_core.scanner import HeadingChunker
+from markdown_vault_core.types import Chunk
 
 
 def _doc(*sections: tuple[int, str, int]) -> str:

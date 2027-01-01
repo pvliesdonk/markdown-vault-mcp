@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 
-from markdown_vault_mcp.stores.postgres_vectors import PostgresVectorBackend
-from markdown_vault_mcp.types import ANY_TOKEN, EmbeddingIdentity
+from markdown_vault_core.stores.postgres_vectors import PostgresVectorBackend
+from markdown_vault_core.types import ANY_TOKEN, EmbeddingIdentity
 from tests.fixtures.source_neutral_contract import (
     SourceNeutralContract,
     SourceNeutralRebuildContract,
@@ -259,7 +259,7 @@ def test_a_read_that_loses_its_connection_once_is_retried(
     real = _with_pool(store, broken)
     try:
         with caplog.at_level(
-            logging.WARNING, logger="markdown_vault_mcp.stores.postgres_vectors"
+            logging.WARNING, logger="markdown_vault_core.stores.postgres_vectors"
         ):
             assert paths(store.search([1, 0, 0])) == ["a.md"]
     finally:
@@ -286,7 +286,7 @@ def test_a_read_that_loses_its_connection_once_is_retried(
 def test_a_read_that_loses_its_connection_twice_is_unavailable(
     store: Any, error: Exception
 ) -> None:
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
+    from markdown_vault_core.exceptions import StoreUnavailableError
 
     broken = _BrokenReads(store._conn.pool, error, 2)
     real = _with_pool(store, broken)
@@ -314,7 +314,7 @@ def test_a_read_that_loses_its_connection_twice_is_unavailable(
 def test_a_read_failing_otherwise_is_not_retried(
     store: Any, error: Exception, reason: str
 ) -> None:
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
+    from markdown_vault_core.exceptions import StoreUnavailableError
 
     broken = _BrokenReads(store._conn.pool, error, 2)
     real = _with_pool(store, broken)
@@ -366,8 +366,8 @@ def test_a_read_finding_no_free_connection_waits_once_and_is_not_retried(
 ) -> None:
     import logging
 
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
-    from markdown_vault_mcp.stores._postgres import PoolSettings
+    from markdown_vault_core.exceptions import StoreUnavailableError
+    from markdown_vault_core.stores._postgres import PoolSettings
 
     settings = PoolSettings(pool_size=1, get_timeout_s=0.5)
     busy = PostgresVectorBackend(postgres_schema.dsn, pool=settings).open(
@@ -389,7 +389,8 @@ def test_a_read_finding_no_free_connection_waits_once_and_is_not_retried(
             monkeypatch.setattr(pool, "connection", counted)
             with (
                 caplog.at_level(
-                    logging.WARNING, logger="markdown_vault_mcp.stores.postgres_vectors"
+                    logging.WARNING,
+                    logger="markdown_vault_core.stores.postgres_vectors",
                 ),
                 pytest.raises(StoreUnavailableError, match="reason=pool"),
             ):

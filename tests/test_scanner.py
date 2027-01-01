@@ -1,4 +1,4 @@
-"""Tests for markdown_vault_mcp.scanner module.
+"""Tests for markdown_vault_core.scanner module.
 
 Parsing is tested small, on bytes, through :func:`parse_note_content`; only
 the file wrapper :func:`parse_note`, directory discovery and the skip
@@ -8,6 +8,7 @@ tests are medium.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -16,9 +17,11 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 import yaml
+from hypothesis import given
+from hypothesis import strategies as st
 
-from markdown_vault_mcp.hashing import compute_etag
-from markdown_vault_mcp.scanner import (
+from markdown_vault_core.hashing import compute_etag
+from markdown_vault_core.scanner import (
     CategorizedSkip,
     ChunkStrategy,
     HeadingChunker,
@@ -31,9 +34,10 @@ from markdown_vault_mcp.scanner import (
     parse_note_categorized,
     parse_note_content,
     scan_directory,
+    split_note,
     strip_frontmatter_block,
 )
-from markdown_vault_mcp.types import SKIP_CATEGORIES, Chunk, ParsedNote
+from markdown_vault_core.types import SKIP_CATEGORIES, Chunk, NoteParts, ParsedNote
 from tests.fixtures.vault_files import MemoryFiles
 
 if TYPE_CHECKING:
@@ -810,8 +814,8 @@ class TestScanDirectoryOnSkip:
     """
 
     def _collect(self, source_dir: Path) -> tuple[list, list]:
-        from markdown_vault_mcp.scanner import scan_directory
-        from markdown_vault_mcp.types import SkippedFile
+        from markdown_vault_core.scanner import scan_directory
+        from markdown_vault_core.types import SkippedFile
 
         skips: list[SkippedFile] = []
         notes = list(
@@ -840,7 +844,7 @@ class TestScanDirectoryOnSkip:
         assert skips == []
 
     def test_omitting_on_skip_preserves_behavior(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.scanner import scan_directory
+        from markdown_vault_core.scanner import scan_directory
 
         (tmp_path / "good.md").write_text("---\ntitle: ok\n---\nbody", encoding="utf-8")
         (tmp_path / "bad.md").write_text(
@@ -1020,7 +1024,7 @@ class TestParseFrontmatter:
 
     def test_malformed_json_raises_the_normalised_error(self) -> None:
 
-        from markdown_vault_mcp.scanner import (
+        from markdown_vault_core.scanner import (
             MalformedFrontmatterError,
             parse_frontmatter,
         )
@@ -1061,17 +1065,37 @@ class TestParseFrontmatter:
             ),
             (
                 "---\na: !!timestamp b\n---\n",
-                "a value does not fit its type tag, such as a !!timestamp that is no date",
+                "a value does not fit its type tag, such as a !!timestamp that is no "
+                "date or an empty !!float",
+            ),
+            (
+                "---\na: !!float ''\n---\n",
+                "a value does not fit its type tag, such as a !!timestamp that is no "
+                "date or an empty !!float",
+            ),
+            (
+                f"---\na: !!float '{'1:' * 400}1'\n---\n",
+                "a value does not fit its type tag, such as a !!timestamp that is no "
+                "date or an empty !!float",
             ),
         ],
-        ids=["mark", "context", "same line", "no mark", "json", "timestamp"],
+        ids=[
+            "mark",
+            "context",
+            "same line",
+            "no mark",
+            "json",
+            "timestamp",
+            "empty float",
+            "huge float",
+        ],
     )
     def test_the_reason_is_one_line_that_says_where(
         self, block: str, reason: str
     ) -> None:
         """#3253: an agent repairs the block by it."""
 
-        from markdown_vault_mcp.scanner import (
+        from markdown_vault_core.scanner import (
             frontmatter_error_reason,
             parse_frontmatter,
         )
@@ -1080,15 +1104,32 @@ class TestParseFrontmatter:
             parse_frontmatter(block)
         assert frontmatter_error_reason(excinfo.value) == reason
 
+    def test_a_block_nested_too_deeply_has_a_reason(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#3284: how deep the reader gets depends on the machine's stack."""
+        from markdown_vault_core.scanner import (
+            MalformedFrontmatterError,
+            parse_frontmatter,
+        )
+
+        def too_deep(*_args: object, **_kwargs: object) -> None:
+            raise RecursionError
+
+        monkeypatch.setattr("frontmatter.default_handlers.json.loads", too_deep)
+
+        with pytest.raises(MalformedFrontmatterError, match="nested too deeply"):
+            parse_frontmatter('{\n"a": [[1]]\n}\n')
+
     def test_malformed_yaml_still_raises_the_yaml_error_itself(self) -> None:
 
-        from markdown_vault_mcp.scanner import parse_frontmatter
+        from markdown_vault_core.scanner import parse_frontmatter
 
         with pytest.raises(yaml.YAMLError):
             parse_frontmatter("---\ntitle: [unclosed\n---\n# body\n")
 
     def test_well_formed_json_frontmatter_parses(self) -> None:
-        from markdown_vault_mcp.scanner import parse_frontmatter
+        from markdown_vault_core.scanner import parse_frontmatter
 
         post = parse_frontmatter('{\n"title": "T"\n}\n# body\n')
         assert post.metadata == {"title": "T"}
@@ -1107,7 +1148,7 @@ class TestParseFrontmatter:
         self, block: str, metadata: dict[Any, Any]
     ) -> None:
         """#2951: python-frontmatter takes the properties as named arguments."""
-        from markdown_vault_mcp.scanner import parse_frontmatter
+        from markdown_vault_core.scanner import parse_frontmatter
 
         post = parse_frontmatter(f"{block}\nBody\n")
         assert (post.metadata, post.content) == (metadata, "Body")
@@ -1302,3 +1343,70 @@ def test_a_block_with_a_property_or_no_text_is_frontmatter(source: str) -> None:
 )
 def test_a_block_that_cannot_be_read_is_still_cut_off(source: str) -> None:
     assert strip_frontmatter_block(f"---\n{source}\n---\nBody\n") == "Body\n"
+
+
+@pytest.mark.medium  # Hypothesis
+@given(
+    tag=st.sampled_from(
+        [
+            "null",
+            "bool",
+            "int",
+            "float",
+            "binary",
+            "timestamp",
+            "omap",
+            "pairs",
+            "set",
+            "str",
+            "seq",
+            "map",
+        ]
+    ),
+    value=st.text("019abz:.-+_~ []{},", max_size=12),
+)
+def test_a_tagged_value_is_read_or_refused_as_yaml(tag: str, value: str) -> None:
+    """#3284: no other error gets out, whatever PyYAML makes of the value."""
+    with contextlib.suppress(yaml.YAMLError):
+        parse_frontmatter(f"---\na: !!{tag} {value}\nb: !!{tag} '{value}'\n---\n")
+
+
+# --- a note's text in its parts ---
+
+
+@pytest.mark.small
+@pytest.mark.parametrize(
+    ("text", "parts"),
+    [
+        ("---\na: 1\n---\n\n    code\n", ({"a": 1}, "    code\n", "---\na: 1\n---")),
+        ("\ufeff---\r\na: 1\r\n---\r\nB", ({"a": 1}, "B", "---\r\na: 1\r\n---")),
+        ('{\n"a": 1\n}\n\nB\n', ({"a": 1}, "B\n", '{\n"a": 1\n}')),
+        ("---\n# why\n---\nB\n", ({}, "B\n", "---\n# why\n---")),
+        ("---\na: 1\n---", ({"a": 1}, "", "---\na: 1\n---")),
+        (_A_LIST, ({}, _A_LIST, "")),
+        ("\ufeff\nB\n", ({}, "\nB\n", "")),
+        ("---\na: 1\n", ({}, "---\na: 1\n", "")),
+    ],
+    ids=[
+        "properties",
+        "mark and crlf",
+        "json",
+        "comment",
+        "no body",
+        "list",
+        "no block",
+        "never closed",
+    ],
+)
+def test_a_note_is_split(text: str, parts: tuple[dict[str, object], str, str]) -> None:
+    assert split_note(text) == NoteParts(*parts)
+
+
+@pytest.mark.small
+def test_a_note_with_unread_frontmatter_is_split_and_says_why() -> None:
+    assert split_note("---\na: b: c\n---\n\nB\n") == NoteParts(
+        frontmatter={},
+        body="B\n",
+        frontmatter_block="---\na: b: c\n---",
+        frontmatter_error="line 2: mapping values are not allowed in this context",
+    )

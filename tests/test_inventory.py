@@ -12,9 +12,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp._path_policy import PathPolicy
-from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
-from markdown_vault_mcp.inventory import (
+from markdown_vault_core._path_policy import PathPolicy
+from markdown_vault_core.inventory import (
     HEAD_READ_CHARS,
     IndexFacts,
     InventoryEntry,
@@ -24,10 +23,11 @@ from markdown_vault_mcp.inventory import (
     classify_listing,
     read_frontmatter,
 )
-from markdown_vault_mcp.source_probe import FileContentEnumerator
-from markdown_vault_mcp.types import ContentEntry
-from markdown_vault_mcp.utils import is_path_excluded
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core.source_probe import FileContentEnumerator
+from markdown_vault_core.types import ContentEntry
+from markdown_vault_core.utils import is_path_excluded
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 
 if TYPE_CHECKING:
     from pathlib import Path

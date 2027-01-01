@@ -27,6 +27,9 @@ import pytest
 from fastmcp import FastMCP
 from starlette.requests import Request
 
+from markdown_vault_core.exceptions import ConfigurationError
+from markdown_vault_core.git import PullResult
+from markdown_vault_core.vault import Vault
 from markdown_vault_mcp import domain
 from markdown_vault_mcp._webhooks import (
     GITLAB_TIMESTAMP_TOLERANCE_S,
@@ -41,9 +44,6 @@ from markdown_vault_mcp._webhooks import (
     webhook_routes_active,
 )
 from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.exceptions import ConfigurationError
-from markdown_vault_mcp.git import PullResult
-from markdown_vault_mcp.vault import Vault
 from tests.fixtures.webhooks import GITHUB_SECRET, PUSH_BODY, github_headers
 
 if TYPE_CHECKING:
@@ -52,7 +52,7 @@ if TYPE_CHECKING:
 
     from starlette.responses import JSONResponse
 
-    from markdown_vault_mcp.git import PullOutcome
+    from markdown_vault_core.git import PullOutcome
 
 _LOGGER = "markdown_vault_mcp._webhooks"
 

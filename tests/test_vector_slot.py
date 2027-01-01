@@ -9,15 +9,15 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     ReadOnlyError,
     StoreIncompatibleError,
     StoreUnavailableError,
 )
-from markdown_vault_mcp.managers._vector_slot import VectorStoreSlot
-from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
-from markdown_vault_mcp.stores.sqlite_vectors import SqliteVectorBackend
-from markdown_vault_mcp.types import ANY_TOKEN, EmbeddingIdentity
+from markdown_vault_core.managers._vector_slot import VectorStoreSlot
+from markdown_vault_core.stores.numpy_sidecar import NumpySidecarBackend
+from markdown_vault_core.stores.sqlite_vectors import SqliteVectorBackend
+from markdown_vault_core.types import ANY_TOKEN, EmbeddingIdentity
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.vector_slot import (
     IDENTITY,
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from markdown_vault_mcp.interfaces import VectorBackend
+    from markdown_vault_core.interfaces import VectorBackend
 
 
 def _slot(location: Path | None, **kwargs: Any) -> VectorStoreSlot:

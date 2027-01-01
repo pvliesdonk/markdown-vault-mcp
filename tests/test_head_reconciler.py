@@ -9,8 +9,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.exceptions import IndexUnavailableError
-from markdown_vault_mcp.indexing.head_reconciler import IndexHeadReconciler
+from markdown_vault_core.exceptions import IndexUnavailableError
+from markdown_vault_core.indexing.head_reconciler import IndexHeadReconciler
+from tests.fixtures.logging import own_logs_at
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -99,7 +100,7 @@ def test_unbuilt_index_defers_and_retries(caplog: pytest.LogCaptureFixture) -> N
     rec = _reconciler(repo)
     repo.fail_with = IndexUnavailableError("not built", reason="never_built")
 
-    with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+    with own_logs_at(caplog, logging.DEBUG):
         assert rec.reconcile(source="test") == "deferred"
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 

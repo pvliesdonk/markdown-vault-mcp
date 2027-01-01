@@ -14,8 +14,12 @@ The `git` module provides:
 
 ```python { .fragment }
 from pathlib import Path
-from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_core import (
+    GitWriteSettings,
+    GitWriteStrategy,
+    Vault,
+    VaultSettings,
+)
 
 strategy = GitWriteStrategy(
     GitWriteSettings(token="ghp_your_token", push_delay_s=30),
@@ -41,13 +45,31 @@ strategy.close()
 
 ```python { .fragment }
 from pathlib import Path
-from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core import GitWriteSettings, GitWriteStrategy
 
 settings = GitWriteSettings(token="ghp_your_token", push_delay_s=30)
 strategy = GitWriteStrategy(settings, repo_path=Path("/path/to/vault"))
 ```
 
 Omitting `settings` (or passing `None`) uses `GitWriteSettings()`. The settings object is frozen; use `dataclasses.replace` to derive a changed copy.
+
+## Version control on or off
+
+`GitWriteSettings.version_control` names what keeps the vault's history:
+
+- `"git"`, the default, uses the repository the folder is in. A folder in no repository has no history.
+- `"none"` keeps no history and runs no git command, even for a folder inside a repository.
+
+Any other value raises `ConfigurationError`. Use the setting when your program decides per vault:
+
+```python { .run data-expect="settings" }
+from markdown_vault_core import GitWriteSettings
+
+keep_history = False
+settings = GitWriteSettings(version_control="git" if keep_history else "none")
+```
+
+A vault that never keeps a history needs no strategy at all: see [A vault without a store](vault.md#a-vault-without-a-store).
 
 ## Migrating from 8.x
 
@@ -197,29 +219,41 @@ The old names are not accepted as aliases.
 
 `GitWriteStrategy` no longer accepts `commit_name_claim` or `commit_email_claim`. Remove these constructor arguments.
 
-Author identity is supplied per write as a resolved `Principal`, through the callback's `principal=` argument. Integrations writing through `Vault` can use `markdown_vault_mcp._identity.bound_principal` around the write. Claim extraction belongs at the request boundary; the strategy does not read tokens.
+Programs that write through a `Vault` name the author with [`change_author()`](vault.md#naming-who-makes-a-change) around the write. Claim extraction belongs at the request boundary; the strategy does not read tokens.
 
-Server operators keep using `MARKDOWN_VAULT_MCP_GIT_COMMIT_NAME_CLAIM` and `MARKDOWN_VAULT_MCP_GIT_COMMIT_EMAIL_CLAIM`. Configuration assembly registers those keys with the identity layer, which resolves them when the tool call arrives. A configured claim that an authenticated token cannot supply still produces its warning and falls back to the static identity.
+Server operators keep using `MARKDOWN_VAULT_MCP_GIT_COMMIT_NAME_CLAIM` and `MARKDOWN_VAULT_MCP_GIT_COMMIT_EMAIL_CLAIM`. The server reads those claims when the tool call arrives. A configured claim that an authenticated token cannot supply still produces its warning and falls back to the static identity.
 
 The older startup warning about missing `git config user.email` is removed. The strategy supplies its configured committer name and email, falling back to `markdown-vault-mcp <noreply@markdown-vault-mcp>`, so an empty checkout identity is supported.
 
 ## API Reference
 
 <!-- vale off -->
-::: markdown_vault_mcp.git.GitWriteSettings
+::: markdown_vault_core.GitWriteSettings
 
-::: markdown_vault_mcp.git.GitWriteStrategy
+::: markdown_vault_core.GitWriteStrategy
+    options:
+      members: [flush, close]
+
+::: markdown_vault_core.PullResult
+
+::: markdown_vault_core.PushResult
+
+::: markdown_vault_core.SyncHealth
 <!-- vale on -->
 
-`GitWriteStrategy` declares every flag of the store protocol below as true.
+A program constructs a `GitWriteStrategy`, hands it to a `Vault` and closes it. Its other methods are what the vault calls on its store; use the vault's own operations instead.
+
+Writing a subclass is not supported yet. `GitWriteStrategy` declares every flag of the store protocol below as true.
 Its `accepts_written_bytes` is computed: a subclass that overrides
 `on_write_batch` or `__call__` does not inherit it. Accept the
 `written_bytes` keyword in both, then set `accepts_written_bytes = True`.
 
 ## Implementing a store
 
+Implementing a store outside this repository is not supported yet ([#2011](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2011)). The protocol below can change in any release.
+
 A store is an object that satisfies the `VersionedStore` protocol of
-`markdown_vault_mcp.git`. Its write half is `Versioner`, and that half
+`markdown_vault_core.git`. Its write half is `Versioner`, and that half
 declares everything the vault asks of a store when a write completes. Every
 member is required. `isinstance(store, VersionedStore)` is false for an object
 that lacks one, and a type checker rejects it where a `VersionedStore` is
@@ -227,13 +261,13 @@ expected.
 
 | Member | What the store declares |
 |--------|-------------------------|
-| `accepts_batch` | `True`: one tool call's writes arrive together, in one `on_write_batch` call. `False`: every write arrives in its own `__call__`. |
+| `accepts_batch` | `True`: the writes of one [group](vault.md#recording-several-writes-as-one-change) arrive together, in one `on_write_batch` call. `False`: every write arrives in its own `__call__`. |
 | `accepts_old_path` | Whether `__call__` is given `old_path=` for a rename |
 | `accepts_principal` | Whether `__call__` is given `principal=`, the identity that made the write |
 | `accepts_primary_paths` | Whether `on_write_batch` is given `primary_paths=` |
 | `accepts_written_bytes` | Whether both methods are given `written_bytes=`, the bytes each write stored |
 | `__call__(path, content, operation, *, old_path=None, principal=None, written_bytes=None)` | Records one write |
-| `on_write_batch(items, tool_name, *, primary_paths=None, written_bytes=None)` | Records one tool call's writes as one change |
+| `on_write_batch(items, tool_name, *, primary_paths=None, written_bytes=None)` | Records the writes of one group as one change, all by the same author; `tool_name` is the group's label |
 
 A flag is a `bool` the store exposes as a class attribute or as a read-only
 property. The vault reads the flags once, when it is built, and passes a
@@ -242,13 +276,13 @@ keyword.
 
 A store that does not batch sets `accepts_batch = False` and still defines
 `on_write_batch`, which is then never called and can have an empty body. A
-store that batches still receives `__call__` for a write made outside a tool
-call.
+store that batches still receives `__call__` for a write made outside a
+group.
 
 The names are the same ones a plain `on_write` function can set as
 attributes. For a function they stay optional. See
 [`WriteCallback`](types.md).
 
 <!-- vale off -->
-::: markdown_vault_mcp.git.Versioner
+::: markdown_vault_core.git.Versioner
 <!-- vale on -->

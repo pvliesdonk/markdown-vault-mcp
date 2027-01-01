@@ -14,10 +14,10 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
+from markdown_vault_core.exceptions import StoreCorruptError, StoreIncompatibleError
+from markdown_vault_core.facets.index import IndexFacet
+from markdown_vault_core.types import SearchResult
 from markdown_vault_mcp.cli import app
-from markdown_vault_mcp.exceptions import StoreCorruptError, StoreIncompatibleError
-from markdown_vault_mcp.facets.index import IndexFacet
-from markdown_vault_mcp.types import SearchResult
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.keyword_index_holder import Holder
 from tests.fixtures.vector_store_files import stored_vector_files
@@ -185,9 +185,7 @@ class TestTheVault:
 def get_model(monkeypatch: pytest.MonkeyPatch) -> Iterator[Mock]:
     """Resolve the configured embedding provider to one that runs in-process."""
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER", "fastembed")
-    with patch(
-        "markdown_vault_mcp.providers.get_embedding_provider", autospec=True
-    ) as resolve:
+    with patch("markdown_vault_core.get_embedding_provider", autospec=True) as resolve:
         resolve.return_value = MockEmbeddingProvider()
         yield resolve
 

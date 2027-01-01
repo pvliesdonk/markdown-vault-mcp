@@ -12,14 +12,14 @@ from unittest.mock import create_autospec
 
 import pytest
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     DocumentUnreadableError,
     InvalidRequestError,
     NoteTooLargeError,
 )
-from markdown_vault_mcp.managers.document import DocumentManager
-from markdown_vault_mcp.managers.summarize import SummarizeManager
-from markdown_vault_mcp.types import (
+from markdown_vault_core.managers.document import DocumentManager
+from markdown_vault_core.managers.summarize import SummarizeManager
+from markdown_vault_core.types import (
     NoteContent,
     SubtreeNote,
     SubtreeToc,
@@ -216,7 +216,7 @@ class TestCoverage:
         [record] = [
             r
             for r in caplog.records
-            if r.name == "markdown_vault_mcp.managers.summarize"
+            if r.name == "markdown_vault_core.managers.summarize"
         ]
         assert record.levelno == logging.WARNING
         assert record.getMessage().startswith("summarize_skip_unreadable path=bad.md")

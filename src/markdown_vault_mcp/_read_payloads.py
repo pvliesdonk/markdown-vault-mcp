@@ -9,9 +9,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from markdown_vault_mcp.query_types import NoteGrouping, NoteQuery
+    from markdown_vault_core import NoteGrouping, NoteQuery
 
 
 class ReadPayloadError(ValueError):
@@ -90,31 +88,33 @@ def parse_filters(values: list[str]) -> dict[str, str]:
 
 def annotate_hits(
     results: list[dict[str, Any]],
-    annotation: Callable[..., dict[str, Any]] | None,
+    *,
+    active: bool,
 ) -> list[dict[str, Any]]:
     """Attach the native OKF hit annotation when a bundle is active.
 
-    A hit whose path is not part of the bundle (a dot path, OKF 0.3 §3.2
-    rule 4) gets none: it is a vault file, not bundle content (#2451). Nor
-    does a hit whose frontmatter could not be read: the annotation would call
-    it stable and not stale (#3258).
+    :func:`~markdown_vault_core.okf_annotation` says which hits get none: a
+    vault file that is not bundle content (#2451), and one whose frontmatter
+    could not be read (#3258).
 
     Args:
         results: Serialized hits, mutated in place.
-        annotation: Native annotation function, called with the hit's
-            frontmatter and ``path=``, or None for an inactive bundle.
+        active: Whether OKF read semantics are active for the vault.
 
     Returns:
         Hits with native annotations; ordinary vaults remain unchanged.
     """
-    if annotation is not None:
-        from markdown_vault_mcp.okf import is_bundle_member_path
+    if active:
+        from markdown_vault_core import okf_annotation
 
         for hit in results:
-            path = str(hit.get("path", ""))
-            judged = hit.get("frontmatter_error") is None
-            if judged and is_bundle_member_path(path):
-                hit["okf"] = annotation(hit.get("frontmatter") or {}, path=path)
+            annotation = okf_annotation(
+                str(hit.get("path", "")),
+                hit.get("frontmatter") or {},
+                frontmatter_error=hit.get("frontmatter_error"),
+            )
+            if annotation is not None:
+                hit["okf"] = annotation
     return results
 
 
@@ -161,7 +161,7 @@ def query_request(
     Raises:
         ReadPayloadError: A query or grouping input is invalid.
     """
-    from markdown_vault_mcp.query_types import NoteGrouping, NoteQuery
+    from markdown_vault_core import NoteGrouping, NoteQuery
 
     values = dict(arguments)
     values.pop("wait_for_pending_writes", None)

@@ -4,8 +4,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.utils import validate_history_dir, validate_history_path
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.utils import validate_history_dir, validate_history_path
 
 if TYPE_CHECKING:
     from pathlib import Path

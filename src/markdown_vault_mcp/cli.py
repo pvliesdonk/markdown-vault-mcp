@@ -6,13 +6,13 @@ from typing import Literal
 
 import typer
 
+from markdown_vault_core import ConfigurationError
 from markdown_vault_mcp._debug import maybe_start_debugpy
 from markdown_vault_mcp._http_path import normalise_http_path
 from markdown_vault_mcp._kv_store import build_event_store
 from markdown_vault_mcp._logging_setup import configure_logging_from_env
 from markdown_vault_mcp._serve import run_http
 from markdown_vault_mcp.config import _ENV_PREFIX, ProjectConfig
-from markdown_vault_mcp.exceptions import ConfigurationError
 
 app = typer.Typer(
     name="markdown-vault-mcp",
@@ -141,15 +141,16 @@ from typing import TYPE_CHECKING, Any, NamedTuple  # noqa: E402
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from markdown_vault_mcp.config_sections import VaultSettings
-    from markdown_vault_mcp.config_sections._assembly import VaultInstances
-    from markdown_vault_mcp.exceptions import (
+    from markdown_vault_core import (
+        EmbeddingImportRefusal,
+        EmbeddingImportRefused,
+        EmbeddingImportReport,
         StoreBusyError,
         StoreCorruptError,
         StoreIncompatibleError,
+        Vault,
     )
-    from markdown_vault_mcp.managers.embedding_import import ImportReport
-    from markdown_vault_mcp.vault import Vault
+    from markdown_vault_mcp.config_sections._assembly import VaultInstances
 
 
 class _BuiltVault(NamedTuple):
@@ -157,7 +158,6 @@ class _BuiltVault(NamedTuple):
 
     vault: Vault
     instances: VaultInstances
-    settings: VaultSettings | None = None
 
     def close(self) -> None:
         """Close the vault, then the collaborators it was given.
@@ -169,6 +169,46 @@ class _BuiltVault(NamedTuple):
         self.instances.close()
 
 
+def _load_config(
+    source_dir: str | None = None, *, shared_files: bool = False
+) -> ProjectConfig:
+    """Read the configuration, or stop when its vault folder cannot be used.
+
+    Args:
+        source_dir: Overrides ``{PREFIX}_SOURCE_DIR`` when given.
+        shared_files: Ignore managed Git settings; see :func:`_build_vault`.
+
+    Returns:
+        The configuration.
+
+    Raises:
+        typer.Exit: With code 1 when the folder is missing or inaccessible.
+    """
+    import dataclasses
+    import os
+
+    from markdown_vault_mcp.config_sections._assembly import source_dir_problem
+
+    # --source-dir overrides the env var: set it before from_env() reads it.
+    # Deliberate process-env mutation — safe for a single-shot, single-threaded CLI.
+    if source_dir:
+        os.environ[f"{_ENV_PREFIX}_SOURCE_DIR"] = source_dir
+    config = ProjectConfig.from_env()
+    if shared_files:
+        # Like the other local readers, search uses the checkout as it is.
+        # Managed bootstrap would reject a service-owned checkout when invoked
+        # as root through docker exec (#1999), or attempt to clone an empty one.
+        config = dataclasses.replace(config, git_repo_url=None, git_token=None)
+    # A batch command over an absent or inaccessible directory would index
+    # nothing and exit 0; refuse with the reason, the way ``serve`` reports a
+    # configuration error (a missing directory names the variable to set).
+    problem = source_dir_problem(config)
+    if problem is not None:
+        typer.echo(f"ERROR: configuration error: {problem[1]}", err=True)
+        raise typer.Exit(code=1)
+    return config
+
+
 def _build_vault(
     source_dir: str | None = None,
     index_path: str | None = None,
@@ -176,7 +216,6 @@ def _build_vault(
     scratch_state: bool = False,
     in_memory_vectors: bool = False,
     shared_files: bool = False,
-    scratch_index: bool = False,
 ) -> _BuiltVault:
     """Build a synchronous Vault from env vars + optional CLI overrides.
 
@@ -202,43 +241,22 @@ def _build_vault(
             (#1758) and an unusable vector sidecar makes a search raise
             instead of being rebuilt (#1734). Managed Git settings are ignored
             so a read never bootstraps or synchronizes the server's checkout.
-        scratch_index: Keep the keyword index and its state in memory and
-            open the configured vector store read-only, where it is
-            configured, for a dry run that writes nothing (#1505).
 
     Returns:
-        The constructed :class:`~markdown_vault_mcp.vault.Vault` (index not
+        The constructed :class:`~markdown_vault_core.Vault` (index not
         built) with the collaborators built for it; call ``close()`` on the
         pair when done.
     """
     import dataclasses
-    import os
     from pathlib import Path
 
+    from markdown_vault_core import Vault
     from markdown_vault_mcp.config_sections._assembly import (
-        source_dir_problem,
         to_vault_instances,
         to_vault_settings,
     )
-    from markdown_vault_mcp.vault import Vault
 
-    # --source-dir overrides the env var: set it before from_env() reads it.
-    # Deliberate process-env mutation — safe for a single-shot, single-threaded CLI.
-    if source_dir:
-        os.environ[f"{_ENV_PREFIX}_SOURCE_DIR"] = source_dir
-    config = ProjectConfig.from_env()
-    if shared_files:
-        # Like the other local readers, search uses the checkout as it is.
-        # Managed bootstrap would reject a service-owned checkout when invoked
-        # as root through docker exec (#1999), or attempt to clone an empty one.
-        config = dataclasses.replace(config, git_repo_url=None, git_token=None)
-    # A batch command over an absent or inaccessible directory would index
-    # nothing and exit 0; refuse with the reason, the way ``serve`` reports a
-    # configuration error (a missing directory names the variable to set).
-    problem = source_dir_problem(config)
-    if problem is not None:
-        typer.echo(f"ERROR: configuration error: {problem[1]}", err=True)
-        raise typer.Exit(code=1)
+    config = _load_config(source_dir, shared_files=shared_files)
     if not in_memory_vectors and not _vectors_kept(config, index_path):
         # Nothing would keep the vectors, so drop the provider before it is
         # resolved: FastEmbed would load, or download, its model for nothing.
@@ -251,14 +269,6 @@ def _build_vault(
         settings = dataclasses.replace(settings, state_path=None)
     if shared_files:
         settings = dataclasses.replace(settings, owns_index_files=False)
-    if scratch_index:
-        settings = dataclasses.replace(
-            settings,
-            embeddings_path=settings.effective_embeddings_path(),
-            index_path=None,
-            state_path=None,
-            owns_index_files=False,
-        )
     return _BuiltVault(
         Vault(
             source_dir=config.source_dir,
@@ -269,7 +279,6 @@ def _build_vault(
             on_write=instances.on_write,
         ),
         instances,
-        settings,
     )
 
 
@@ -301,14 +310,14 @@ def index(
     force: bool = typer.Option(False, help="Drop and rebuild the index from scratch."),
 ) -> None:
     """Build the full-text search index."""
-    from markdown_vault_mcp._http_logging import quiet_http_loggers
-    from markdown_vault_mcp.exceptions import (
+    from markdown_vault_core import (
         EmbeddingsNotConfiguredError,
         EmbeddingsNotPublishedError,
         EmbeddingsRebuildFailedError,
         StoreBusyError,
         StoreOpenError,
     )
+    from markdown_vault_mcp._http_logging import quiet_http_loggers
 
     quiet_http_loggers()
     built = _build_owning_vault("admin index", source_dir, index_path)
@@ -379,7 +388,7 @@ def _build_owning_vault(
     Raises:
         typer.Exit: With code 1 when a store cannot be opened.
     """
-    from markdown_vault_mcp.exceptions import StoreBusyError, StoreOpenError
+    from markdown_vault_core import StoreBusyError, StoreOpenError
 
     try:
         return _build_vault(source_dir, index_path, **options)
@@ -431,7 +440,7 @@ def _unusable_vectors_message(exc: StoreCorruptError | StoreIncompatibleError) -
     Returns:
         The ``ERROR:`` line for stderr.
     """
-    from markdown_vault_mcp.exceptions import StoreIncompatibleError
+    from markdown_vault_core import StoreIncompatibleError
 
     if isinstance(exc, StoreIncompatibleError):
         remedy = "Search with the embedding settings that built them"
@@ -460,7 +469,7 @@ def _require_index_file(index_path: Path) -> None:
     Raises:
         typer.Exit: With code 1 when no file is at the path.
     """
-    from markdown_vault_mcp.utils.fs import path_exists
+    from markdown_vault_mcp._files import path_exists
 
     if not path_exists(index_path):
         typer.echo(
@@ -481,7 +490,7 @@ def _local_search(
     mode = arguments.get("mode")
     limit = arguments["limit"]
     folder = arguments["folder"]
-    from markdown_vault_mcp.exceptions import StoreCorruptError, StoreIncompatibleError
+    from markdown_vault_core import StoreCorruptError, StoreIncompatibleError
 
     # An in-memory index is empty until built, so build it, keeping its state
     # in memory too: STATE_PATH may be a running server's (#1691). An on-disk
@@ -529,11 +538,10 @@ def _local_search(
             typer.echo(_unusable_vectors_message(exc), err=True)
             raise typer.Exit(code=1) from exc
         from markdown_vault_mcp._read_payloads import annotate_hits
-        from markdown_vault_mcp.okf import derive_annotation
 
         return annotate_hits(
             [asdict(r) for r in results],
-            derive_annotation if built.vault.okf.state().active else None,
+            active=built.vault.okf_state().active,
         )
     finally:
         built.close()
@@ -557,12 +565,12 @@ def reindex(
     ),
 ) -> None:
     """Incrementally reindex the vault."""
-    from markdown_vault_mcp._http_logging import quiet_http_loggers
-    from markdown_vault_mcp.exceptions import (
+    from markdown_vault_core import (
         EmbeddingsNotConfiguredError,
         StoreBusyError,
         StoreOpenError,
     )
+    from markdown_vault_mcp._http_logging import quiet_http_loggers
 
     quiet_http_loggers()
     built = _build_owning_vault("admin reindex", source_dir, index_path)
@@ -605,6 +613,41 @@ class _SourceKind(enum.StrEnum):
     postgres = "postgres"
 
 
+#: What to do about each refusal of an import that a person can act on. The
+#: library says only what is wrong; ``{dsn_env}`` is the ``--from-dsn-env`` name.
+_IMPORT_REMEDIES: dict[EmbeddingImportRefusal, str] = {
+    "no_provider": f"Set {_ENV_PREFIX}_EMBEDDING_PROVIDER.",
+    "in_memory": f"Set {_ENV_PREFIX}_INDEX_PATH or {_ENV_PREFIX}_EMBEDDINGS_PATH.",
+    "same_store": "Name another source with --from, --from-path or --from-schema.",
+    "busy": "Stop the server first, then run the import again.",
+    "vault_empty": f"Check {_ENV_PREFIX}_SOURCE_DIR.",
+    "no_source_path": "Name it with --from-path.",
+    "no_source_schema": "Name it with --from-schema.",
+    "no_source_dsn": (
+        "--from-dsn-env names {dsn_env}, which is not set or is blank. Export the "
+        "source's connection string in it."
+    ),
+    "identity_unknown": "Run admin index to embed with the configured provider.",
+    "identity_differs": (
+        "Configure that provider to import, or run admin index to embed with this one."
+    ),
+}
+
+
+def _import_refusal(exc: EmbeddingImportRefused, *, dsn_env: str | None) -> str:
+    """Say why an import was refused, and what to do about it.
+
+    Args:
+        exc: The library's refusal.
+        dsn_env: The variable ``--from-dsn-env`` names, if given.
+
+    Returns:
+        The ``ERROR:`` line for stderr.
+    """
+    remedy = _IMPORT_REMEDIES.get(exc.reason, "").format(dsn_env=dsn_env)
+    return f"ERROR: {exc} {remedy}".rstrip()
+
+
 def embeddings_import(
     source: _SourceKind = typer.Option(
         ...,
@@ -639,49 +682,58 @@ def embeddings_import(
     ),
 ) -> None:
     """Copy vectors from another store into the configured one, embedding only what it lacks."""
+    import os
     from pathlib import Path
 
-    from markdown_vault_mcp._http_logging import quiet_http_loggers
-    from markdown_vault_mcp.exceptions import (
+    from markdown_vault_core import (
+        EmbeddingImportRefused,
         EmbeddingsNotPublishedError,
+        EmbeddingSource,
         EmbeddingsRebuildFailedError,
         StoreOpenError,
-    )
-    from markdown_vault_mcp.managers.embedding_import import (
-        ImportRefused,
-        ImportSource,
         import_embeddings,
+    )
+    from markdown_vault_mcp._http_logging import quiet_http_loggers
+    from markdown_vault_mcp.config_sections._assembly import (
+        to_vault_instances,
+        to_vault_settings,
     )
 
     quiet_http_loggers()
-    built = _build_owning_vault(
-        "admin embeddings import", in_memory_vectors=True, scratch_index=dry_run
-    )
-    wanted = ImportSource(
+    config = _load_config()
+    wanted = EmbeddingSource(
         source.value,
         path=Path(from_path) if from_path else None,
         schema=from_schema,
-        dsn_env=from_dsn_env,
+        # An unset variable is a blank address, which the import refuses; None
+        # would silently take the configured one.
+        dsn=None if from_dsn_env is None else os.environ.get(from_dsn_env, ""),
     )
+    instances = to_vault_instances(config)
     try:
-        if built.settings is None:  # pragma: no cover - _build_vault always sets it
-            raise RuntimeError("The vault was built without its settings.")
-        report = import_embeddings(built.vault, built.settings, wanted, dry_run=dry_run)
-    except ImportRefused as exc:
-        typer.echo(f"ERROR: {exc}", err=True)
+        report = import_embeddings(
+            wanted,
+            source_dir=config.source_dir,
+            settings=to_vault_settings(config, instances=instances),
+            embedding_provider=instances.embedding_provider,
+            dry_run=dry_run,
+        )
+    except EmbeddingImportRefused as exc:
+        typer.echo(_import_refusal(exc, dsn_env=from_dsn_env), err=True)
         raise typer.Exit(1) from exc
     except (EmbeddingsNotPublishedError, EmbeddingsRebuildFailedError) as exc:
         typer.echo(f"ERROR: {exc} Retry when the provider recovers.", err=True)
         raise typer.Exit(1) from exc
     except StoreOpenError as exc:
-        typer.echo(f"ERROR: the configured store cannot be opened: {exc}", err=True)
+        store = f"{exc.backend}:{exc.location}"
+        typer.echo(f"ERROR: {store} cannot be opened: {exc}", err=True)
         raise typer.Exit(1) from exc
     finally:
-        built.close()
+        instances.close()
     _report_import(report)
 
 
-def _report_import(report: ImportReport) -> None:
+def _report_import(report: EmbeddingImportReport) -> None:
     """Print what an import did, or would do; exit 1 when it saved nothing.
 
     Args:

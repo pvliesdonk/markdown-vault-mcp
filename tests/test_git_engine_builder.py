@@ -9,23 +9,23 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.git import query
-from markdown_vault_mcp.git import strategy as strategy_module
-from markdown_vault_mcp.git._cli_engine import GitCliEngine
-from markdown_vault_mcp.git._engine import Accepted, Engine, Integration
-from markdown_vault_mcp.git._engines import (
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.git import query
+from markdown_vault_core.git import strategy as strategy_module
+from markdown_vault_core.git._cli_engine import GitCliEngine
+from markdown_vault_core.git._engine import Accepted, Engine, Integration
+from markdown_vault_core.git._engines import (
     GIT_COMMAND_LINE,
     EngineBuilder,
     GitCommandLine,
 )
-from markdown_vault_mcp.git._no_history import NO_HISTORY
-from markdown_vault_mcp.git.bootstrap import RepoBootstrap
-from markdown_vault_mcp.git.health import SyncHealthTracker
-from markdown_vault_mcp.git.push_scheduler import PushScheduler
-from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
-from markdown_vault_mcp.git.submodules import SubmoduleGuard, history_through
-from markdown_vault_mcp.git.types import RevisionQuery
+from markdown_vault_core.git._no_history import NO_HISTORY
+from markdown_vault_core.git.bootstrap import RepoBootstrap
+from markdown_vault_core.git.health import SyncHealthTracker
+from markdown_vault_core.git.push_scheduler import PushScheduler
+from markdown_vault_core.git.strategy import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git.submodules import SubmoduleGuard, history_through
+from markdown_vault_core.git.types import RevisionQuery
 
 if TYPE_CHECKING:
     from tests.fixtures.git import GitRepoPair

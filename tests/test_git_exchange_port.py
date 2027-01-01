@@ -10,10 +10,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.git import _cli_engine
-from markdown_vault_mcp.git import strategy as strategy_module
-from markdown_vault_mcp.git._cli_engine import GitCliEngine
-from markdown_vault_mcp.git._engine import (
+from markdown_vault_core.git import _cli_engine
+from markdown_vault_core.git import strategy as strategy_module
+from markdown_vault_core.git._cli_engine import GitCliEngine
+from markdown_vault_core.git._engine import (
     Conflict,
     EngineCommandError,
     EngineError,
@@ -23,8 +23,8 @@ from markdown_vault_mcp.git._engine import (
     Stored,
     UnrelatedHistory,
 )
-from markdown_vault_mcp.git.health import push_failure_reason
-from markdown_vault_mcp.git.types import PullResult
+from markdown_vault_core.git.health import push_failure_reason
+from markdown_vault_core.git.types import PullResult
 from tests.fixtures.exchange import (
     FakeExchange,
     exchanging_store,
@@ -43,9 +43,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from markdown_vault_mcp.git import GitWriteStrategy
-    from markdown_vault_mcp.git._engine import Integration
-    from markdown_vault_mcp.git.types import PullOutcome
+    from markdown_vault_core.git import GitWriteStrategy
+    from markdown_vault_core.git._engine import Integration
+    from markdown_vault_core.git.types import PullOutcome
     from tests.fixtures.git import GitRepoPair
 
 _UNKNOWN = "0" * 40
@@ -876,7 +876,7 @@ class TestPullPolicy:
         engine = FakeExchange(_LINE, here="b", there="d")
         engine.unfinished_operation = True
 
-        with caplog.at_level("DEBUG", logger="markdown_vault_mcp.git"):
+        with caplog.at_level("DEBUG", logger="markdown_vault_core.git"):
             advanced = exchanging_store(engine).sync_once(
                 engine.root, timer_driven=timer_driven
             )
@@ -895,7 +895,7 @@ class TestPullPolicy:
         engine = FakeExchange(_LINE, here="b", there="d")
         engine.unfinished_operation = True
 
-        with caplog.at_level("WARNING", logger="markdown_vault_mcp.git"):
+        with caplog.at_level("WARNING", logger="markdown_vault_core.git"):
             result = exchanging_store(engine).force_pull()
 
         assert result == PullResult.head_unchanged_failure("b", "not_combined")
@@ -946,7 +946,7 @@ class TestPullPolicy:
         engine = FakeExchange(_LINE, here="b", there="d")
         engine.comparable = False
 
-        with caplog.at_level("WARNING", logger="markdown_vault_mcp.git"):
+        with caplog.at_level("WARNING", logger="markdown_vault_core.git"):
             result = exchanging_store(engine).force_pull(dry_run=True)
 
         assert result.outcome == "would_merge"
@@ -960,7 +960,7 @@ class TestPullPolicy:
         engine = FakeExchange(_LINE, here="b", there="d")
         engine.count_failure = EngineError("not-a-number")
 
-        with caplog.at_level("WARNING", logger="markdown_vault_mcp.git"):
+        with caplog.at_level("WARNING", logger="markdown_vault_core.git"):
             result = exchanging_store(engine).force_pull()
 
         assert (result.outcome, result.revisions_received) == ("advanced", 0)
@@ -1048,7 +1048,7 @@ class TestPullHoldsWritesBack:
         store = exchanging_store(engine)
         record_quiescing(store, engine.calls, drained=False)
 
-        with caplog.at_level("WARNING", logger="markdown_vault_mcp.git"):
+        with caplog.at_level("WARNING", logger="markdown_vault_core.git"):
             result = store.force_pull()
 
         assert (result.applied, engine.here) == (True, "b")
@@ -1065,7 +1065,7 @@ class TestContentKeptApart:
         engine = FakeExchange(_LINE, here="a", there="b")
         store = exchanging_store(engine, git_lfs=True)
 
-        with caplog.at_level("INFO", logger="markdown_vault_mcp.git"):
+        with caplog.at_level("INFO", logger="markdown_vault_core.git"):
             store.force_pull()
 
         assert "git_lfs_pull_succeeded" in caplog.messages
@@ -1092,7 +1092,7 @@ class TestContentKeptApart:
         engine.content_failure = failure
         store = exchanging_store(engine, git_lfs=True)
 
-        with caplog.at_level("ERROR", logger="markdown_vault_mcp.git"):
+        with caplog.at_level("ERROR", logger="markdown_vault_core.git"):
             result = store.force_pull()
 
         assert (result.applied, result.outcome) == (True, "advanced")
@@ -1130,7 +1130,7 @@ class TestPushPolicy:
         engine = FakeExchange(_LINE, here="d", there="b")
         engine.count_failure = EngineError("not-a-number")
 
-        with caplog.at_level("WARNING", logger="markdown_vault_mcp.git"):
+        with caplog.at_level("WARNING", logger="markdown_vault_core.git"):
             result = exchanging_store(engine).force_push()
 
         assert (result.outcome, result.revisions_published) == ("published", 0)
@@ -1164,7 +1164,7 @@ class TestPushPolicy:
         store._push_scheduler.schedule_push()
         engine.reachable = False
 
-        with caplog.at_level("DEBUG", logger="markdown_vault_mcp.git.push_scheduler"):
+        with caplog.at_level("DEBUG", logger="markdown_vault_core.git.push_scheduler"):
             store.retry_pending_push()
 
         (line,) = [r for r in caplog.records if r.msg.startswith("git_push_failed")]
@@ -1213,7 +1213,7 @@ class TestPushPolicy:
             ("publish",), 1, "remote: policy says no\nTo /srv/vault\n"
         )
 
-        with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.ERROR, logger="markdown_vault_core.git"):
             result = exchanging_store(engine).force_push()
 
         failed, unsynced = (record.getMessage() for record in caplog.records)
@@ -1229,7 +1229,7 @@ class TestPushPolicy:
         """The cause says what will bring the revisions in, not what git said."""
         engine = FakeExchange(_LINE, here="x", there="d")
 
-        with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.ERROR, logger="markdown_vault_core.git"):
             exchanging_store(engine).force_push()
 
         (line,) = [record.getMessage() for record in caplog.records]
@@ -1287,7 +1287,7 @@ class TestDivergedPullPolicy:
             engine, commit_name=_SERVER.name, commit_email=_SERVER.email
         )
 
-        with caplog.at_level("INFO", logger="markdown_vault_mcp.git"):
+        with caplog.at_level("INFO", logger="markdown_vault_core.git"):
             result = strategy.force_pull()
 
         assert result == PullResult(
@@ -1344,7 +1344,7 @@ class TestDivergedPullPolicy:
             engine, commit_name=_SERVER.name, commit_email=_SERVER.email
         )
 
-        with caplog.at_level("INFO", logger="markdown_vault_mcp.git"):
+        with caplog.at_level("INFO", logger="markdown_vault_core.git"):
             result = strategy.force_pull()
 
         kept = ("img/a.conflict-mcp-20261208-093015-2.png",)
@@ -1407,7 +1407,7 @@ class TestDivergedPullPolicy:
             Conflict("a.md", "other", ours, None, None, "renamed on both sides"),
         )
 
-        with caplog.at_level("DEBUG", logger="markdown_vault_mcp.git"):
+        with caplog.at_level("DEBUG", logger="markdown_vault_core.git"):
             result = exchanging_store(engine).force_pull()
 
         assert result == PullResult.head_unchanged_failure("x", "not_combined")
@@ -1428,7 +1428,7 @@ class TestDivergedPullPolicy:
 
         engine.read_object = unreadable  # type: ignore[method-assign]
 
-        with caplog.at_level("WARNING", logger="markdown_vault_mcp.git"):
+        with caplog.at_level("WARNING", logger="markdown_vault_core.git"):
             result = exchanging_store(engine).force_pull()
 
         assert result == PullResult.head_unchanged_failure("x", "not_combined")
@@ -1468,7 +1468,7 @@ class TestDivergedPullPolicy:
         engine.integration_failure = failure
         strategy = exchanging_store(engine)
 
-        with caplog.at_level("DEBUG", logger="markdown_vault_mcp.git"):
+        with caplog.at_level("DEBUG", logger="markdown_vault_core.git"):
             result = strategy.force_pull()
 
         assert result == PullResult.head_unchanged_failure("x", outcome)
@@ -1496,7 +1496,7 @@ class TestDivergedPullPolicy:
             ("record",), 128, "fatal: the store refused the revision\n"
         )
 
-        with caplog.at_level("WARNING", logger="markdown_vault_mcp.git"):
+        with caplog.at_level("WARNING", logger="markdown_vault_core.git"):
             result = exchanging_store(engine).force_pull()
 
         assert result == PullResult.head_unchanged_failure("x", "not_combined")
@@ -1522,7 +1522,7 @@ class TestDivergedPullPolicy:
 
         store = exchanging_store(engine)
 
-        with caplog.at_level("DEBUG", logger="markdown_vault_mcp.git"):
+        with caplog.at_level("DEBUG", logger="markdown_vault_core.git"):
             assert store.sync_once(engine.root, timer_driven=True) is False
 
         # The tick's own line stays quiet; the outage it opens is announced

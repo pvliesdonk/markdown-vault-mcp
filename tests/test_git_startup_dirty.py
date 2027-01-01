@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.git._cli_engine import _has_uncommitted_changes
-from markdown_vault_mcp.git._engine import EngineError
-from markdown_vault_mcp.git.health import SyncHealthTracker
-from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git._cli_engine import _has_uncommitted_changes
+from markdown_vault_core.git._engine import EngineError
+from markdown_vault_core.git.health import SyncHealthTracker
+from markdown_vault_core.git.strategy import GitWriteSettings, GitWriteStrategy
 from tests.fixtures.clock import FakeClock
 from tests.fixtures.exchange import (
     FakeExchange,

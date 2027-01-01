@@ -12,10 +12,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from markdown_vault_core.okf import derive_annotation, resolve_path_field
+from markdown_vault_core.vault import Vault, VaultSettings
 from markdown_vault_mcp._cli_read import read_payload
 from markdown_vault_mcp._read_payloads import annotate_hits
-from markdown_vault_mcp.okf import derive_annotation, resolve_path_field
-from markdown_vault_mcp.vault import Vault, VaultSettings
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -72,7 +72,7 @@ def test_hits_carry_the_resolved_replacement() -> None:
             "frontmatter": {"status": "deprecated", "superseded_by": "new.md"},
         }
     ]
-    annotate_hits(hits, derive_annotation)
+    annotate_hits(hits, active=True)
     assert hits[0]["okf"]["superseded_by"] == "metrics/new.md"
 
 
@@ -96,8 +96,8 @@ def bundle(tmp_path: Path) -> Iterator[Vault]:
 
 @pytest.mark.medium
 def test_read_gives_the_replacement_path(bundle: Vault) -> None:
-    okf = read_payload(bundle, "metrics/old.md")["okf"]
+    okf = read_payload(bundle, "metrics/old.md", max_attachment_size_mb=1.0)["okf"]
     assert okf["superseded_by"] == "metrics/gross-margin.md"
-    assert read_payload(bundle, okf["superseded_by"])["path"] == (
-        "metrics/gross-margin.md"
-    )
+    assert read_payload(bundle, okf["superseded_by"], max_attachment_size_mb=1.0)[
+        "path"
+    ] == ("metrics/gross-margin.md")

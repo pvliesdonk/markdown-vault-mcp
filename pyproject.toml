@@ -82,14 +82,11 @@ dependencies = [
     # imports it directly; no floor, fastmcp owns the version.
     "httpx2",
     # PROJECT-DEPS-START — add domain dependencies below; kept across copier update
+    # The vault library, released with this package at the same version. The
+    # release moves the pin (scripts/stamp_manifests.py).
+    "markdown-vault-core==8.0.0",
     # fetch tells the remote site's HTTP errors apart from a server fault (#1608).
     "httpx>=0.25",
-    "python-frontmatter>=1.0",
-    # The library parses and writes frontmatter with yaml itself (#2018); it
-    # also arrives through python-frontmatter, which could drop it.
-    "pyyaml>=6",
-    # 4.4.0 is the floor: before it, a short crafted tag took exponential time (#3206).
-    "markdown-it-py>=4.4.0,<5",
     "requests>=2.33.0",
     # PROJECT-DEPS-END
 ]
@@ -97,21 +94,14 @@ dependencies = [
 [project.optional-dependencies]
 # PROJECT-EXTRAS-START — add domain-specific optional-dependency groups below; kept across copier update
 mcp = ["fastmcp>=4,<5"]
-# numpy carries no bound here on purpose: the <2.5 ceiling lives in
-# [tool.uv] constraint-dependencies below (single bound per package, per
-# scripts/check_pins.py), where Renovate's range rewriting cannot reach it
-# (#1216) — an extras cap got rewritten to >=2.5 by rangeStrategy
-# update-lockfile's out-of-range fallback.
-embeddings-api = ["httpx>=0.25", "numpy", "openai>=1.45"]
-embeddings = ["fastembed>=0.3", "numpy"]
 file-watcher = ["watchdog>=4.0.2"]
-# LLM-backed summarize tool (OpenAI-compatible chat-completions backend:
-# OpenAI, Ollama, Anthropic's compat endpoint, vLLM, ...).
-summarize = ["openai>=1.45"]
-# PostgreSQL/pgvector embedding store (#1504): psycopg 3 and its pool, and
-# pgvector's adapter. numpy is unbounded here for the same reason as above.
-postgres = ["psycopg[binary]>=3.3.1", "psycopg-pool>=3.3", "pgvector>=0.5", "numpy"]
-all = ["fastmcp>=4,<5", "httpx>=0.25", "fastembed>=0.3", "numpy", "watchdog>=4.0.2", "openai>=1.45", "psycopg[binary]>=3.3.1", "psycopg-pool>=3.3", "pgvector>=0.5"]
+# These four pass on to the library's extra of the same name, whose
+# pyproject.toml says what each one needs.
+embeddings-api = ["markdown-vault-core[embeddings-api]==8.0.0"]
+embeddings = ["markdown-vault-core[embeddings]==8.0.0"]
+summarize = ["markdown-vault-core[summarize]==8.0.0"]
+postgres = ["markdown-vault-core[postgres]==8.0.0"]
+all = ["fastmcp>=4,<5", "watchdog>=4.0.2", "markdown-vault-core[all]==8.0.0"]
 # Remote-debugger support for _debug.maybe_start_debugpy (DEBUG_PORT).
 debug = ["debugpy>=1.8"]
 # Property tests only; CI installs all extras, runtime and all stay unchanged.
@@ -137,7 +127,7 @@ dev = [
     # Declared here so the requirement is stated.
     "pyyaml>=6",
     # PyYAML ships no inline types, so `import yaml` in tests/test_compose.py
-    # is an untyped import that fails `mypy src/ tests/` without these stubs.
+    # is an untyped import that fails `mypy src/ packages/ tests/` without these stubs.
     "types-PyYAML>=6",
     # PROJECT-DEV-DEPS-START — this project's test and tooling dependencies
     # (respx, hypothesis, ...); kept across copier update.  Never published,
@@ -193,6 +183,13 @@ Changelog = "https://github.com/pvliesdonk/markdown-vault-mcp/blob/main/CHANGELO
 # packaging/mcpb/pyproject.toml.in follows by hand (#2259).
 requires = ["hatchling>=1.33,<1.34"]
 build-backend = "hatchling.build"
+
+# The distributions of this repository share one uv.lock and one environment.
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+markdown-vault-core = { workspace = true }
 
 [tool.uv]
 # PROJECT-UV-START — project-owned uv settings; kept across copier update.  The
@@ -260,7 +257,7 @@ exclude = ["src/markdown_vault_mcp/static/app.src.html"]
 [tool.ruff]
 target-version = "py311"
 line-length = 88
-src = ["src", "tests"]
+src = ["src", "packages/*/src", "tests"]
 
 [tool.ruff.lint]
 select = [
@@ -305,13 +302,13 @@ ignore = ["E501"]
 # PROJECT-RUFF-IGNORES-START — replace, extend, or override the entries below
 # Phase 1 write stubs: method signatures define the public API but bodies are
 # not yet implemented. ARG002 fires because parameters are unused.
-"src/markdown_vault_mcp/vault.py" = ["ARG002"]
+"packages/markdown-vault-core/src/markdown_vault_core/vault.py" = ["ARG002"]
 # PLR0913: the facet protocols (#1229) restate the signatures of the methods
 # they describe, so their argument counts are fixed by GitWriteStrategy's
 # existing surface — shrinking them here would only make the protocol stop
 # matching the implementation. Gate-only rule, so a `# noqa` would be
 # stripped (RUF100).
-"src/markdown_vault_mcp/git/interfaces.py" = ["PLR0913"]
+"packages/markdown-vault-core/src/markdown_vault_core/git/interfaces.py" = ["PLR0913"]
 # PLR0913: the env readers' signatures (moved from pvl-core, #2275) carry
 # keyword-only bounds and strictness options every config section passes;
 # their argument counts are the readers' public shape. Gate-only rule, so a
@@ -369,32 +366,32 @@ ignore = ["E501"]
 # touches these modules. Ignore both at package scope; the rest of src/ keeps
 # the checks. Only bites when the structural diff-gate adds `S` on the diff
 # pass (S isn't in the base select).
-"src/markdown_vault_mcp/git/*.py" = ["S603", "S607"]
+"packages/markdown-vault-core/src/markdown_vault_core/git/*.py" = ["S603", "S607"]
 # query.py's module-private diff helpers mirror get_file_diff's wide surface
 # (two refs + two path forms + env + a binary flag); a param object for
 # single-caller private functions is pure ceremony. PLR0913 is gate-only
 # (not in the base select), so `# noqa` would be stripped as unused (RUF100)
 # — per-file ignore is the working mechanism, same as the DI modules above.
-"src/markdown_vault_mcp/git/query.py" = ["PLR0913"]
+"packages/markdown-vault-core/src/markdown_vault_core/git/query.py" = ["PLR0913"]
 # scanner.py's parse/scan surface is inherently config-heavy (paths + chunking
 # strategy + exclusion/frontmatter policy + skip callback + title field):
 # scan_directory predates the gate at 7 params and parse_note_categorized
 # mirrors that surface. Same gate-only mechanism as query.py above.
-"src/markdown_vault_mcp/scanner.py" = ["PLR0913"]
+"packages/markdown-vault-core/src/markdown_vault_core/scanner.py" = ["PLR0913"]
 # ConventionMaintainer is a DI collaborator: six injected dependencies
 # (doc_mgr + okf_migrate + detector + sync_index + write_lock + today), not
 # logic. Same gate-only mechanism as scanner.py above (PLR0913 isn't in the
 # base select, so an inline `# noqa` would be stripped as unused, RUF100).
-"src/markdown_vault_mcp/_okf_convention.py" = ["PLR0913"]
+"packages/markdown-vault-core/src/markdown_vault_core/_okf_convention.py" = ["PLR0913"]
 # OkfMigrationManager is the same shape: six injected collaborators (doc/link/
 # search/git-query managers + the readiness gate + the reserved-frontmatter
 # policy), no logic. Same gate-only mechanism as _okf_convention.py above.
-"src/markdown_vault_mcp/managers/okf_migrate.py" = ["PLR0913"]
+"packages/markdown-vault-core/src/markdown_vault_core/managers/okf_migrate.py" = ["PLR0913"]
 # EmbeddingsManager is the same shape: a DI collaborator whose constructor
 # takes the injected vector-lifecycle dependencies extracted from
 # IndexManager (#1157; callable injection per the #736 precedent). Same
 # gate-only mechanism as okf_migrate.py above.
-"src/markdown_vault_mcp/managers/embeddings.py" = ["PLR0913"]
+"packages/markdown-vault-core/src/markdown_vault_core/managers/embeddings.py" = ["PLR0913"]
 # fts_index.py is the single SQL owner: several queries are assembled from
 # code-owned fragments (folder LIKE clauses, `?`-placeholder lists, snippet
 # projections) with every value bound as a parameter — no user input ever
@@ -402,7 +399,7 @@ ignore = ["E501"]
 # diff touching one of these lines would need a routine `# noqa` that the
 # base pass strips as unused (RUF100, S isn't in the base select) — the same
 # gate-only mechanism as the git/ package's S603/S607 entry above.
-"src/markdown_vault_mcp/fts_index.py" = ["S608"]
+"packages/markdown-vault-core/src/markdown_vault_core/fts_index.py" = ["S608"]
 # The published-examples test runs the documented Python blocks: exec is the point.
 "tests/test_published_examples.py" = ["S102"]
 # Test fixtures import vault/protocol types only used in annotations.
@@ -422,7 +419,7 @@ ignore = ["E501"]
 # VectorStoreSlot takes its backend, location, provider, text format, ownership
 # and an optional injected store as keyword-only construction arguments; a
 # parameter object for one constructor is ceremony. Gate-only, as above.
-"src/markdown_vault_mcp/managers/_vector_slot.py" = ["PLR0913"]
+"packages/markdown-vault-core/src/markdown_vault_core/managers/_vector_slot.py" = ["PLR0913"]
 # The envelope harness (#1895) runs fixed argv lists (git, stat, fincore)
 # over its own files, never a shell (S603), and seeds `random` for
 # reproducible synthetic notes, not secrets (S311). Gate-only rules, so a
@@ -435,7 +432,7 @@ ignore = ["E501"]
 # PROJECT-RUFF-IGNORES-END
 
 [tool.ruff.lint.isort]
-known-first-party = ["markdown_vault_mcp"]
+known-first-party = ["markdown_vault_core", "markdown_vault_mcp"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -486,7 +483,12 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["src/markdown_vault_mcp"]
+# The folders that hold the packages, not the packages: coverage.xml names each
+# file from here, and SonarCloud skips a name that two packages share.
+source = [
+    "src",
+    "packages/markdown-vault-core/src",
+]
 branch = true
 # Relative paths keep coverage.xml valid in the ci.yml job that scans it.
 relative_files = true
@@ -531,7 +533,7 @@ ignore_missing_imports = true
 # ignore_missing_imports = true; kept across copier update.  Prefer a stubs
 # package in PROJECT-DEV-DEPS when one exists.  tests/test_mypy_overrides.py
 # rejects any other setting, and any table that names this project's own
-# package or tests, so neither can loosen `mypy src/ tests/`.
+# package or tests, so neither can loosen `mypy src/ packages/ tests/`.
 [[tool.mypy.overrides]]
 # The test suite is not typed yet (1374 errors in 126 files, #2254).
 # tests/test_mypy_overrides.py carries a strict xfail until this table goes.
@@ -546,8 +548,8 @@ venvPath = "."
 venv = ".venv"
 pythonVersion = "3.11"
 # src-layout editable installs use a .pth shim that Pyright does not execute;
-# point Pyright at src/ directly so IDE import resolution matches runtime.
-extraPaths = ["src"]
+# point Pyright at each src/ directly so IDE import resolution matches runtime.
+extraPaths = ["src", "packages/markdown-vault-core/src"]
 
 # Documentation tooling settings, project-owned. Set strict = true once
 # `python scripts/check_docs_structure.py` reports no warnings, so that new

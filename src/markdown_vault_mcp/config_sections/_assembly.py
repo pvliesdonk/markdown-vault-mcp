@@ -18,26 +18,30 @@ from __future__ import annotations
 import dataclasses
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
+from markdown_vault_core import ConfigurationError, VaultSettings
 from markdown_vault_mcp._env import parse_bool as _parse_bool
-from markdown_vault_mcp._identity import (
+from markdown_vault_mcp._files import is_directory
+from markdown_vault_mcp._token_identity import (
     configure_identity_claims,
     configure_service_subjects,
 )
-from markdown_vault_mcp.config_sections.vault_settings import (
-    DEFAULT_CONVENTIONS_FILE,
-    VaultSettings,
-)
-from markdown_vault_mcp.exceptions import ConfigurationError
-from markdown_vault_mcp.utils.fs import is_directory
 
 if TYPE_CHECKING:
+    from markdown_vault_core import (
+        EmbeddingProvider,
+        EmbeddingProviderSettings,
+        EmbedInput,
+        GitWriteStrategy,
+        Summarizer,
+        SummarizerSettings,
+        VersionControl,
+        WriteCallback,
+    )
     from markdown_vault_mcp.config import ProjectConfig
-    from markdown_vault_mcp.git.interfaces import VersionedStore
-    from markdown_vault_mcp.providers import EmbeddingProvider
-    from markdown_vault_mcp.summarizer import Summarizer
-    from markdown_vault_mcp.types import WriteCallback
+    from markdown_vault_mcp.config_sections.embeddings import EmbeddingsConfig
+    from markdown_vault_mcp.config_sections.summarize import SummarizeConfig
 
 logger = logging.getLogger(__name__)
 
@@ -162,7 +166,7 @@ def _build_git_strategy(
     managed: bool,
     enable_sync: bool,
     repo_url: str | None = None,
-) -> VersionedStore:
+) -> GitWriteStrategy:
     """Build a GitWriteStrategy with the kwargs shared across the git modes.
 
     ``enable_sync`` toggles both pull and push together — every call site enables
@@ -170,16 +174,15 @@ def _build_git_strategy(
     version-control setting names (#2516), in place before its constructor
     asks anything about the repository.
     """
-    # Imported here rather than at module scope: `markdown_vault_mcp.git`
-    # reaches `python-frontmatter` transitively, and every module reachable
-    # from `ProjectConfig` at import time must resolve under the
-    # config-surface generator's dependency floor (see the module docstring).
-    from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
-    from markdown_vault_mcp.git._engines import engine_builder
+    # Imported here rather than at module scope, to keep
+    # `import markdown_vault_mcp.config` cheap.
+    from markdown_vault_core import GitWriteSettings, GitWriteStrategy
 
     git = config.git
     return GitWriteStrategy(
         settings=GitWriteSettings(
+            # GitConfig refused any other value when it was built.
+            version_control=cast("VersionControl", git.version_control),
             token=token,
             repo_url=repo_url,
             managed=managed,
@@ -190,7 +193,6 @@ def _build_git_strategy(
             commit_name=git.commit_name,
             commit_email=git.commit_email,
             git_lfs=git.lfs,
-            engines=engine_builder(git.version_control),
         ),
         repo_path=config.source_dir,
     )
@@ -222,7 +224,7 @@ class VaultInstances:
 
     embedding_provider: EmbeddingProvider | None
     summarizer: Summarizer | None
-    git_strategy: VersionedStore
+    git_strategy: GitWriteStrategy
     on_write: WriteCallback | None
     git_pull_interval_s: int
 
@@ -244,6 +246,42 @@ class VaultInstances:
             close = getattr(resource, "close", None)
             if close is not None:
                 close()
+
+
+def _embedding_provider_settings(
+    embeddings: EmbeddingsConfig,
+) -> EmbeddingProviderSettings:
+    """Map the embeddings section onto the library's provider settings."""
+    from markdown_vault_core import EmbeddingProviderSettings
+
+    return EmbeddingProviderSettings(
+        provider=embeddings.provider,
+        ollama_host=embeddings.ollama_host,
+        ollama_model=embeddings.ollama_model,
+        ollama_cpu_only=embeddings.ollama_cpu_only,
+        openai_api_key=embeddings.openai_api_key,
+        openai_base_url=embeddings.openai_base_url,
+        openai_model=embeddings.openai_embedding_model,
+        voyage_api_key=embeddings.voyage_api_key,
+        voyage_model=embeddings.voyage_model,
+        fastembed_model=embeddings.fastembed_model,
+        fastembed_cache_dir=embeddings.fastembed_cache_dir,
+        timeout=embeddings.embed_timeout_s,
+    )
+
+
+def _summarizer_settings(summarize: SummarizeConfig) -> SummarizerSettings:
+    """Map the summarize section onto the library's summarizer settings."""
+    from markdown_vault_core import SummarizerSettings
+
+    return SummarizerSettings(
+        provider=summarize.provider,
+        openai_api_key=summarize.openai_api_key,
+        openai_base_url=summarize.openai_base_url,
+        openai_model=summarize.openai_model,
+        max_tokens=summarize.max_tokens,
+        timeout=summarize.timeout,
+    )
 
 
 def _resolve_embedding_provider(config: ProjectConfig) -> EmbeddingProvider | None:
@@ -278,9 +316,9 @@ def _resolve_embedding_provider(config: ProjectConfig) -> EmbeddingProvider | No
             return None
         return _load_provider_or_keyword_only(config, explicit_provider)
     try:
-        from markdown_vault_mcp import providers as _providers
+        from markdown_vault_core import get_embedding_provider
 
-        return _providers.get_embedding_provider(config)
+        return get_embedding_provider(_embedding_provider_settings(config.embeddings))
     except (ImportError, RuntimeError) as exc:
         if explicit_provider:
             # The operator explicitly chose a backend; a load failure is
@@ -315,9 +353,9 @@ def _load_provider_or_keyword_only(
         The provider, or ``None`` when it fails to load.
     """
     try:
-        from markdown_vault_mcp import providers as _providers
+        from markdown_vault_core import get_embedding_provider
 
-        return _providers.get_embedding_provider(config)
+        return get_embedding_provider(_embedding_provider_settings(config.embeddings))
     # Broad by design: provider constructors raise heterogeneous types (an
     # unknown name, a missing extra, an unsupported model, a failed model
     # download), and any of them must leave the server starting (#1708).
@@ -352,9 +390,9 @@ def _resolve_summarizer(config: ProjectConfig) -> Summarizer | None:
         return None
     explicit_summarizer = (config.summarize.provider or "").strip()
     try:
-        from markdown_vault_mcp import summarizer as _summarizer
+        from markdown_vault_core import get_summarizer
 
-        return _summarizer.get_summarizer(config)
+        return get_summarizer(_summarizer_settings(config.summarize))
     except (ImportError, RuntimeError) as exc:
         if explicit_summarizer:
             raise ConfigurationError(
@@ -370,7 +408,7 @@ def _resolve_summarizer(config: ProjectConfig) -> Summarizer | None:
         return None
 
 
-def _resolve_git(config: ProjectConfig) -> tuple[VersionedStore, int]:
+def _resolve_git(config: ProjectConfig) -> tuple[GitWriteStrategy, int]:
     """Build the vault's store for the configured mode, with the pull interval.
 
     A synchronising vault pulls and pushes: managed mode (a repository URL),
@@ -423,7 +461,7 @@ def to_vault_instances(config: ProjectConfig) -> VaultInstances:
     """
     provider = _resolve_embedding_provider(config)
     summarizer = _resolve_summarizer(config)
-    # Register the OIDC claim keys with the identity layer, which resolves
+    # Register the OIDC claim keys with ``_token_identity``, which resolves
     # them at the MCP tool edge into a Principal (#1160) — the strategy's own
     # dispatcher thread has no request token (#1218). Done here rather than
     # inside the git-strategy builder so the identity and versioning seams
@@ -443,13 +481,95 @@ def to_vault_instances(config: ProjectConfig) -> VaultInstances:
     )
 
 
+def settings_from_config(
+    config: ProjectConfig, *, embedding_context_length: int | None = None
+) -> VaultSettings:
+    """Map a served :class:`ProjectConfig` onto the library's vault settings.
+
+    Maps server configuration names onto library setting names
+    (``searchable_frontmatter`` → ``searchable_frontmatter_fields``,
+    ``default_mode`` → ``default_search_mode``) and the weight-map
+    tuple → dict conversions (#639).  The git pull interval resolves the
+    same way :func:`_resolve_git` does: ``config.git.pull_interval_s`` only
+    when the vault synchronises (``GitConfig.synchronises``), else ``0``.
+
+    Args:
+        config: The served project configuration.
+        embedding_context_length: Token context length of the resolved
+            embedding provider, used to derive ``max_chunk_chars``
+            (``None`` — no provider — falls back to the bounded ceiling).
+            Prefer :func:`to_vault_settings`, which resolves the provider and
+            threads this automatically.
+
+    Returns:
+        The mapped :class:`VaultSettings`.
+    """
+    git = config.git
+    return VaultSettings(
+        index_path=config.indexing.index_path,
+        embeddings_path=config.indexing.embeddings_path,
+        embedding_store=config.indexing.embedding_store,
+        embedding_search=config.indexing.embedding_search,
+        embedding_search_workspace_bytes=(
+            config.indexing.embedding_search_workspace_mb << 20
+        ),
+        embedding_postgres_dsn=config.indexing.embedding_postgres_dsn,
+        embedding_postgres_schema=config.indexing.embedding_postgres_schema,
+        embedding_postgres_pool_size=config.indexing.embedding_postgres_pool_size,
+        embedding_postgres_statement_timeout_s=(
+            config.indexing.embedding_postgres_statement_timeout_s
+        ),
+        read_only=config.read_only,
+        write_protect_existing=config.write_protect_existing,
+        state_path=config.indexing.state_path,
+        indexed_frontmatter_fields=config.indexing.indexed_frontmatter_fields,
+        required_frontmatter=config.indexing.required_frontmatter,
+        # Only a synchronising vault runs the pull loop, whatever the
+        # (defaulted) configured interval says.
+        git_pull_interval_s=git.pull_interval_s if git.synchronises else 0,
+        exclude_patterns=config.indexing.exclude_patterns,
+        no_access_patterns=config.no_access,
+        attachment_extensions=config.content.attachment_extensions,
+        max_note_read_bytes=config.content.max_note_read_bytes,
+        chunks_per_file=config.search.chunks_per_file,
+        snippet_words=config.search.snippet_words,
+        length_downweight_alpha=config.search.length_downweight_alpha,
+        default_search_mode=config.search.default_mode,
+        max_chunk_words=config.search.max_chunk_words,
+        max_chunk_chars=derive_max_chunk_chars(
+            context_length=embedding_context_length,
+            override=config.search.max_chunk_chars_override,
+        ),
+        max_chunk_chars_override=config.search.max_chunk_chars_override,
+        chunk_overlap_words=config.search.chunk_overlap_words,
+        summarize_max_notes=config.summarize.max_notes,
+        summarize_max_input_chars=config.summarize.max_input_chars,
+        title_field=config.indexing.title_field,
+        searchable_frontmatter_fields=config.indexing.searchable_frontmatter,
+        embed_context=config.embeddings.embed_context,
+        # EmbeddingsConfig refused any other value when it was built.
+        embed_input=cast("EmbedInput | None", config.embeddings.embed_input),
+        embedding_batch_size=config.embeddings.embedding_batch_size,
+        # Weight maps are stored as frozen sorted tuples on the config
+        # (#639); the Vault API takes plain dicts.
+        folder_weights=config.search.folder_weight_map,
+        fts_weights=config.search.fts_weight_map,
+        conventions_file=config.content.conventions_file,
+        templates_folder=config.content.templates_folder,
+        okf_mode=config.content.okf_mode,
+        okf_write=config.content.okf_write,
+        okf_maintain_index=config.content.okf_maintain_index,
+        okf_maintain_log=config.content.okf_maintain_log,
+        okf_generated_indexes=config.content.okf_generated_indexes,
+    )
+
+
 def to_vault_settings(
     config: ProjectConfig, *, instances: VaultInstances | None = None
 ) -> VaultSettings:
     """Map config onto :class:`VaultSettings` for settings-first construction.
 
-    Thin composition over
-    :meth:`~markdown_vault_mcp.config_sections.vault_settings.VaultSettings.from_project_config`
+    Thin composition over :func:`settings_from_config`
     that threads the resolved embedding provider's token context into the
     ``max_chunk_chars`` derivation (a token-dense chunk that fits
     ``max_chunk_words`` can still exceed the model context; a positive
@@ -471,7 +591,7 @@ def to_vault_settings(
     if instances is None:
         instances = to_vault_instances(config)
     provider = instances.embedding_provider
-    return VaultSettings.from_project_config(
+    return settings_from_config(
         config,
         embedding_context_length=(
             provider.context_length if provider is not None else None
@@ -577,7 +697,7 @@ def resolve_conventions_file(raw: str | None) -> str | None:
     """
     cleaned = (raw or "").strip()
     if not cleaned:
-        return DEFAULT_CONVENTIONS_FILE
+        return VaultSettings.conventions_file
     if cleaned.lower() == "none":
         return None
     return cleaned

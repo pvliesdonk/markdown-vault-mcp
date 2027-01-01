@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.exceptions import StoreUnavailableError
-from markdown_vault_mcp.stores._quarantine import move_aside
-from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
-from markdown_vault_mcp.stores.sqlite_vectors import SqliteVectorBackend
+from markdown_vault_core.exceptions import StoreUnavailableError
+from markdown_vault_core.stores._quarantine import move_aside
+from markdown_vault_core.stores.numpy_sidecar import NumpySidecarBackend
+from markdown_vault_core.stores.sqlite_vectors import SqliteVectorBackend
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -179,7 +179,7 @@ def test_an_undo_that_fails_is_logged_and_still_unavailable(
 def test_a_refused_stat_is_unavailable(
     absent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from markdown_vault_mcp.stores import _quarantine
+    from markdown_vault_core.stores import _quarantine
 
     def refused(_path: Path) -> bool:
         raise PermissionError("refused")

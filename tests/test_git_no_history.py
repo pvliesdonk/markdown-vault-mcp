@@ -10,15 +10,15 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.exceptions import (
+from markdown_vault_core.exceptions import (
     ConfigurationError,
     InvalidRequestError,
     NoHistoryError,
 )
-from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy, query
-from markdown_vault_mcp.git import _engines as engines_module
-from markdown_vault_mcp.git._cli_engine import GitCliEngine
-from markdown_vault_mcp.git._engine import (
+from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy, query
+from markdown_vault_core.git import _engines as engines_module
+from markdown_vault_core.git._cli_engine import GitCliEngine
+from markdown_vault_core.git._engine import (
     Accepted,
     Comparison,
     EngineRefusal,
@@ -27,11 +27,11 @@ from markdown_vault_mcp.git._engine import (
     Signatory,
     Window,
 )
-from markdown_vault_mcp.git._engines import GIT_COMMAND_LINE
-from markdown_vault_mcp.git._no_history import NO_HISTORY, NoHistory
-from markdown_vault_mcp.git.bootstrap import RepoBootstrap
-from markdown_vault_mcp.git.submodules import SubmoduleGuard, history_through
-from markdown_vault_mcp.git.types import (
+from markdown_vault_core.git._engines import GIT_COMMAND_LINE
+from markdown_vault_core.git._no_history import NO_HISTORY, NoHistory
+from markdown_vault_core.git.bootstrap import RepoBootstrap
+from markdown_vault_core.git.submodules import SubmoduleGuard, history_through
+from markdown_vault_core.git.types import (
     PULL_OUTCOME_NO_HISTORY,
     PULL_OUTCOME_PULL_DISABLED,
     PUSH_OUTCOME_NO_HISTORY,
@@ -39,12 +39,13 @@ from markdown_vault_mcp.git.types import (
     PushResult,
     RevisionQuery,
 )
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core.vault import Vault
+from tests.fixtures.logging import own_logs_at
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from markdown_vault_mcp.git._engine import Engine
+    from markdown_vault_core.git._engine import Engine
 
 _NOT_GIT_BACKED = (
     "Reading a note at a revision needs a vault that keeps a history; "
@@ -346,13 +347,13 @@ class TestTheStorePolicy:
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         note = absent_dir / "a.md"
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_core.git"):
             strategy(note, "", "write", written_bytes=b"a")
             strategy.on_write_batch([(note, "write", None, None)], "write")
             strategy.flush()
         assert [(r.name, r.levelname, r.getMessage()) for r in caplog.records] == [
             (
-                "markdown_vault_mcp.git.strategy",
+                "markdown_vault_core.git.strategy",
                 "DEBUG",
                 f"git_repo_not_found path={note}",
             )
@@ -367,7 +368,7 @@ class TestTheStorePolicy:
         absent_dir: Path,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_core.git"):
             strategy.validate_startup(absent_dir)
             assert strategy.sync_once(absent_dir) is False
             assert strategy.sync_once(absent_dir, timer_driven=True) is False
@@ -424,7 +425,7 @@ class TestTheForcedSyncAndTheHeadRead:
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         with (
-            caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"),
+            own_logs_at(caplog, logging.DEBUG),
             pytest.raises(NoHistoryError) as head,
         ):
             strategy.current_revision(absent_dir)
@@ -442,7 +443,7 @@ class TestTheForcedSyncAndTheHeadRead:
     ) -> None:
         vault = Vault(source_dir=tmp_path, git_strategy=strategy)
         try:
-            with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+            with own_logs_at(caplog, logging.DEBUG):
                 assert vault.current_revision() is None
                 assert vault.reconcile_index_with_revision(source="test") == "current"
             assert [r.getMessage() for r in caplog.records] == []
@@ -463,7 +464,7 @@ class TestTheForcedSyncAndTheHeadRead:
         monkeypatch.setattr(strategy, "current_revision", unreadable)
         vault = Vault(source_dir=tmp_path, git_strategy=strategy)
         try:
-            with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.vault"):
+            with caplog.at_level(logging.DEBUG, logger="markdown_vault_core.vault"):
                 assert vault.current_revision() is None
             assert [r.getMessage() for r in caplog.records] == [
                 f"git_head_unreadable path={tmp_path}"
@@ -479,7 +480,7 @@ class TestTheForcedSyncAndTheHeadRead:
         caplog: pytest.LogCaptureFixture,
         dry_run: bool,
     ) -> None:
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+        with own_logs_at(caplog, logging.DEBUG):
             pulled = strategy.force_pull(dry_run=dry_run)
         assert pulled == PullResult(
             applied=False,
@@ -499,7 +500,7 @@ class TestTheForcedSyncAndTheHeadRead:
         caplog: pytest.LogCaptureFixture,
         dry_run: bool,
     ) -> None:
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+        with own_logs_at(caplog, logging.DEBUG):
             pushed = strategy.force_push(dry_run=dry_run)
         assert pushed == PushResult(
             applied=False,
@@ -543,7 +544,7 @@ class TestThePushSchedulerAndStoredContent:
         scheduler._has_unpushed = lambda root: bool(pushed.append(root)) or True
         strategy._git_lfs = True
         strategy.validate_startup(absent_dir)
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+        with own_logs_at(caplog, logging.DEBUG):
             scheduler.schedule_push()
             scheduler.do_push()
             scheduler.do_push_safe(retry=True)
@@ -583,7 +584,7 @@ class TestTheNestingGuard:
         monkeypatch.setattr(engines_module, "_find_git_root", lambda _path: None)
         (tmp_path / "deep" / ".git").mkdir(parents=True)
         guard = SubmoduleGuard(tmp_path)
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_core.git"):
             assert guard.submodule_of(tmp_path / "deep" / "x.md") is None
             assert guard.submodule_of(tmp_path) is None
             guard.refuse(tmp_path / "deep", "path", "deep")
@@ -612,7 +613,7 @@ def test_a_query_on_a_vault_in_no_repository_writes_no_credentials(
     absent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """History, diff and breadcrumb queries create no credentials helper there."""
-    from markdown_vault_mcp.git import query
+    from markdown_vault_core.git import query
 
     def refuse(*_args: object, **_kwargs: object) -> dict[str, str]:
         raise AssertionError("credentials were built for a vault with no history")

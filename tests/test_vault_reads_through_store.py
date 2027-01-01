@@ -6,15 +6,15 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.config_sections import VaultSettings
-from markdown_vault_mcp.exceptions import ConfigurationError, StoreIncompatibleError
-from markdown_vault_mcp.managers.search import SearchManager
-from markdown_vault_mcp.stores.numpy_sidecar import (
+from markdown_vault_core.exceptions import ConfigurationError, StoreIncompatibleError
+from markdown_vault_core.managers.search import SearchManager
+from markdown_vault_core.stores.numpy_sidecar import (
     NumpySidecarBackend,
     NumpySidecarStore,
 )
-from markdown_vault_mcp.types import EmbeddingIdentity
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_core.types import EmbeddingIdentity
+from markdown_vault_core.vault import Vault
+from markdown_vault_core.vault_settings import VaultSettings
 from tests.fixtures.embedding_provider import MockEmbeddingProvider, UnreachableProvider
 
 if TYPE_CHECKING:

@@ -18,9 +18,8 @@ import pytest
 from fastmcp import Client
 from mcp.shared.exceptions import MCPError
 
-from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.exceptions import DocumentNotFoundError
-from markdown_vault_mcp.types import (
+from markdown_vault_core.exceptions import DocumentNotFoundError
+from markdown_vault_core.types import (
     GroupedResult,
     NoteInfo,
     SectionHit,
@@ -29,6 +28,7 @@ from markdown_vault_mcp.types import (
     TocEntry,
     VaultStats,
 )
+from markdown_vault_mcp.config import ProjectConfig
 from tests.conftest import _meta_stale, wait_for_mcp_writer_drain
 from tests.server_factory import make_server
 
@@ -46,7 +46,8 @@ _HIT = GroupedResult(
 _HEADINGS = [TocEntry("A", 1), TocEntry("Part", 2)]
 _SUBTREE = SubtreeToc("n", [SubtreeNote("n/a.md", "A", _HEADINGS, 3)], truncated=True)
 
-_CAPABILITIES = {"stamp": {"configured": True, "effective": False}, "verify": {}}
+_CAPABILITIES = {"stamp": {"configured": True, "effective": False}}
+_VERIFY = {"configured": True, "effective": False, "reason": "read_only"}
 _CONFIG = ProjectConfig(
     source_dir=Path("/vault"),
     read_only=True,
@@ -90,9 +91,9 @@ def _prepare(stub_tools: StubTools) -> None:
     for asked, answer, _ in _RESOURCES.values():
         getattr(reader, asked[0]).return_value = answer
     reader.list_tags.side_effect = _TAGS.__getitem__
-    stub_tools.vault.conventions.list_folders.return_value = ["", "n"]
+    stub_tools.vault.list_convention_folders.return_value = ["", "n"]
     stub_tools.vault.exclude_patterns = ["*.tmp"]
-    state = stub_tools.vault.okf.state.return_value
+    state = stub_tools.vault.okf_state.return_value
     state.mode, state.active, state.declared_version = "auto", True, "0.3"
     stub_tools.vault.okf_capabilities.return_value = _CAPABILITIES
     stub_tools.service.config = _CONFIG
@@ -144,11 +145,11 @@ async def test_the_settings_come_with_what_is_in_force(stub_tools: StubTools) ->
         "okf_declared_version": "0.3",
         "okf_write_configured": True,
         "okf_write_effective": False,
-        "okf_capabilities": _CAPABILITIES,
+        "okf_capabilities": {**_CAPABILITIES, "verify": _VERIFY},
         "semantic_search_available": True,
         "attachment_extensions": ["png"],
     }
-    state = stub_tools.vault.okf.state.return_value
+    state = stub_tools.vault.okf_state.return_value
     assert stub_tools.vault.okf_capabilities.mock_calls == [call(state)]
 
 

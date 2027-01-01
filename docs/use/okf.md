@@ -40,7 +40,7 @@ Check the current state through the `config://vault` resource. `okf_active` repo
 
 ### Checking what is in effect
 
-`config://vault` reports each OKF capability under `okf_capabilities`, and the `stats` tool reports the same object as `okf.capabilities`, as does `markdown-vault-mcp stats --json`. All three come from the same builder, so they report the same thing. The `okf` section of `stats` is present even when read semantics are off; it then carries the capabilities and nothing else. For a writable vault that grants stamping and index upkeep but designates no listing, and declares no `okf_version`:
+`config://vault` reports each OKF capability under `okf_capabilities`, and the `stats` tool reports the same object as `okf.capabilities`, as does `markdown-vault-mcp stats --json`. All three take the report from one place, so they always agree. The `okf` section of `stats` is present even when read semantics are off; it then carries the capabilities and nothing else. For a writable vault that grants stamping and index upkeep but designates no listing, and declares no `okf_version`:
 
 ```json
 {
@@ -280,6 +280,8 @@ One subtlety is worth understanding before you rely on the `human-reviewed` tier
 
 **Upgrading bearer-based review clients:** deployments that used `trust-auth` with a static or mapped bearer token must switch `MARKDOWN_VAULT_MCP_OKF_VERIFY` to `elicit` and use a client that presents the confirmation to a person. Existing provenance and verification entries are not rewritten.
 
+A Python program records a review with [`okf_record_review`](../reference/api/facets.md#recording-a-human-review), and has to ask the person itself.
+
 The verification mode controls how this tool records a review claim. The `human-reviewed` tier itself only reports a `human:` prefix in supplied metadata, which can also arrive from other editors or imports. It does not prove that a person reviewed the note or that its content is correct.
 
 A `verified` entry records a review claim without identifying the reviewed snapshot. This server keeps it when its own write path changes the note and moves `generated.at`, so the entry stays as history but no longer counts toward the tier. A change that arrives another way (a teammate's editor, a git pull, a script) moves neither field. Applicability to current content remains unknown, and `review_applicability` reports it as `unknown`. Review timestamps do not establish applicability. Neither do `generated.at`, missing history or changed bytes. The trust tier does compare them: a review older than `generated.at` is not current and no longer promotes the tier. The presentation layer leaves write behavior unchanged. Snapshot-bound reviews and change-history assessment remain separate work.
@@ -355,7 +357,8 @@ stamp is added. On systems that enforce Unix file modes, only the account
 that ran the command can read the recovery file. It is not indexed as a note.
 In a Git-backed vault both files are committed like any other write. Keep the
 recovery file until you have checked the result. The same preview and apply
-are available to library callers as `Vault.writer.okf_preview_log_repair` and
+are [available to library callers](../reference/api/facets.md#repairing-an-okf-log)
+as `Vault.writer.okf_preview_log_repair` and
 `Vault.writer.okf_apply_log_repair`. Both return a frozen dataclass. In 8.x
 they returned `pydantic` models: replace `result.model_dump()` with
 `dataclasses.asdict(result)`.

@@ -38,9 +38,9 @@ def shut(tmp_path: Path) -> Iterator[Path]:
 @pytest.mark.medium
 def test_vector_slot_refuses_instead_of_cold_building(shut: Path) -> None:
     """A cold build here would later overwrite the real store (#819)."""
-    from markdown_vault_mcp.exceptions import StoreUnavailableError
-    from markdown_vault_mcp.managers._vector_slot import VectorStoreSlot
-    from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
+    from markdown_vault_core.exceptions import StoreUnavailableError
+    from markdown_vault_core.managers._vector_slot import VectorStoreSlot
+    from markdown_vault_core.stores.numpy_sidecar import NumpySidecarBackend
     from tests.fixtures.embedding_provider import MockEmbeddingProvider
 
     rebuild = MagicMock()
@@ -58,7 +58,7 @@ def test_vector_slot_refuses_instead_of_cold_building(shut: Path) -> None:
 
 @pytest.mark.medium
 def test_okf_audit_of_an_unstatable_vault_is_a_fault(shut: Path) -> None:
-    from markdown_vault_mcp.okf import audit_bundle
+    from markdown_vault_core.okf import audit_bundle
 
     with pytest.raises(PermissionError):
         audit_bundle(shut / "inner")
@@ -66,7 +66,7 @@ def test_okf_audit_of_an_unstatable_vault_is_a_fault(shut: Path) -> None:
 
 @pytest.mark.medium
 def test_conventions_listing_of_an_unreadable_vault_is_a_fault(shut: Path) -> None:
-    from markdown_vault_mcp.conventions import ConventionsResolver
+    from markdown_vault_core.conventions import ConventionsResolver
 
     with pytest.raises(PermissionError):
         ConventionsResolver(shut / "inner", filename="_conventions.md").list_folders()
@@ -107,8 +107,8 @@ def test_unfinished_operation_check_that_cannot_stat_is_a_refusal(
     """Cannot tell is never "no rebase": nothing is recorded or integrated."""
     import subprocess
 
-    from markdown_vault_mcp.git import _cli_engine
-    from markdown_vault_mcp.git._engine import EngineRefusal
+    from markdown_vault_core.git import _cli_engine
+    from markdown_vault_core.git._engine import EngineRefusal
 
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
 
