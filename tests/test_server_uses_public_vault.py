@@ -10,8 +10,7 @@ escapes it.
 
 The other reports each import from the library that is not a supported name
 taken from the package itself, and each keyword argument the library does not
-support. ``NOT_YET_SUPPORTED`` lists what the server still uses; nothing may be
-added to it.
+support. There are no exceptions: what the server needs, the library supports.
 """
 
 from __future__ import annotations
@@ -102,16 +101,6 @@ def test_other_code_is_left_alone(source: str) -> None:
 
 _LIBRARY = markdown_vault_core.__name__
 
-#: What the server still uses without support, until #2020 is finished. Each
-#: entry leaves when the server stops using it or the library supports it.
-NOT_YET_SUPPORTED = frozenset(
-    [
-        "markdown_vault_core.git.interfaces.VersionedStore",
-        "markdown_vault_core.providers.EmbeddingProvider",
-        "markdown_vault_core.summarizer.Summarizer",
-    ]
-)
-
 
 def _unsupported_uses(source: str) -> set[str]:
     """Return what *source* uses of the library beyond its supported names."""
@@ -147,14 +136,14 @@ def _names_a_module(value: object) -> bool:
 
 @pytest.mark.medium  # parses every module of the package
 def test_the_server_uses_only_supported_names_of_the_library() -> None:
-    used = {
-        name: path.relative_to(ROOT).as_posix()
+    used = [
+        f"{path.relative_to(ROOT).as_posix()}: {name}"
         for path in sorted(ROOT.rglob("*.py"))
-        for name in _unsupported_uses(path.read_text(encoding="utf-8"))
-    }
-    added = {name: path for name, path in used.items() if name not in NOT_YET_SUPPORTED}
-    assert not added, "import a supported name from markdown_vault_core instead"
-    assert not NOT_YET_SUPPORTED - used.keys(), "no longer used: remove the entry"
+        for name in sorted(_unsupported_uses(path.read_text(encoding="utf-8")))
+    ]
+    assert not used, "\n".join(
+        ["use a supported name from markdown_vault_core instead:", *used]
+    )
 
 
 @pytest.mark.small

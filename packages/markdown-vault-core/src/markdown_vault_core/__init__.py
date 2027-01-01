@@ -116,6 +116,7 @@ if TYPE_CHECKING:
         build_okf_bundle,
     )
     from markdown_vault_core.providers import (
+        EmbeddingProvider,
         EmbeddingProviderSettings,
         FastEmbedProvider,
         OllamaProvider,
@@ -142,6 +143,7 @@ if TYPE_CHECKING:
     )
     from markdown_vault_core.scanner import split_note
     from markdown_vault_core.summarizer import (
+        Summarizer,
         SummarizerSettings,
         get_summarizer,
     )
@@ -235,6 +237,7 @@ __all__ = [
     "EmbeddingImportRefusal",
     "EmbeddingImportRefused",
     "EmbeddingImportReport",
+    "EmbeddingProvider",
     "EmbeddingProviderSettings",
     "EmbeddingSource",
     "EmbeddingSourceKind",
@@ -335,6 +338,7 @@ __all__ = [
     "SubtreeToc",
     "SummarizeFacet",
     "SummarizeTimeoutError",
+    "Summarizer",
     "SummarizerSettings",
     "SummaryResult",
     "SummarySkip",
@@ -392,6 +396,7 @@ _DEFINED_IN = {
     "EmbeddingImportRefusal": _EMBEDDING_IMPORT,
     "EmbeddingImportRefused": _EMBEDDING_IMPORT,
     "EmbeddingImportReport": _EMBEDDING_IMPORT,
+    "EmbeddingProvider": "providers",
     "EmbeddingProviderSettings": "providers",
     "EmbeddingSource": _EMBEDDING_IMPORT,
     "EmbeddingSourceKind": _EMBEDDING_IMPORT,
@@ -492,6 +497,7 @@ _DEFINED_IN = {
     "SubtreeToc": "types",
     "SummarizeFacet": "facets",
     "SummarizeTimeoutError": "exceptions",
+    "Summarizer": "summarizer",
     "SummarizerSettings": "summarizer",
     "SummaryResult": "types",
     "SummarySkip": "types",

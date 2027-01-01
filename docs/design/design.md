@@ -4575,7 +4575,11 @@ has the same imports under `TYPE_CHECKING`.
 What stays off the list:
 
 - the backend protocols, and types that only those protocols exchange, such as
-  `ParsedNote` (#2011);
+  `ParsedNote` (#2011). `EmbeddingProvider` and `Summarizer` are on the list as
+  names only, with no member promised, because `get_embedding_provider` and
+  `get_summarizer` return them and a typed caller has to name what it holds
+  (the account holder, 1 January 2027, on #2020). `ONLY_MEMBERS` in
+  `tests/fixtures/library_surface.py` records it;
 - the members that hand out or take an internal object, such as
   `GitWriteSettings.engines`.
   `UNSUPPORTED_MEMBERS` in `tests/fixtures/library_surface.py` names each with
@@ -8626,7 +8630,7 @@ it declares them.
 That closes the three seams #1308 named: the push is an operation of the
 engine, the setting below chooses the engine, and batching is on the protocol.
 
-Config assembly returns `VersionedStore` through `_build_git_strategy`, the
+Config assembly returns a `GitWriteStrategy` through `_build_git_strategy`, the
 single construction point of the store. The engine inside the store has a
 single construction point of its own, the engine builder described below
 (#2749). `GitWriteSettings.version_control` names the builder, and the server
@@ -9061,8 +9065,7 @@ server code reads a private attribute of the vault. It knows a vault by the
 name of the variable, so one bound to another name escapes it.
 The same test fails when the server imports anything from the library but a
 supported name, taken from `markdown_vault_core` itself, or uses a member the
-library does not support (#2020). Its `NOT_YET_SUPPORTED` list holds what the
-server still uses; entries only leave it.
+library does not support (#2020). It has no list of exceptions.
 
 For private repos, HTTPS token auth uses:
 

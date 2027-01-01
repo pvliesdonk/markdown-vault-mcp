@@ -97,6 +97,7 @@ EmbeddingImportReport.published: bool
 EmbeddingImportReport.refused_rows: int
 EmbeddingImportReport.reused: int
 EmbeddingImportReport.source: str
+EmbeddingProvider(ABC)
 EmbeddingProviderSettings
 EmbeddingProviderSettings.fastembed_cache_dir: str | None = None
 EmbeddingProviderSettings.fastembed_model: str = 'BAAI/bge-small-en-v1.5'
@@ -587,6 +588,7 @@ SubtreeToc.truncated: bool
 SummarizeFacet
 SummarizeFacet.summarize(paths: list[str], *, focus: str | None = None, mode: str = 'synthesis', max_notes: int | None = None) -> SummaryResult
 SummarizeTimeoutError(InvalidRequestError, RuntimeError)
+Summarizer(ABC)
 SummarizerSettings
 SummarizerSettings.max_tokens: int = 8192
 SummarizerSettings.names_backend() -> bool

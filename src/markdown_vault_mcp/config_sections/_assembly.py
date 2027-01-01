@@ -30,15 +30,15 @@ from markdown_vault_mcp._token_identity import (
 
 if TYPE_CHECKING:
     from markdown_vault_core import (
+        EmbeddingProvider,
         EmbeddingProviderSettings,
         EmbedInput,
+        GitWriteStrategy,
+        Summarizer,
         SummarizerSettings,
         VersionControl,
         WriteCallback,
     )
-    from markdown_vault_core.git.interfaces import VersionedStore
-    from markdown_vault_core.providers import EmbeddingProvider
-    from markdown_vault_core.summarizer import Summarizer
     from markdown_vault_mcp.config import ProjectConfig
     from markdown_vault_mcp.config_sections.embeddings import EmbeddingsConfig
     from markdown_vault_mcp.config_sections.summarize import SummarizeConfig
@@ -166,7 +166,7 @@ def _build_git_strategy(
     managed: bool,
     enable_sync: bool,
     repo_url: str | None = None,
-) -> VersionedStore:
+) -> GitWriteStrategy:
     """Build a GitWriteStrategy with the kwargs shared across the git modes.
 
     ``enable_sync`` toggles both pull and push together — every call site enables
@@ -224,7 +224,7 @@ class VaultInstances:
 
     embedding_provider: EmbeddingProvider | None
     summarizer: Summarizer | None
-    git_strategy: VersionedStore
+    git_strategy: GitWriteStrategy
     on_write: WriteCallback | None
     git_pull_interval_s: int
 
@@ -408,7 +408,7 @@ def _resolve_summarizer(config: ProjectConfig) -> Summarizer | None:
         return None
 
 
-def _resolve_git(config: ProjectConfig) -> tuple[VersionedStore, int]:
+def _resolve_git(config: ProjectConfig) -> tuple[GitWriteStrategy, int]:
     """Build the vault's store for the configured mode, with the pull interval.
 
     A synchronising vault pulls and pushes: managed mode (a repository URL),
