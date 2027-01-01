@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, TypeAlias
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, TypeAlias, get_args
 
 if TYPE_CHECKING:
     from markdown_vault_core._identity import Principal
@@ -28,6 +28,15 @@ SKIP_CATEGORIES: frozenset[str] = frozenset(
 #: its ``search_type``.
 SEARCH_MODES: tuple[str, ...] = ("keyword", "semantic", "hybrid")
 
+#: The values :attr:`~markdown_vault_core.VaultSettings.default_search_mode`
+#: takes.
+DefaultSearchMode = Literal["auto", "keyword", "semantic", "hybrid"]
+
+#: The columns a keyword search ranks on: the keys
+#: :attr:`~markdown_vault_core.VaultSettings.fts_weights` takes. In the order
+#: of the keyword index's columns, which is the order of bm25()'s arguments.
+SearchColumn = Literal["path", "title", "folder", "heading", "content", "summary"]
+
 #: Values accepted for a vault's *configured* default mode: the dispatchable
 #: modes plus ``"auto"``, which resolves per-vault at search time rather than
 #: naming a channel. Shared so the configuration boundary
@@ -35,17 +44,10 @@ SEARCH_MODES: tuple[str, ...] = ("keyword", "semantic", "hybrid")
 #: constructor boundary (``SearchManager``) accept exactly the same set — the
 #: env route validated while the library route did not, and an unrecognised
 #: value reached the dispatch's final branch and ran hybrid silently (#1205).
-DEFAULT_SEARCH_MODES: tuple[str, ...] = ("auto", *SEARCH_MODES)
+DEFAULT_SEARCH_MODES: tuple[str, ...] = get_args(DefaultSearchMode)
 
 #: notes_fts column order is the bm25() argument order.
-FTS_COLUMNS: tuple[str, ...] = (
-    "path",
-    "title",
-    "folder",
-    "heading",
-    "content",
-    "summary",
-)
+FTS_COLUMNS: tuple[str, ...] = get_args(SearchColumn)
 
 
 @dataclass(frozen=True)

@@ -59,6 +59,7 @@ ContentEntry.path: str
 ContentEntry.size: int | None
 ContentEntry.version: RevisionToken | None = None
 ContentKind = 'note' | 'attachment'
+DefaultSearchMode = 'auto' | 'keyword' | 'semantic' | 'hybrid'
 DeleteResult
 DeleteResult.path: str
 DocumentExistsError(MarkdownMCPError)
@@ -521,6 +522,7 @@ RevisionDiff.message: str
 RevisionDiff.revision: str
 RevisionDiff.timestamp: str
 RevisionToken = str
+SearchColumn = 'path' | 'title' | 'folder' | 'heading' | 'content' | 'summary'
 SearchResult
 SearchResult.content: str
 SearchResult.folder: str
@@ -630,6 +632,7 @@ VaultSettings.chunk_overlap_words: int = 0
 VaultSettings.chunks_per_file: int = 2
 VaultSettings.conventions_file: str | None = '.conventions.md'
 VaultSettings.default_search_mode: str = 'auto'
+VaultSettings.effective_embedding_search() -> str
 VaultSettings.effective_embeddings_path() -> Path | None
 VaultSettings.effective_exclude_patterns() -> Sequence[str] | None
 VaultSettings.effective_indexed_fields() -> list[str]

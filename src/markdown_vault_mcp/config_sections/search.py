@@ -4,18 +4,17 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import get_args
 
-from markdown_vault_core import ConfigurationError
-from markdown_vault_core.types import DEFAULT_SEARCH_MODES
-from markdown_vault_core.types import FTS_COLUMNS as _FTS_COLUMNS
+from markdown_vault_core import ConfigurationError, DefaultSearchMode, SearchColumn
 
 # Type accepted for the weight-map fields: a mapping (e.g. from
 # parse_weight_map) or an already-frozen tuple of (key, weight) pairs.
 _WeightMap = Mapping[str, float] | Sequence[tuple[str, float]]
 
-# Modes accepted for default_mode, shared with the SearchManager constructor
-# so the two boundaries cannot drift (#1205).
-_SEARCH_MODES = frozenset(DEFAULT_SEARCH_MODES)
+# The library's own sets, so that the two boundaries cannot drift (#1205).
+_SEARCH_MODES: frozenset[str] = frozenset(get_args(DefaultSearchMode))
+_FTS_COLUMNS: tuple[str, ...] = get_args(SearchColumn)
 
 
 @dataclass(frozen=True)

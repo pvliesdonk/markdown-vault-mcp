@@ -8,7 +8,7 @@ import pytest
 
 from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_core.vault import Vault
-from markdown_vault_core.vault_settings import VaultSettings, store_default_search
+from markdown_vault_core.vault_settings import VaultSettings
 from markdown_vault_mcp.config_sections import IndexingConfig
 from tests.conftest import MockEmbeddingProvider
 
@@ -37,11 +37,19 @@ def _status(tmp_path: Path, **settings: Any) -> dict[str, Any]:
 
 @pytest.mark.small
 def test_each_store_has_its_default_search_mode() -> None:
-    assert [store_default_search(s) for s in ("numpy", "sqlite", "postgres")] == [
+    stores = ("numpy", "sqlite", "postgres")
+    settings = [VaultSettings(embedding_store=store) for store in stores]
+    assert [s.effective_embedding_search() for s in settings] == [
         "resident",
         "streamed",
         "streamed",
     ]
+
+
+@pytest.mark.small
+def test_an_explicit_search_mode_wins_over_the_store_default() -> None:
+    settings = VaultSettings(embedding_store="sqlite", embedding_search="resident")
+    assert settings.effective_embedding_search() == "resident"
 
 
 @pytest.mark.medium
@@ -86,7 +94,8 @@ def test_a_numpy_store_still_refuses_streamed_search(tmp_path: Path) -> None:
 
 @pytest.mark.small
 def test_another_store_defaults_to_resident() -> None:
-    assert store_default_search("milvus") == "resident"
+    settings = VaultSettings(embedding_store="milvus")
+    assert settings.effective_embedding_search() == "resident"
 
 
 @pytest.mark.small

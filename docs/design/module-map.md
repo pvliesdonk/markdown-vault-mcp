@@ -134,7 +134,7 @@ packages/markdown-vault-core/src/markdown_vault_core/
   summarizer.py        -- Summarizer ABC + OpenAI-compatible chat-completions backend (#915), SummarizerSettings and the factory that takes it (#3198)
   source_probe.py      -- FileSourceProbe: the file-backed SourceProbe, a stat classified by errno; present carries the content hash (#1785); FileContentEnumerator: the served notes and attachments, without vault metadata, and whether the walk was complete (#1442)
   vault.py             -- thin composition root: settings-only construction (#1225), lifecycle, wiring, facet accessors (index-write → indexing/coordinator.py); builds, owns and closes the no-history store of a vault given none (#2504)
-  vault_settings.py    -- VaultSettings: frozen Vault construction settings + pure effective_* derivations (#1158); store_default_search and the conventions filenames; knows nothing of the server's configuration (#3198)
+  vault_settings.py    -- VaultSettings: frozen Vault construction settings + pure effective_* derivations (#1158); the conventions filenames; knows nothing of the server's configuration (#3198)
   _commit_scope.py     -- CommitScope and context helpers behind Vault.group_writes: which open group a write belongs to (#1264, #3200)
   write_callback.py    -- WriteCallbackDispatcher: deferred git-commit callback worker (#599), scope-buffering (#1264), written bytes held for a callback that opted in (#2726)
 src/markdown_vault_mcp/
@@ -165,6 +165,7 @@ src/markdown_vault_mcp/
   _connection.py       -- connection_identity: protocol revision and client name/version of the current request (#2333)
   _debug.py            -- maybe_start_debugpy: DEBUG_PORT / DEBUG_WAIT remote-debugger listener (#2335)
   _env.py              -- env/env_int/env_float/parse_bool/parse_list: every {PREFIX}_{NAME} read; imports no server stack (#2275, #2016)
+  _files.py            -- is_regular_file / is_directory / path_exists by stat, read_text_utf8, decode_utf8: for the files the server reads itself, never the vault's (#2020)
   _kv_store.py         -- build_kv_store (KV_STORE_URL backend dispatch, /data/state default) and build_event_store over it (#2279)
   _tool_visibility.py  -- apply_tool_visibility / effective_tool_names / registered_tool_names: TOOLS_ALLOW / TOOLS_DENY filtering, the startup warning for an entry that names no tool with its RENAMED_TOOLS table (#2801), and the tool-name enumerations the instructions builder prunes against (#2278)
   _tool_boundary.py    -- tool_boundary / is_tool_boundary: every tool's unexpected exception becomes one logged fault ToolError (#2280)

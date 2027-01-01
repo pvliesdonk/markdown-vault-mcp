@@ -36,6 +36,7 @@ For annotations in your own code. Most name a fixed set of words.
 | Name | Where it is used |
 |---|---|
 | `ContentKind` | `ContentEntry.kind` |
+| `DefaultSearchMode` | `VaultSettings.default_search_mode` |
 | `EmbedInput` | `VaultSettings.embed_input` |
 | `EmbeddingImportRefusal` | `EmbeddingImportRefused.reason` |
 | `EmbeddingSourceKind` | `EmbeddingSource.kind` |
@@ -50,6 +51,7 @@ For annotations in your own code. Most name a fixed set of words.
 | `QueryScope` | `NoteQuery.scope` |
 | `ReconcileOutcome` | `Vault.reconcile_index_with_revision()` |
 | `RevisionToken` | `ContentEntry` |
+| `SearchColumn` | the keys of `VaultSettings.fts_weights` |
 | `SummarySkipReason` | `SummarySkip.reason` |
 | `WriteCallback` | the `on_write` of a `Vault` |
 | `WriteOperation` | the operation a `WriteCallback` is told |

@@ -2,8 +2,8 @@
 
 On Python 3.14 ``Path.is_file()`` / ``is_dir()`` / ``exists()`` answer
 ``False`` for a path the process cannot stat, so a permission problem reads as
-"not there". ``markdown_vault_core.utils.fs`` decides existence instead; this
-guard keeps new calls from creeping back in. Each allowed site is a
+"not there". ``markdown_vault_core.utils.fs`` decides existence in the
+library and ``markdown_vault_mcp._files`` in the server; this guard keeps new calls from creeping back in. Each allowed site is a
 best-effort probe whose reason is written at the call.
 """
 
@@ -92,8 +92,8 @@ def test_no_pathlib_existence_predicates_outside_the_allowlist() -> None:
         if (rel, name) not in _ALLOWED
     ]
     assert not offenders, (
-        "decide existence with markdown_vault_core.utils.fs "
-        f"(is_regular_file / is_directory / path_exists): {offenders}"
+        "decide existence with markdown_vault_core.utils.fs, or in the server "
+        f"markdown_vault_mcp._files (is_regular_file / is_directory / path_exists): {offenders}"
     )
 
 

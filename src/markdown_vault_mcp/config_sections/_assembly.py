@@ -18,13 +18,11 @@ from __future__ import annotations
 import dataclasses
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
 from markdown_vault_core import ConfigurationError, VaultSettings
-from markdown_vault_core.embed_text import check_embed_input
-from markdown_vault_core.utils.fs import is_directory
-from markdown_vault_core.vault_settings import DEFAULT_CONVENTIONS_FILE
 from markdown_vault_mcp._env import parse_bool as _parse_bool
+from markdown_vault_mcp._files import is_directory
 from markdown_vault_mcp._token_identity import (
     configure_identity_claims,
     configure_service_subjects,
@@ -33,6 +31,7 @@ from markdown_vault_mcp._token_identity import (
 if TYPE_CHECKING:
     from markdown_vault_core import (
         EmbeddingProviderSettings,
+        EmbedInput,
         SummarizerSettings,
         WriteCallback,
     )
@@ -547,10 +546,8 @@ def settings_from_config(
         title_field=config.indexing.title_field,
         searchable_frontmatter_fields=config.indexing.searchable_frontmatter,
         embed_context=config.embeddings.embed_context,
-        embed_input=check_embed_input(
-            config.embeddings.embed_input,
-            embed_context=config.embeddings.embed_context,
-        ),
+        # EmbeddingsConfig refused any other value when it was built.
+        embed_input=cast("EmbedInput | None", config.embeddings.embed_input),
         embedding_batch_size=config.embeddings.embedding_batch_size,
         # Weight maps are stored as frozen sorted tuples on the config
         # (#639); the Vault API takes plain dicts.
@@ -699,7 +696,7 @@ def resolve_conventions_file(raw: str | None) -> str | None:
     """
     cleaned = (raw or "").strip()
     if not cleaned:
-        return DEFAULT_CONVENTIONS_FILE
+        return VaultSettings.conventions_file
     if cleaned.lower() == "none":
         return None
     return cleaned

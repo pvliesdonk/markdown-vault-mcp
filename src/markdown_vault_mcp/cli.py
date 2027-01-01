@@ -469,7 +469,7 @@ def _require_index_file(index_path: Path) -> None:
     Raises:
         typer.Exit: With code 1 when no file is at the path.
     """
-    from markdown_vault_core.utils.fs import path_exists
+    from markdown_vault_mcp._files import path_exists
 
     if not path_exists(index_path):
         typer.echo(

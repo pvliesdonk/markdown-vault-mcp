@@ -64,23 +64,6 @@ def conventions_filenames(name: str | None) -> tuple[str, ...]:
     return tuple(names)
 
 
-def store_default_search(store: str) -> str:
-    """The search mode an embedding store gets when none is set (#1900).
-
-    The SQLite and PostgreSQL stores stream their vectors, so the default
-    store's memory does not grow with the vault; the numpy store, and any
-    other, holds them in memory.
-
-    Args:
-        store: The embedding store's registry name.
-
-    Returns:
-        ``"streamed"`` for ``"sqlite"`` and ``"postgres"``, ``"resident"``
-        for any other store.
-    """
-    return "streamed" if store in ("sqlite", "postgres") else "resident"
-
-
 @dataclasses.dataclass(frozen=True)
 class VaultSettings:
     """Config-derived construction settings for a :class:`~markdown_vault_core.vault.Vault`.
@@ -184,7 +167,8 @@ class VaultSettings:
         chunks_per_file: Search results kept per file before grouping.
         snippet_words: Snippet truncation length in words.
         length_downweight_alpha: Length-downweight exponent for ranking.
-        default_search_mode: Mode used when ``search`` gets no ``mode``.
+        default_search_mode: Mode used when ``search`` gets no ``mode``: one of
+            :data:`~markdown_vault_core.DefaultSearchMode`.
         max_chunk_words: Word cap for the default heading chunker.
         max_chunk_chars: Character cap for the default heading chunker.
         max_chunk_chars_override: Explicit operator char-cap override — the
@@ -217,7 +201,8 @@ class VaultSettings:
         folder_weights: Folder-prefix score multipliers applied to search
             results just before file grouping (``None`` disables).
         fts_weights: Per-column BM25 weights persisted into the FTS5 rank
-            configuration (``None`` or all-``1.0`` keeps the default).
+            configuration (``None`` or all-``1.0`` keeps the default). The keys
+            are those of :data:`~markdown_vault_core.SearchColumn`.
         conventions_file: Well-known per-folder conventions filename resolved
             by :attr:`~markdown_vault_core.vault.Vault.conventions`
             (default ``".conventions.md"``); ``None``
@@ -350,6 +335,23 @@ class VaultSettings:
                 for pattern in (name, f"**/{name}")
             ),
         ]
+
+    def effective_embedding_search(self) -> str:
+        """Return the embedding search mode, the store's own when unset (#1900).
+
+        The SQLite and PostgreSQL stores stream their vectors, so the default
+        store's memory does not grow with the vault; the numpy store, and any
+        other, holds them in memory.
+
+        Returns:
+            The explicit ``embedding_search``; else ``"streamed"`` for the
+            ``"sqlite"`` and ``"postgres"`` stores and ``"resident"`` for any
+            other.
+        """
+        if self.embedding_search:
+            return self.embedding_search
+        streams = self.embedding_store in ("sqlite", "postgres")
+        return "streamed" if streams else "resident"
 
     def effective_embeddings_path(self) -> Path | None:
         """Return the embeddings sidecar base, defaulting beside the index (#1708).

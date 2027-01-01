@@ -47,8 +47,7 @@ from markdown_vault_core.utils import (
     resolve_inside,
     validate_path,
 )
-from markdown_vault_core.utils.fs import is_directory, is_regular_file
-from markdown_vault_core.utils.text import decode_utf8
+from markdown_vault_mcp._files import decode_utf8, is_directory, is_regular_file
 from markdown_vault_mcp._transfer_contract import (
     TransferReadResult,
     TransferResourceGoneError,

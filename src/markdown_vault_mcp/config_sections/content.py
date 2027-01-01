@@ -8,8 +8,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from markdown_vault_core import ConfigurationError
-from markdown_vault_core.vault_settings import DEFAULT_CONVENTIONS_FILE
+from markdown_vault_core import ConfigurationError, VaultSettings
 
 
 @dataclass(frozen=True)
@@ -53,7 +52,7 @@ class ContentConfig:
     max_note_read_bytes: int = 262144  # 256 KB; 0 = unlimited
     templates_folder: str = "_templates"
     prompts_folder: str | None = None
-    conventions_file: str | None = DEFAULT_CONVENTIONS_FILE
+    conventions_file: str | None = VaultSettings.conventions_file
     okf_mode: str = "auto"
     okf_write: bool = False
     okf_maintain_index: bool = False

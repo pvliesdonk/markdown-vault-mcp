@@ -24,7 +24,7 @@ import ast
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from markdown_vault_core.utils.fs import is_directory
+from markdown_vault_mcp._files import is_directory
 from markdown_vault_mcp._log_grammar import parse_log_template
 
 if TYPE_CHECKING:
