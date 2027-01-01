@@ -16,9 +16,13 @@ UNSUPPORTED_MEMBERS = {
     "GitWriteSettings.engines": "choosing an engine of one's own: #2011",
 }
 
-#: Supported classes of which only some members are supported: the rest is the
-#: protocol between a vault and its store.
-ONLY_MEMBERS = {"GitWriteStrategy": frozenset({"__init__", "close", "flush"})}
+#: Supported classes of which only some members are supported, or none: the
+#: rest is the protocol between a vault and what it is given.
+ONLY_MEMBERS: dict[str, frozenset[str]] = {
+    "EmbeddingProvider": frozenset(),
+    "GitWriteStrategy": frozenset({"__init__", "close", "flush"}),
+    "Summarizer": frozenset(),
+}
 
 #: Classes a caller gets from a vault and never constructs.
 _FROM_A_VAULT = frozenset(

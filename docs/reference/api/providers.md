@@ -14,6 +14,11 @@ Using a built-in provider is supported. Writing one of your own is not yet
 ([#2011](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2011)): what
 the vault asks of an `EmbeddingProvider` can change in any release.
 
+`EmbeddingProvider` itself is supported as a name for annotations, such as on a
+function that builds a provider and hands it to a `Vault`. Its members carry no
+promise. Those of the four built-in classes do, and `get_embedding_provider()`
+always returns one of the four.
+
 ## Quick Start
 
 ```python { .fragment }
@@ -73,7 +78,9 @@ which the vector sidecar records next to the provider and model names.
 ## API Reference
 
 <!-- vale off -->
-::: markdown_vault_core.providers.EmbeddingProvider
+::: markdown_vault_core.EmbeddingProvider
+    options:
+      members: false
 
 ::: markdown_vault_core.OllamaProvider
 

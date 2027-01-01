@@ -267,7 +267,8 @@ watch a folder that holds those.
 ## SummarizeFacet
 
 Summaries of one or more notes, through `vault.summarizer`. Pass the backend
-that `get_summarizer` builds as the `summarizer` of the `Vault`.
+that `get_summarizer` builds as the `summarizer` of the `Vault`. `Summarizer` is
+its type, for annotations; its members carry no promise.
 
 <!-- vale off -->
 ::: markdown_vault_core.SummarizeFacet
@@ -275,4 +276,8 @@ that `get_summarizer` builds as the `summarizer` of the `Vault`.
 ::: markdown_vault_core.SummarizerSettings
 
 ::: markdown_vault_core.get_summarizer
+
+::: markdown_vault_core.Summarizer
+    options:
+      members: false
 <!-- vale on -->

@@ -1,7 +1,7 @@
 """Configuration for the LLM-backed ``summarize`` tool.
 
 Provider-neutral by design: the summarization backend sits behind the
-:class:`~markdown_vault_core.summarizer.Summarizer` abstraction.  The concrete
+:class:`~markdown_vault_core.Summarizer` abstraction.  The concrete
 backend speaks the OpenAI-compatible chat-completions API, so a single
 ``base_url`` / ``api_key`` / ``model`` triple covers OpenAI, Ollama, Anthropic's
 OpenAI-compat endpoint, and any other compatible server; nothing above the

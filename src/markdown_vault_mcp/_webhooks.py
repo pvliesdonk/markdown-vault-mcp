@@ -423,7 +423,7 @@ def _reconcile_after_pull(vault: Any, provider_name: str) -> None:
     for the lost reindex without another delivery.
 
     Args:
-        vault: Live :class:`~markdown_vault_core.vault.Vault`.
+        vault: Live :class:`~markdown_vault_core.Vault`.
         provider_name: Log prefix identifying the host.
     """
     try:
@@ -448,7 +448,7 @@ def _retry_pending_push(vault: Any, provider_name: str) -> None:
     its answer, and the pull's own outcome is still to be logged.
 
     Args:
-        vault: Live :class:`~markdown_vault_core.vault.Vault`.
+        vault: Live :class:`~markdown_vault_core.Vault`.
         provider_name: Log prefix identifying the host.
     """
     try:
@@ -483,7 +483,7 @@ def _process_push(vault: Any, name: str, delivery_id: str) -> None:
     every tick of the periodic pull is.
 
     Args:
-        vault: Live :class:`~markdown_vault_core.vault.Vault`.
+        vault: Live :class:`~markdown_vault_core.Vault`.
         name: Provider name, used as the log prefix.
         delivery_id: The host's delivery id, for log correlation.
     """
