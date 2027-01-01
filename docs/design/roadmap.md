@@ -225,7 +225,7 @@ comes next, on `main`: a server without private access to the vault
 split ([#2019][2019]), the declared surface ([#1436][1436]), the consumer
 documentation ([#2021][2021]) and the install checks ([#2022][2022]) are then
 built on an integration branch and reach `main` together, so the library is
-never published without its promise and its guide
+never published without its promise and its quick start
 (§ Revisions, 30 December 2026).
 The client distribution ([#2000][2000]) follows in a later package
 (§ Revisions, 30 December 2026).
