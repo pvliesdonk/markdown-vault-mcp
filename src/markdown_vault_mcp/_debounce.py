@@ -106,4 +106,4 @@ class Debouncer:
         try:
             self._action()
         except Exception:
-            logger.error("debounce_action_raised name=%s", self._name, exc_info=True)
+            logger.exception("debounce_action_raised name=%s", self._name)
