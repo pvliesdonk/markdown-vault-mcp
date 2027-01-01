@@ -4,7 +4,8 @@ A thin view over the
 :class:`~markdown_vault_core.indexing.IndexWriteCoordinator` (build / reindex /
 embeddings sync + async, plus the readiness and writer-status queries) and
 :class:`~markdown_vault_core.managers.index.IndexManager`
-(:meth:`IndexFacet.embeddings_status`, :meth:`IndexFacet.skipped_files`). It
+(:meth:`IndexFacet.embeddings_status`, :meth:`IndexFacet.skipped_files`,
+:meth:`IndexFacet.leaves_out_folder`). It
 deliberately does NOT expose the coordinator's
 internal surface (``close``, ``writer``, ``require_built``,
 ``mark_paths_dirty``, ``rebuild_embeddings``), which the root owns. Part of the
@@ -240,3 +241,26 @@ class IndexFacet:
             Path-sorted list of :class:`~markdown_vault_core.types.SkippedFile`.
         """
         return self._index_mgr.skipped_files()
+
+    def leaves_out_folder(self, folder: str) -> bool:
+        """Return whether the index leaves out everything below a folder.
+
+        For a program that watches the vault's folders for changes: nothing
+        that happens below such a folder changes what the vault finds. It goes
+        by the settings and by where a linked folder leads, so it answers
+        before the index is built.
+
+        Args:
+            folder: Vault-relative folder; it does not have to exist.
+
+        Returns:
+            ``True`` for a folder the vault does not serve, for a link into
+            one, and for a folder excluded as a whole, by a pattern such as
+            ``drafts/**``. ``False`` does not promise that a note below it is
+            indexed: patterns of other shapes, such as ``drafts/*.md``, are
+            matched against each note only.
+
+        Raises:
+            InvalidRequestError: If *folder* has a ``..`` segment.
+        """
+        return self._index_mgr.leaves_out_folder(folder)
