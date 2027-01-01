@@ -743,8 +743,8 @@ def register(mcp: FastMCP) -> None:
                 failed; nothing is changed.
         """
         # Bind the caller's Principal so the rename commit (and any link-
-        # rewrite commits) are attributed (#1218); no OKF intent — the
-        # enricher's actor for link rewrites stays the tool actor, as before.
+        # rewrite commits) are attributed (#1218). Nobody writes new
+        # text here, so no producer is named.
         with write_identity_scope(writes_text=False):
             result = await asyncio.to_thread(
                 vault.writer.rename,
@@ -817,8 +817,8 @@ def register(mcp: FastMCP) -> None:
             IndexUnavailableError: If the index build failed; nothing is changed.
         """
         # Bind the caller's Principal so every per-file commit of the move is
-        # attributed (#1218); no OKF intent — the enricher's actor for the
-        # link-rewrite edits stays the tool actor, as before.
+        # attributed (#1218). Nobody writes new text here, so no producer is
+        # named.
         with write_identity_scope(writes_text=False):
             try:
                 result = await asyncio.to_thread(
