@@ -4,9 +4,9 @@ Generic markdown vault MCP with hybrid search
 
 ## Design
 <!-- DOMAIN-START -->
-[`docs/design/design.md`](docs/design/design.md) is the specification of the system as built. Make every implementation change conform to it, or change it in the same pull request; when in doubt it wins, except over a north star.
+[`docs/design/design.md`](docs/design/design.md) is the specification of the system as built. Make every implementation change conform to it, or change it in the same pull request; when in doubt about what is built, it wins.
 
-Before changing a subsystem listed in [`docs/design/north-stars.md`](docs/design/north-stars.md), read its adopted north star in full and name the passages that govern the change; where the north star and `design.md` differ, the north star wins. Use the `working-under-a-north-star` skill to classify each decision the change needs: where the north star is silent, decide it and state the choice in the pull request; where the change would contradict the north star, or the road ahead it sets is unclear, stop and reopen it, never settling that decision in the session or the pull request.
+Before changing a subsystem listed in [`docs/design/north-stars.md`](docs/design/north-stars.md), read its north star, the intended end state, in full. Use the `working-under-a-north-star` skill to judge whether the change moves toward that end state or away from it. When it moves away and no other plan reaches the same outcome, or when it shows that a big idea in the north star may be wrong, stop and bring it to the account holder, never settling it in the session or the pull request.
 <!-- DOMAIN-END -->
 
 ## Project Structure
@@ -48,7 +48,8 @@ Skills live under `.agents/skills/`; Claude Code reads them through the `.claude
 - `roadmapping` — when charting or revisiting epics and release packages; before planning work that spans PRs.
 - `refining` — when turning an epic into feature issues, or getting an issue ready to build.
 - `researching-references` — when a change depends on how something outside the repo behaves (a markdown dialect, git, a file format, a vendor API) and `docs/design/reference/` has no current page for it.
-- `working-under-a-north-star` — before planning, changing or reviewing a subsystem listed in `docs/design/north-stars.md`, and when such a change needs a decision its north star may not settle.
+- `working-under-a-north-star` — before planning, changing or reviewing a subsystem listed in `docs/design/north-stars.md`: whether the change moves toward its intended end state or steers away.
+- `writing-a-north-star` — when writing, rewriting or reopening a north star.
 - `grilling` — when a plan or decision needs questioning until every open choice is settled, or the owner asks to be grilled on one. It is copied from `mattpocock/skills`; do not edit it here.
 
 Project-owned skills follow the same shape: a directory under `.agents/skills/` plus a relative symlink in `.claude/skills/`.
@@ -112,6 +113,8 @@ Size a PR from its plan before coding: one behaviour, named in the title without
 Carry one issue or feature pull request at a time: start the next only when the current one is settled (`docs/contribute/work-states.md`, "Settled"), because once you have built a second you can no longer answer the review of the first. A subagent that built one pull request and nothing after it still can: with one subagent per pull request, pull requests that do not depend on each other may be open at once, to `main` too, and each finding goes to the subagent that built that pull request. In a stack, start a pull request only when the one below it is settled, with subagents too: each change to a lower pull request means a rebase and a full CI run for every pull request above it.
 
 Before you open a pull request to `main`, count the open pull requests to `main` that you built yourself, in this session or in one you continue. `gh pr list --base main --state open --author @me --limit 100` lists the candidates opened under your account. No other pull request counts: not one that a subagent or another agent session built, also under the same account, and not one from a `renovate/` or `knope/` head or from a contributor. If one counts, open yours in two cases only: the two are in one stack, or one of the two is an integration branch's final pull request (an `integration/...` head into `main`). Otherwise run your work on an integration branch of its own. Build a stack planned at more than three pull requests on an integration branch too (`docs/contribute/integration-branches.md`): each merge to `main` sends every other open pull request to `main` back for an update and a full CI run.
+
+State under "Choices" in the PR body each choice the account holder might reasonably have made differently, with its reason, in every PR.
 
 Request Claude on a pull request or issue with an explicit `@claude` mention.
 Write `@claude` in an issue title or body, a comment or a review only to request a run: every such post under the owner's account starts one on the owner's Claude subscription.

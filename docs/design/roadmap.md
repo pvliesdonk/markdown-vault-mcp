@@ -280,10 +280,10 @@ its north star: "F4 likely never" (owner, 25 November 2026, refining
 `derived` — The rule reaches a clone through three features, none of which
 blocks a merge: the always-loaded instructions say which subsystems are
 governed and carry a registry of each north star and what it governs
-([#2493][2493]); a skill says how to work against a north star and how to
-reopen one, the way [#2459][2459] did ([#2494][2494]); and review asks each
-change to name its north star, and flags a choice the north star rules out or
-a choice it is silent on that the change does not state ([#2495][2495]). The registry comes first because the other two need
+([#2493][2493]); two skills say how to work under a north star and how to
+write, revise or reopen one ([#2494][2494], [#3299][3299]); and review reports
+a change that steers away from the end state ([#2495][2495],
+[#3299][3299]). The registry comes first because the other two need
 it to tell whether a change is governed. A deterministic CI gate was
 considered and is not planned: it can check that a north star is named, not
 that the change fits it. Known unknown: how precisely the registry must name
@@ -306,15 +306,24 @@ road ahead"; asked what an agent does where the north star is silent, the
 owner chose "Implementation detail" (owner, 25 November 2026, while designing
 [#2494][2494]).
 
+`stated` — On what a north star is for: "there are certain *big* ideas behind
+the roadmap, that cover multiple milestones and releases before coming to
+fruition"; "small PR-level ideas an contributions often steer away from the
+big picture. So we have to write down the intended end state or vision, which
+is our north star". On whether it covers the road there: "In principle not.
+But it can be convenient to also commit to that line of thinking" (owner,
+1 January 2027, recorded on [#3299][3299]).
+
 `derived` — This narrows how the frozen **Done when** of [#2460][2460] is read
-without editing it: a decision the north star "does not support" is one it
-rules out, or one that leaves the road ahead unclear. Where the north star is
-silent, the change decides the question, states the choice, and review checks
-it. A north star sets the destination and the major road, in as much detail
-as that needs; it is not a design that settles every decision, so treating
-silence as a stop would reopen it for questions it was never meant to answer.
-The baseline run for [#2494][2494] showed the cost: given the earlier wording,
-two of three agents stopped on a gap.
+without editing it: a decision the north star "does not support" is one that
+steers away from the intended end state, or that shows one of its big ideas
+may be wrong. Everything else continues, and being far from the end state is
+normal. A north star is not a plan, a specification or a record of decisions,
+and it mentions the route only where the route is part of the idea. The first
+form of the rule had agents classify each decision as settled, silent or
+ruled out. That produced about 310 statements of silence in 133 pull requests
+and never asked about direction. [#3292][3292] rewrites the five adopted north
+stars to this definition.
 
 `derived` — The OKF north star came first because 025 was built against it
 without it being consulted, and it was demonstrably out of date: it named OKF
@@ -931,7 +940,10 @@ is one higher, so that OKF v0.3 conformance takes `025` (§ Revisions).
   for the other subsystems ([#2462][2462] to [#2467][2467]), and writing the
   storage, library, release and documentation north stars that followed
   ([#2538][2538], [#2540][2540], [#2547][2547], [#2557][2557]), and the
-  template-artifact removal ([#2558][2558]). Docs and process, which cut no
+  template-artifact removal ([#2558][2558]). The rules then move from
+  settling decisions to judging direction ([#3299][3299]), and the adopted
+  north stars are rewritten to match ([#3292][3292]), before the
+  documentation north star is written. Docs and process, which cut no
   release on their own, like `010 template-detach`: the reopening's code
   departures went to the OKF packages below. The milestone carries no ordinal,
   so a stable cut never closes it; it is closed by hand.
@@ -2173,6 +2185,20 @@ order. One preparation step cannot go to `main` first: taking the server's
 configuration out of the library ([#3198][3198]) removes names that can be
 imported today, so it opens the integration branch.
 
+### 1 January 2027 — north stars describe an end state again
+
+`stated` — "later north star documents tried to *imitate* older ones instead
+of thinking about that issues at hand. There are shaped like something
+between a design spec and an ADR"; of rewriting them, "We will fix that in
+one PR stack" (owner, 1 January 2027, recorded on [#3299][3299]).
+
+`derived` — The rules change first ([#3299][3299]), because they asked for
+decisions and citable passages, which is the shape the documents took. The
+five adopted north stars follow in the same stack ([#3292][3292]), each
+talked through with the owner before it is drafted. The documentation north
+star ([#2557][2557]) waits for the rules, so that it does not copy the old
+shape.
+
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859
 [1198]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/1198
@@ -2503,3 +2529,5 @@ imported today, so it opens the integration branch.
 [3194]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3194
 [3198]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3198
 [3199]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3199
+[3292]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3292
+[3299]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3299
