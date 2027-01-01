@@ -14,7 +14,7 @@ Errors
       security model.
 Warnings
   W1  a page the template does not render, and the generator does not write,
-      sits outside the designated directories (`use/`, `reference/api/`,
+      sits outside the designated directories (`use/`, `library/`, `reference/api/`,
       `releases/`).
   W2  a page lacks `description:` or `kind:` front matter, or `kind` is not
       tutorial, how-to, reference or explanation.
@@ -83,7 +83,7 @@ TEMPLATE_PAGES = frozenset(
         "releases/index.md",
     }
 )
-DESIGNATED = ("use/", "reference/api/", "releases/")
+DESIGNATED = ("use/", "library/", "reference/api/", "releases/")
 SECURITY_MODEL = "security-model.md"
 ENTRY_PAGES = (
     "index.md",

@@ -19,5 +19,6 @@ vault.close()
 
 Extras add search by meaning (`embeddings`, `embeddings-api`), summaries (`summarize`) and embeddings in PostgreSQL (`postgres`); `all` installs every one.
 
+- [Quick start](https://pvliesdonk.github.io/markdown-vault-mcp/latest/library/)
 - [The Vault API](https://pvliesdonk.github.io/markdown-vault-mcp/latest/reference/api/vault/)
 - [Supported names](https://pvliesdonk.github.io/markdown-vault-mcp/latest/reference/api/supported-names/): what a program can rely on, all imported from `markdown_vault_core`
