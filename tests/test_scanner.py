@@ -1061,11 +1061,13 @@ class TestParseFrontmatter:
             ),
             (
                 "---\na: !!timestamp b\n---\n",
-                "a value does not fit its type tag, such as a !!timestamp that is no date",
+                "a value does not fit its type tag, such as a !!timestamp that is no "
+                "date or an empty !!float",
             ),
             (
                 "---\na: !!float ''\n---\n",
-                "a value does not fit its type tag, such as a !!timestamp that is no date",
+                "a value does not fit its type tag, such as a !!timestamp that is no "
+                "date or an empty !!float",
             ),
         ],
         ids=[

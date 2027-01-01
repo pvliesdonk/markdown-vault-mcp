@@ -937,10 +937,11 @@ def parse_frontmatter(text: str) -> frontmatter.Post:
     except (AttributeError, IndexError) as exc:
         # PyYAML's own message names its internals, so it stays the cause.
         raise MalformedFrontmatterError(
-            "a value does not fit its type tag, such as a !!timestamp that is no date"
+            "a value does not fit its type tag, such as a !!timestamp that is no "
+            "date or an empty !!float"
         ) from exc
     except RecursionError as exc:
-        # The JSON reader's; PyYAML reports deep nesting as a YAMLError.
+        # Neither parser has an error of its own for every depth it gives up at.
         raise MalformedFrontmatterError("the block is nested too deeply") from exc
     if not metadata:
         # frontmatter.parse drops a list or a sentence without a word (#3071).

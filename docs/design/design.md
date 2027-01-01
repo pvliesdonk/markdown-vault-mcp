@@ -226,7 +226,7 @@ the server does not guess which it was. `summarize` works from the text, so it
 includes the note. The `okf` annotation is left out, because it would report
 every record as missing. A parser can also fail with an error that is not its
 own: PyYAML raises an `AttributeError` for a `!!timestamp` that is no timestamp
-and an `IndexError` for an empty `!!float`, and the JSON reader raises a
+and an `IndexError` for an empty `!!float`, and a parser can raise a
 `RecursionError` for a block nested too deeply (#3284). `parse_frontmatter`
 turns each into the same error as any other bad block.
 
