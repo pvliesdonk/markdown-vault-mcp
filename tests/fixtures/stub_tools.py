@@ -34,6 +34,7 @@ from markdown_vault_mcp._vault_app_tools import register_vault_app_tools
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections import JobsConfig
 from markdown_vault_mcp.config_sections.server import ServerConfig
+from markdown_vault_mcp.prompts import register_domain_prompts
 from markdown_vault_mcp.resources import register_resources
 from markdown_vault_mcp.tools import register_tools
 from tests.fixtures.paths import ABSENT_DIR
@@ -71,7 +72,7 @@ class _NoTasksServer(FastMCP):
 
 
 class StubTools(NamedTuple):
-    """The registered tools and resources, and what they answer from.
+    """The registered tools, resources and prompts, and what they answer from.
 
     *service* holds the stub vault and the server's configuration, which
     :meth:`configure` changes.
@@ -95,6 +96,12 @@ class StubTools(NamedTuple):
         async with Client(self.server) as client:
             return await client.read_resource_mcp(uri)
 
+    async def prompt(self, name: str, **arguments: str) -> str:
+        """Ask for the text of a prompt as a client does."""
+        async with Client(self.server) as client:
+            [message] = (await client.get_prompt(name, arguments)).messages
+        return message.content.text  # type: ignore[union-attr]
+
 
 @pytest.fixture(scope="session")
 def _tool_server() -> tuple[FastMCP, SimpleNamespace]:
@@ -109,6 +116,7 @@ def _tool_server() -> tuple[FastMCP, SimpleNamespace]:
     server = _NoTasksServer("stub", lifespan=lifespan)
     register_tools(server)
     register_resources(server)
+    register_domain_prompts(server, "_templates", None)
     register_vault_app_tools(server, _APP_URI, _app_tool_meta)
     memory = ServerConfig(kv_store_url="memory://")
     jobs = build_jobs(memory, JobsConfig())
