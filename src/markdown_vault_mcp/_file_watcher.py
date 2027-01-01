@@ -25,13 +25,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from markdown_vault_core._path_policy import closed_patterns
-from markdown_vault_core._scheduler import Debouncer
 from markdown_vault_core.utils.fs import (
     ClosedPattern,
     _dir_prune_rules,
     _should_prune_dir,
     closed_by,
 )
+from markdown_vault_mcp._debounce import Debouncer
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -467,7 +467,7 @@ class VaultFileWatcher:
     self-feedback reindex loop.  A folder the server does not serve, by
     default every dot folder, is not watched either (#2602).
 
-    The debounce is a :class:`~markdown_vault_core._scheduler.Debouncer`
+    The debounce is a :class:`~markdown_vault_mcp._debounce.Debouncer`
     (#2890): once ``stop()`` has begun, watchdog events delivered during it
     neither restart the wait nor invoke ``on_change``, and an exception from
     ``on_change`` is logged (``debounce_action_raised name=file_watcher``).
