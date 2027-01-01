@@ -110,16 +110,6 @@ class ConventionsResolver:
         # deprecation is logged once per folder rather than on every write.
         self._legacy_warned: set[str] = set()
 
-    @property
-    def enabled(self) -> bool:
-        """Whether a convention filename is configured."""
-        return self._filename is not None
-
-    @property
-    def filename(self) -> str | None:
-        """The configured convention filename (``None`` when disabled)."""
-        return self._filename
-
     def for_path(self, path: str) -> list[ConventionEntry]:
         """Return the accumulated convention chain for a note or folder path.
 

@@ -14,7 +14,6 @@ import markdown_vault_core
 UNSUPPORTED_MEMBERS = {
     "GitWriteSettings.clock": "a seam for tests",
     "GitWriteSettings.engines": "choosing an engine of one's own: #2011",
-    "Vault.conventions": "#2020",
     "Vault.okf": "#2020",
 }
 

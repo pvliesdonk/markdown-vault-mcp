@@ -16,7 +16,6 @@ import typer
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from markdown_vault_core.conventions import ConventionsResolver
 from markdown_vault_core.exceptions import (
     ConfigurationError,
     DocumentNotFoundError,
@@ -268,7 +267,7 @@ class TestThePayload:
     @pytest.mark.usefixtures("source")
     def test_a_context_without_its_conventions_is_still_a_context(self) -> None:
         with patch.object(
-            ConventionsResolver, "for_path", autospec=True, side_effect=ValueError
+            Vault, "get_conventions", autospec=True, side_effect=ValueError
         ):
             context = local_read(
                 "get_context", {"path": "note.md", "similar_limit": 0}, None

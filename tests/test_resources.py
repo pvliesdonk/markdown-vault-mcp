@@ -91,7 +91,7 @@ def _prepare(stub_tools: StubTools) -> None:
     for asked, answer, _ in _RESOURCES.values():
         getattr(reader, asked[0]).return_value = answer
     reader.list_tags.side_effect = _TAGS.__getitem__
-    stub_tools.vault.conventions.list_folders.return_value = ["", "n"]
+    stub_tools.vault.list_convention_folders.return_value = ["", "n"]
     stub_tools.vault.exclude_patterns = ["*.tmp"]
     state = stub_tools.vault.okf.state.return_value
     state.mode, state.active, state.declared_version = "auto", True, "0.3"

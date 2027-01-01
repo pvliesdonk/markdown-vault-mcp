@@ -74,6 +74,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from markdown_vault_core._required_fields import RequiredFieldsGuard
+    from markdown_vault_core.conventions import ConventionEntry
     from markdown_vault_core.git import (
         PullResult,
         PushResult,
@@ -1000,10 +1001,45 @@ class Vault:
             )
         return self._summarize_facet
 
-    @property
-    def conventions(self) -> ConventionsResolver:
-        """Folder-conventions resolver (disk-read, index-independent)."""
-        return self._conventions
+    def get_conventions(self, path: str = "") -> list[ConventionEntry]:
+        """Return the folder conventions that apply to a note or a folder.
+
+        A conventions file (``VaultSettings.conventions_file``) tells how the
+        notes in its folder and below are to be written. Each one adds to those
+        above it. They are read from disk, so this answers before the index
+        is built.
+
+        Args:
+            path: Vault-relative path of a note, which has the conventions of
+                its folder, or of a folder; ``""`` for the vault root. Nothing
+                has to exist there.
+
+        Returns:
+            One entry per conventions file, from the vault root down to the
+            folder. Empty when none applies, or when the settings turn
+            conventions off.
+
+        Raises:
+            InvalidRequestError: If *path* holds a NUL byte or leaves the
+                vault.
+        """
+        return self._conventions.for_path(path)
+
+    def list_convention_folders(self) -> list[str]:
+        """Return every folder that has a conventions file of its own.
+
+        This walks the whole vault. Folders below a hidden folder, and those
+        ``VaultSettings.exclude_patterns`` leaves out, are not named.
+
+        Returns:
+            Sorted vault-relative folders, ``""`` for the vault root. Empty
+            when there are none, when the settings turn conventions off, and
+            while the vault folder does not exist yet.
+
+        Raises:
+            OSError: If the file system refuses access to the vault folder.
+        """
+        return self._conventions.list_folders()
 
     @property
     def okf(self) -> OkfDetector:

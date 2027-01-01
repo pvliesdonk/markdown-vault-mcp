@@ -31,7 +31,7 @@ def conventions_payload(vault: Vault, path: str) -> list[dict[str, str]]:
     """Return the JSON-able folder-convention chain for *path*.
 
     Args:
-        vault: The vault whose conventions resolver to consult.
+        vault: The vault whose conventions to look up.
         path: Vault-relative note or folder path.
 
     Returns:
@@ -40,7 +40,7 @@ def conventions_payload(vault: Vault, path: str) -> list[dict[str, str]]:
         invalid (lookup failures never break the calling tool).
     """
     try:
-        return [asdict(entry) for entry in vault.conventions.for_path(path)]
+        return [asdict(entry) for entry in vault.get_conventions(path)]
     except ValueError:
         logger.debug("conventions_lookup_failed path=%s", path, exc_info=True)
         return []
@@ -57,7 +57,7 @@ async def attach_conventions(
     shape stays consistent across all of them.
 
     Args:
-        vault: The vault whose conventions resolver to consult.
+        vault: The vault whose conventions to look up.
         data: The tool's result dict (mutated in place).
         path: Vault-relative note path the tool operated on.
 

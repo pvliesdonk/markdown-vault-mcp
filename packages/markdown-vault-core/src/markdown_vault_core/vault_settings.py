@@ -204,7 +204,7 @@ class VaultSettings:
             configuration (``None`` or all-``1.0`` keeps the default). The keys
             are those of :data:`~markdown_vault_core.SearchColumn`.
         conventions_file: Well-known per-folder conventions filename resolved
-            by :attr:`~markdown_vault_core.vault.Vault.conventions`
+            by :meth:`Vault.get_conventions() <markdown_vault_core.Vault.get_conventions>`
             (default ``".conventions.md"``); ``None``
             disables folder conventions. When set, the filename (and, for
             the default, its deprecated ``"_conventions.md"`` fallback) is

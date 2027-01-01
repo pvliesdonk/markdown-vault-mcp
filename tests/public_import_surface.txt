@@ -59,6 +59,10 @@ ContentEntry.path: str
 ContentEntry.size: int | None
 ContentEntry.version: RevisionToken | None = None
 ContentKind = 'note' | 'attachment'
+ConventionEntry
+ConventionEntry.content: str
+ConventionEntry.folder: str
+ConventionEntry.path: str
 DefaultSearchMode = 'auto' | 'keyword' | 'semantic' | 'hybrid'
 DeleteResult
 DeleteResult.path: str
@@ -612,11 +616,13 @@ Vault.current_revision(*, strict: bool = False) -> str | None
 Vault.exclude_patterns: list[str] | None
 Vault.force_pull(*, dry_run: bool = False) -> PullResult
 Vault.force_push(*, dry_run: bool = False) -> PushResult
+Vault.get_conventions(path: str = '') -> list[ConventionEntry]
 Vault.graph: GraphFacet
 Vault.group_writes(label: str) -> contextlib.AbstractContextManager[None]
 Vault.index: IndexFacet
 Vault.is_managed: bool
 Vault.last_synchronized: datetime | None
+Vault.list_convention_folders() -> list[str]
 Vault.mark_index_reconciled(head: str | None) -> None
 Vault.okf_capabilities(state: OkfState | None = None) -> dict[str, Any]
 Vault.okf_stats_report() -> dict[str, Any]

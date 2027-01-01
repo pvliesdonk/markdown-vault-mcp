@@ -31,6 +31,8 @@ from markdown_vault_core import NoteContent, GroupedResult, SectionHit, NoteCont
 ::: markdown_vault_core.SubtreeNote
 
 ::: markdown_vault_core.ContentEntry
+
+::: markdown_vault_core.ConventionEntry
 <!-- vale on -->
 
 ## Search & Link Types
