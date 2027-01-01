@@ -12,9 +12,10 @@ it looks finished. Five ideas hold the other course.
 ## A product in its own right
 
 Developers choose the library for their own programs, which may never have
-heard of MCP. Everything a vault does is in it, from searching and writing
-notes to following their links and history. They configure it in their own
-code, and using it brings in neither the server nor MCP.
+heard of MCP. Everything a vault does is in it: searching and writing notes,
+following their links, keeping their history, and working with OKF bundles.
+They configure it in their own code, and using it brings in neither the server
+nor MCP.
 
 "Good enough for our server" is a low bar. A program we do not know needs names
 that stay and errors it can act on. It also needs documentation that assumes no
@@ -37,8 +38,8 @@ public library, nobody else's program can.
 
 It steers away when a tool reaches for a private method because the server can
 be trusted, or when the library gains an operation shaped around one tool or
-one request. Each such shortcut is small, and together they make the library the
-inside of a server again.
+one MCP request. Each such shortcut is small, and together they make the
+library the inside of a server again.
 
 ## Choose the engine, then work with a vault
 
@@ -54,8 +55,9 @@ rewritten.
 
 It steers away when an operation or a result makes sense for only one engine,
 or when a caller has to know which engine it has before it can trust a result.
-Hiding the choice itself steers away too: a caller must be able to see and
-configure what it runs on.
+Hiding the choice itself steers away too: the program that opens a vault must
+be able to see and configure what it runs on. What a model is told about that
+is the server's own promise, described below.
 
 ## Others can bring their own engine
 

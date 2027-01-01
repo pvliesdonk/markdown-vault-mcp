@@ -92,5 +92,5 @@ The machinery serves this repository. It is general in the set it releases, not 
 
 ## Where other north stars meet this one
 
-- **The library and its public surfaces** owns which distributions there are, what each depends on, and what counts as breaking. This document owns how they are released together.
+- **The library and its public surfaces** says what the library, the server and the client are each for. Which distributions there are and what each depends on is recorded on [#2540](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2540) and [#1473](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1473), and `AGENTS.md` defines what counts as breaking. This document owns how they are released together.
 - **OKF, version control and storage** own what a release contains. None of them decides how it is released.

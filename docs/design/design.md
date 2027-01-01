@@ -9918,7 +9918,9 @@ marked `small` or `medium` fails collection (#2796).
 - The package's export surface is strict: it is guarded by
   `tests/public_import_surface.txt`. A name belongs in it when the library
   promises it to callers; being importable is not a promise (the
-  [library north star](library-north-star.md)). #1436 declares the list.
+  [library north star](library-north-star.md)). #1436 declares the list; until
+  it does, the definition of the public library interface in `AGENTS.md`
+  applies.
 - Internal units are tested too, including modules with a leading
   underscore. Each unit is tested through the interface it offers its
   callers, never through another unit's internals, and never by patching
