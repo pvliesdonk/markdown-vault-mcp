@@ -375,8 +375,8 @@ class Vault:
         git_strategy: The store that keeps the vault's history, started via
             :meth:`start` and stopped via :meth:`stop`. Injected, so
             :meth:`close` leaves closing it to the caller (#1765). ``None``
-            gives the vault a store that keeps no history, the one a served
-            vault has with ``MARKDOWN_VAULT_MCP_VERSION_CONTROL=none``
+            gives the vault a store that keeps no history, as
+            ``GitWriteSettings(version_control="none")`` describes it
             (#2504): history and diff validate their arguments and answer
             empty, a revision read is refused, :meth:`current_revision` is ``None``
             and :meth:`force_pull` reports ``pull_disabled``. The vault

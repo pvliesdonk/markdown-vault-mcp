@@ -8629,9 +8629,9 @@ engine, the setting below chooses the engine, and batching is on the protocol.
 Config assembly returns `VersionedStore` through `_build_git_strategy`, the
 single construction point of the store. The engine inside the store has a
 single construction point of its own, the engine builder described below
-(#2749), and the operator setting `MARKDOWN_VAULT_MCP_VERSION_CONTROL` names
-the builder (#2516). What remains of backend selection is the libgit2 value
-of that setting (#1309).
+(#2749). `GitWriteSettings.version_control` names the builder, and the server
+fills it from `MARKDOWN_VAULT_MCP_VERSION_CONTROL` (#2516, #2020). What
+remains of backend selection is the libgit2 value of that setting (#1309).
 
 Below those caller-facing protocols sits the engine port (#2513), after the
 version-control north star's "Policy above the engines, mechanism below".
