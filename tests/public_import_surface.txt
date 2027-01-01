@@ -748,3 +748,4 @@ get_summarizer(settings: SummarizerSettings) -> Summarizer
 import_embeddings(source: EmbeddingSource, *, source_dir: Path, settings: VaultSettings, embedding_provider: EmbeddingProvider | None, chunk_strategy: str | ChunkStrategy = 'heading', dry_run: bool = False) -> EmbeddingImportReport
 is_note(path: str) -> bool
 okf_annotation(path: str, frontmatter: dict[str, Any], *, frontmatter_error: str | None = None, include_sources: bool = False) -> dict[str, Any] | None
+okf_producer(by: str) -> Iterator[None]

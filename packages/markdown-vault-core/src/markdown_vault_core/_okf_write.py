@@ -1,32 +1,20 @@
-"""OKF enforced-write layer runtime (#964): request-scoped actor + enrichment.
+"""OKF enforced-write layer runtime (#964): who wrote a text, and the stamp.
 
 The enforced-write layer (design §6) stamps ``generated`` provenance on concept
-writes, attributing it to the authenticated identity, and keeps ``verified`` as
-history (OKF 0.3 §5.3; #2405).
-The server reads that identity from the MCP request, so it is
-resolvable only inside a tool handler — but the write path runs deep under
-``asyncio.to_thread``. The actor (and a *suppress* flag for a recorded review, which
-records a verification and must not restamp ``generated``) therefore travel via
-a contextvar: ``asyncio.to_thread`` copies the current context into its worker, so
-a value set around the ``to_thread`` call is visible to the enricher. This mirrors
-the auth-mode contextvar in ``_subject``.
+writes and keeps ``verified`` as history (OKF 0.3 §5.3; #2405). Who wrote the
+text is the caller's to say, with :func:`okf_producer`; a write that names
+nobody is stamped with the tool actor ``markdown-vault-mcp/<version>``.
+
+The caller knows the producer where the write is asked for, but the write path
+runs deep under ``asyncio.to_thread``. The actor (and a *suppress* flag for a
+recorded review, which records a verification and must not restamp
+``generated``) therefore travel via a contextvar: ``asyncio.to_thread`` copies
+the current context into its worker, so a value set around the ``to_thread``
+call is visible to the enricher.
 
 What the spec requires of the ``generated`` / ``verified`` stamps written here
 (actor convention, timestamp form) is in ``docs/design/reference/okf-v0.2.md``;
 the stamps' departure from it is #1372.
-
-Actor resolution rules (design §6):
-
-- ``human:<subject>`` for a principal whose kind is ``human``.
-- a tool actor ``markdown-vault-mcp/<version>`` otherwise (service credentials,
-  unauthenticated callers, or a non-tool write with no request identity).
-
-What makes a principal human is decided by whoever makes it; the server's
-rules are in :mod:`markdown_vault_mcp._token_identity`, including that a caller
-without a token has no human identity even when ``get_subject()`` returns the
-no-auth sentinel ``"local"``. An actual token subject with that spelling is
-distinct. This module is given a ``Principal`` and never looks one up (#1231,
-#2018); a second copy of the rules is a second thing to keep in agreement.
 """
 
 from __future__ import annotations
@@ -41,24 +29,20 @@ from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
 from typing import TYPE_CHECKING, Protocol
 
-from markdown_vault_core.okf import apply_okf_write_stamp, is_written_concept
+from markdown_vault_core.exceptions import InvalidRequestError
+from markdown_vault_core.okf import (
+    apply_okf_write_stamp,
+    is_actor,
+    is_written_concept,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from markdown_vault_core._identity import Principal
     from markdown_vault_core.okf import OkfDetector
     from markdown_vault_core.types import WriteOperation
 
 logger = logging.getLogger(__name__)
-
-#: The subject recorded for an unattributable elicit-mode verification. Shares
-#: its spelling with the ``get_subject()`` sentinel that the server's
-#: ``_token_identity`` treats as *no human identity*, but the role here is the
-#: opposite: this is a value deliberately stamped (``human:local``), not one
-#: detected and discarded. Kept separate so narrowing one never silently moves
-#: the other.
-_LOCAL_SUBJECT = "local"
 
 
 class OkfWriteEnrich(Protocol):
@@ -90,7 +74,7 @@ class OkfWriteIntent:
     """The current request's OKF write intent, carried across ``to_thread``.
 
     Attributes:
-        actor: The provenance actor to stamp (``human:<subject>`` or a tool actor).
+        actor: The provenance actor to stamp, as :func:`okf_producer` was given it.
         suppress: When ``True`` the enricher is a no-op, for a write that must not
             restamp ``generated``: a recorded review, a migration transform or
             the upkeep of ``index.md`` and ``log.md``.
@@ -117,6 +101,48 @@ def okf_write_intent(intent: OkfWriteIntent) -> Iterator[None]:
         yield
     finally:
         _intent_var.reset(token)
+
+
+@contextmanager
+def okf_producer(by: str) -> Iterator[None]:
+    """Name who wrote the text of the notes saved inside the block.
+
+    It is the ``generated.by`` of an OKF note. It matters only while the vault
+    stamps the notes it writes (:attr:`VaultSettings.okf_write
+    <markdown_vault_core.VaultSettings.okf_write>`). Without it, such a note
+    names this software as its producer, because the vault knows no other.
+
+    Do not rely on which one the stamp keeps when the text already names a
+    producer in its own ``generated``: that is not settled yet.
+
+    The producer is not who asked for the change: :func:`change_author` names
+    that. Name a person only when a person wrote the text, not when one asked
+    an agent for it.
+
+    It covers every write made in the block's own context, to any vault. That
+    includes :func:`asyncio.to_thread` and tasks started in the block, but not
+    a :class:`threading.Thread` you start. A block inside a block replaces the
+    producer.
+
+    Args:
+        by: The producer, in one of OKF's two forms: ``<producer>/<version>``
+            for an agent or a tool, or ``<scheme>:<id>``, such as ``human:ann``
+            for a person. Surrounding spaces are dropped.
+
+    Yields:
+        Control while the producer is set.
+
+    Raises:
+        InvalidRequestError: If *by* has neither form.
+    """
+    by = by.strip()
+    if not is_actor(by):
+        raise InvalidRequestError(
+            "by must name the producer as <producer>/<version> or <scheme>:<id>, "
+            f"got {by!r}"
+        )
+    with okf_write_intent(OkfWriteIntent(actor=by)):
+        yield
 
 
 @contextmanager
@@ -154,36 +180,6 @@ def tool_actor(version: str) -> str:
     package at exactly its own version.
     """
     return f"markdown-vault-mcp/{version}"
-
-
-def resolve_human_subject(principal: Principal) -> str | None:
-    """Return *principal*'s human subject, or ``None`` if unattributable.
-
-    Used by ``okf_verify`` to decide whether a verification is attributable.
-    What counts as human is decided where the principal is made (#1231), so
-    this reads only its ``kind``.
-
-    Args:
-        principal: Who is recording the verification.
-
-    Returns:
-        The subject of a ``"human"`` principal, ``None`` for any other kind.
-    """
-    return principal.subject if principal.kind == "human" else None
-
-
-def resolve_verify_subject(principal: Principal) -> str:
-    """Return the subject to stamp once an elicit-mode review is confirmed.
-
-    The human principal's subject when present, else the ``local`` sentinel. Under
-    ``OKF_VERIFY=elicit`` the elicitation — not the token — is the
-    human-presence proof, so a human using no auth or a service credential
-    records an attributable ``human:local`` entry after confirming through the client UI.
-
-    Args:
-        principal: Who confirmed the review.
-    """
-    return resolve_human_subject(principal) or _LOCAL_SUBJECT
 
 
 def build_okf_write_enrich(

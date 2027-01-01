@@ -63,10 +63,10 @@ Symbols that a submodule looks up via its own module globals (e.g.
 home -- ``markdown_vault_core.git.<submodule>.<name>`` -- not via this package
 namespace.  "Patch where the name is used."
 
-This package deliberately imports nothing from ``fastmcp`` (#1160): request
-identity is resolved at the MCP tool edge into a
-:class:`~markdown_vault_core._identity.Principal` and passed in, so the git
-layer stays usable from non-MCP drivers. A guard test asserts the absence.
+This package deliberately imports nothing from ``fastmcp`` (#1160): the author
+of a change is passed in as a
+:class:`~markdown_vault_core._identity.Principal`, so the git layer stays
+usable without MCP. A guard test asserts the absence.
 """
 
 from __future__ import annotations

@@ -201,7 +201,7 @@ The old names are not accepted as aliases.
 
 `GitWriteStrategy` no longer accepts `commit_name_claim` or `commit_email_claim`. Remove these constructor arguments.
 
-Author identity is supplied per write as a resolved `Principal`, through the callback's `principal=` argument. Integrations writing through `Vault` name the author with [`change_author()`](vault.md#naming-who-makes-a-change) around the write. Claim extraction belongs at the request boundary; the strategy does not read tokens.
+Programs that write through a `Vault` name the author with [`change_author()`](vault.md#naming-who-makes-a-change) around the write. Claim extraction belongs at the request boundary; the strategy does not read tokens.
 
 Server operators keep using `MARKDOWN_VAULT_MCP_GIT_COMMIT_NAME_CLAIM` and `MARKDOWN_VAULT_MCP_GIT_COMMIT_EMAIL_CLAIM`. The server reads those claims when the tool call arrives. A configured claim that an authenticated token cannot supply still produces its warning and falls back to the static identity.
 

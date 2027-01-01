@@ -46,6 +46,7 @@ The library's settings no longer depend on the server's configuration, so some n
 | `Vault.conventions.for_path(path)` and `.list_folders()` | `Vault.get_conventions(path)` and `Vault.list_convention_folders()` |
 | `Vault.okf.state()` | `Vault.okf_state()`. Of what it returns, `server_actions_active` is now `own_actions_active` |
 | `markdown_vault_mcp.okf.derive_annotation(frontmatter, path=path)` | `okf_annotation(path, frontmatter)`, from `markdown_vault_core`. It returns `None` for a note that OKF says nothing about |
+| `principal.subject` and `principal.kind` in a write callback that sets `accepts_principal` | removed: the library knows only the `display_name` and `email` that [`change_author()`](vault.md#naming-who-makes-a-change) was given. Keep what else you know about the caller in your own program |
 | `Vault.path_policy` | removed: to check a path before you use it, call `vault.reader.check_file`, `vault.reader.check_folder` or `vault.writer.check_target`. Each returns the path in its canonical spelling |
 | `VaultSettings(report_unresolved_links=...)` and `Vault.report_unresolved_links` | removed: pass `report_unresolved_links=True` to `vault.writer.write`, `edit` or `append` |
 | `VaultSettings(max_attachment_size_mb=...)` and `Vault.max_attachment_size_mb` | removed: the library never applied this limit. To apply one, compare `vault.reader.attachment_size(path)` with it before reading |

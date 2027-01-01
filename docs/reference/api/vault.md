@@ -102,11 +102,26 @@ with change_author(name="Ann Jansen", email="ann@example.com"):
 
 In a git repository, Ann is now the author of that commit, and the configured `commit_name` and `commit_email` stay its committer. If you leave out the name or the email, or pass a blank one, the configured one is used.
 
-- **It names who asked for the change, not who wrote the text.** The `generated` stamp of an OKF note doesn't take it.
+- **It names who asked for the change, not who wrote the text.** The `generated` stamp of an OKF note doesn't take it; [name the producer](#naming-who-wrote-a-text) for that.
 - **It covers every vault you write to in the block.** Writes made through `asyncio.to_thread()` and tasks started in the block keep the author, even when they outlive it. A `threading.Thread` you start doesn't take it.
 - **A block inside a block** replaces the author whole. If the inner one names no email, the configured email is used, not the outer one's.
 
 ::: markdown_vault_core.change_author
+
+## Naming who wrote a text
+
+With `VaultSettings.okf_write`, the vault stamps each [OKF](../../use/okf.md) note it saves with a `generated` record of its producer and the time. Who wrote the text is not something a vault can know, so the record says `markdown-vault-mcp/<version>` until you name the producer with `okf_producer()`:
+
+```python { .fragment }
+from markdown_vault_core import change_author, okf_producer
+
+with change_author(name="Ann Jansen"), okf_producer("research-agent/2.1"):
+    vault.writer.write("findings/retention.md", text, {"type": "Finding"})
+```
+
+Here Ann asked for the change and an agent wrote the text. Use `human:<id>` only when a person wrote it.
+
+::: markdown_vault_core.okf_producer
 
 ## Moving embeddings to another store
 

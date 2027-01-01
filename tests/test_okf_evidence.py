@@ -11,9 +11,8 @@ import pytest
 from pydantic_core import to_json
 
 from markdown_vault_core._okf_write import (
-    OkfWriteIntent,
     build_okf_write_enrich,
-    okf_write_intent,
+    okf_producer,
     package_version,
 )
 from markdown_vault_core.okf import (
@@ -511,7 +510,7 @@ def test_generated_at_is_optional_but_verified_at_is_not() -> None:
 
 @pytest.mark.medium
 @pytest.mark.parametrize(
-    ("intent_actor", "expected_by"),
+    ("producer", "expected_by"),
     [
         (None, f"markdown-vault-mcp/{package_version()}"),
         ("human:Jane Doe", "human:Jane Doe"),
@@ -519,7 +518,7 @@ def test_generated_at_is_optional_but_verified_at_is_not() -> None:
     ],
 )
 def test_server_generated_stamp_reads_back_recorded(
-    tmp_path: Path, intent_actor: str | None, expected_by: str
+    tmp_path: Path, producer: str | None, expected_by: str
 ) -> None:
     enrich = build_okf_write_enrich(
         okf_write=True,
@@ -528,10 +527,10 @@ def test_server_generated_stamp_reads_back_recorded(
     )
     assert enrich is not None
     note = "---\ntype: Concept\nsources: [{id: a, resource: https://a}]\n---\nBody\n"
-    if intent_actor is None:
+    if producer is None:
         text = enrich(note, "write", path="note.md")
     else:
-        with okf_write_intent(OkfWriteIntent(actor=intent_actor)):
+        with okf_producer(producer):
             text = enrich(note, "write", path="note.md")
     metadata = frontmatter.loads(text).metadata
     assert metadata["generated"]["by"] == expected_by

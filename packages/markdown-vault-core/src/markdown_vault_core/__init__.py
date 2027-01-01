@@ -23,6 +23,7 @@ if TYPE_CHECKING:
         OkfLogRepairPreview,
         OkfLogRepairResult,
     )
+    from markdown_vault_core._okf_write import okf_producer
     from markdown_vault_core.citations import (
         Citation,
         CitationReport,
@@ -353,6 +354,7 @@ __all__ = [
     "import_embeddings",
     "is_note",
     "okf_annotation",
+    "okf_producer",
 ]
 
 _EMBEDDING_IMPORT = "managers.embedding_import"
@@ -506,6 +508,7 @@ _DEFINED_IN = {
     "import_embeddings": _EMBEDDING_IMPORT,
     "is_note": "utils.content_kind",
     "okf_annotation": "okf",
+    "okf_producer": "_okf_write",
 }
 
 

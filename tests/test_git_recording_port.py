@@ -39,7 +39,7 @@ _IDENTITY = _CommitIdentity("Server", "server@example.com")
 
 
 def _principal(name: str | None, email: str | None) -> Principal:
-    return Principal(subject="u1", display_name=name, email=email, kind="human")
+    return Principal(display_name=name, email=email)
 
 
 def _last(repo: Path) -> str:

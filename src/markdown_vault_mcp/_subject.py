@@ -17,12 +17,10 @@ from typing import TYPE_CHECKING
 
 from fastmcp.server.dependencies import get_access_token
 
-from markdown_vault_mcp._token_identity import principal_from_claims
+from markdown_vault_mcp._token_identity import Principal, principal_from_claims
 
 if TYPE_CHECKING:
     from typing import Any
-
-    from markdown_vault_core._identity import Principal
 
     # Imported only for typing; runtime import would create a cycle
     # (``_auth`` imports ``set_current_auth_mode`` from this module).
@@ -139,7 +137,7 @@ def get_subject() -> str | None:
 
 
 def resolve_mcp_principal() -> Principal:
-    """Resolve the caller's :class:`~markdown_vault_core._identity.Principal`.
+    """Resolve the caller's :class:`~markdown_vault_mcp._token_identity.Principal`.
 
     Call inside a tool handler: it reads the MCP request context, which a worker
     thread the request did not start does not have (#1218).

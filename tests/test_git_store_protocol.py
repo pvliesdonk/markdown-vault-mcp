@@ -14,9 +14,7 @@ from tests.fixtures import declared_store
 from tests.fixtures.declared_store import DeclaredStore, PerWriteStore
 from tests.fixtures.mypy_probe import type_check
 
-_WHO = Principal(
-    subject="u1", display_name="Ada", email="ada@example.com", kind="human"
-)
+_WHO = Principal(display_name="Ada", email="ada@example.com")
 
 
 def _one_tool_call(store: VersionedStore) -> None:

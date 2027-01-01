@@ -5113,8 +5113,8 @@ above, and is why every caller in this repository names the old path.
 
 **Write identity: the `Principal` value (#1160, fixes #1218).** (How git
 reads `--author` and the committer: [`reference/git-staging-and-commits.md`](reference/git-staging-and-commits.md) § Committing and identity.) "Who is
-acting" is resolved **once, at the MCP tool edge**, into a frozen
-`Principal` (`_identity.py`: `subject`, `display_name`, `email`,
+acting" is resolved **once, at the MCP tool edge**, into the server's frozen
+`Principal` (`_token_identity.py`: `subject`, `display_name`, `email`,
 `kind: human|service|local`) — credentials (`GIT_TOKEN`) and permissions
 (`read_only`) deliberately stay off it; they are service configuration, not
 properties of the caller. `_subject.resolve_mcp_principal()` performs the single
@@ -5122,14 +5122,19 @@ request-context read (`get_subject()` + `get_claims()`) and hands the result to
 `_token_identity.principal_from_claims()`, which classifies the caller and
 applies the claim keys registered at startup via `configure_identity_claims()`.
 The split follows the [library north star](library-north-star.md):
-`_identity.py` is library code, holds only the value and its binding, and never
+the library is never given the caller (#2020). It knows only what each of its
+operations is told: a name and email to record a change under, which is all its
+own `Principal` (`_identity.py`) holds, and the producer of a text. Library code never
 imports the server or its framework, not even inside a function;
 `tests/test_library_imports.py` checks that for every module the library reaches
 (#2018). Tokens, claim keys and service subjects are the server's, so the rules
 that read them live in the server (#3200). The write tools name the result's
 name and email as the author of the change (`write_identity_scope()` in
-`_tools/writer.py`) around their `asyncio.to_thread` call, together with the OKF
-write intent whose actor derives from the **same** Principal.
+`_tools/writer.py`) around their `asyncio.to_thread` call. When the change writes
+a note's text and the **same** Principal is a person, they also name
+`human:<subject>` as its producer. For any other caller they name none, and the
+library's default, the tool actor, stands. The OKF north star rules that
+`human:` default out; #1443 changes it here, in the server.
 
 The library's operation for naming an author is `change_author(name=, email=)`
 (#3200), and the server uses it like any caller. It is a function and not a
@@ -5138,6 +5143,13 @@ in the block. It names only the author of the recorded change: the
 [OKF north star](okf-north-star.md) keeps the requester apart from the writer of
 the text, so the operation never reaches a `generated` stamp. Blank parts count
 as left out, so a blank claim falls back to the configured identity.
+
+The writer of the text is named with `okf_producer(by)` (#2020), a function for
+the same reason. It takes an OKF actor as a string, never a caller, and refuses
+one in neither of the two forms of OKF 0.3 §7, so the library writes no
+`generated.by` that it would itself report as malformed. Whether the named
+producer or a `generated.by` in the written text should win is #1443's to
+decide, and the docstring tells a caller not to rely on it.
 
 OKF uses the subject classification;
 Git independently uses the configured name/email claims or static fallback.
@@ -5158,7 +5170,7 @@ the `old_path` opt-in above so third-party three-argument callbacks are
 untouched. `GitWriteStrategy.__call__` consumes the Principal's
 `display_name`/`email` as the commit `--author` (committer stays the static
 identity); the `git/` package imports nothing from `fastmcp` (guard-tested),
-so non-MCP drivers supply a `Principal` instead of faking request context.
+so a program without MCP names the author instead of faking request context.
 
 A configured claim the token does not carry is reported, not just fallen
 back from (#1331). `_resolve_claim()` logs `git_commit_claim_unusable`
@@ -5179,7 +5191,7 @@ that retains its identifier but stamps the tool actor. This covers single,
 custom and mapped bearer credentials, including their use alongside OIDC.
 Without an attributable token the principal is `local` with no subject.
 A real token `sub` spelled `local` is distinct from the no-auth sentinel.
-`resolve_human_subject(principal)` checks the kind, so `trust-auth` refuses service
+`Principal.human_subject` checks the kind, so `trust-auth` refuses service
 credentials; an affirmative elicitation instead records `human:local`.
 The external contract is in [authenticated subjects](reference/authenticated-subjects.md).
 OAuth `sub` can also identify a service. A token with a `sub` is a `service`
@@ -5193,11 +5205,7 @@ Every other `sub` keeps human attribution, an application
 assumption, as is the marker check itself where client and user IDs share a
 namespace (RFC 9700 §4.15.1 makes avoiding that the issuer's job). Keycloak, authentik and Zitadel issue client-credentials tokens
 to a service account with no marker, and those are recorded as human unless
-listed. Name/email claim extraction is independent. `_okf_write.py` used to re-derive them in a fallback branch that
-read `get_subject()` itself; its resolvers now take the `Principal` the tool
-resolved, so the rules cannot drift between two copies. The dead `resolve_write_actor()` went
-with that branch: since #1160 the write tools stamp
-`principal.okf_actor(...)` directly. Registering the claim keys likewise
+listed. Name/email claim extraction is independent. Registering the claim keys
 moved out of the git-strategy builder into `to_vault_instances`, so
 configuring identity is not the git builder's job.
 Background paths without an acting person — the pull-loop conflict commits,
