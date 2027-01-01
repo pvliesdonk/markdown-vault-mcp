@@ -1,22 +1,31 @@
 # Subsystems governed by a north star
 
-A north star is the adopted, whole-lifetime vision for one complex subsystem:
-where it is going and the major road there, in as much detail as that needs.
-It does not settle every decision.
-A change to a subsystem listed here is made against its north star. Where the
-north star and `design.md` differ, the north star says where the subsystem is
-going and `design.md` says what is built today.
+A north star describes the intended end state of one complex subsystem: the
+few big ideas that take many milestones to come true, and why they matter. It
+exists so that small changes add up to that picture instead of drifting from
+it. It is not a plan, a specification or a record of decisions: the
+[roadmap](roadmap.md) orders the work, and [design.md](design.md) says what is
+built today.
+
+The `working-under-a-north-star` skill
+([.agents/skills/working-under-a-north-star](../../.agents/skills/working-under-a-north-star/SKILL.md))
+says how to judge a change to a subsystem listed here. The
+`writing-a-north-star` skill
+([.agents/skills/writing-a-north-star](../../.agents/skills/writing-a-north-star/SKILL.md))
+says how to write, revise or reopen a north star.
 
 ## Governed subsystems
 
 ### OKF
 
 - **North star:** [okf-north-star.md](okf-north-star.md), adopted on
-  11 September 2026 and again on 25 November 2026, after it was reopened
-  ([#2459](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2459)).
-  Amended with the storage north star, which separates the stored bundle from
-  the one the server presents
-  ([#2538](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2538)).
+  11 September 2026 ([#1441](https://github.com/pvliesdonk/markdown-vault-mcp/pull/1441))
+  and again on 25 November 2026
+  ([#2476](https://github.com/pvliesdonk/markdown-vault-mcp/pull/2476)), after it was
+  reopened ([#2459](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2459)).
+  Amended on 29 November 2026 with the storage north star, which separates
+  the stored bundle from the one the server presents
+  ([#2637](https://github.com/pvliesdonk/markdown-vault-mcp/pull/2637)).
 - **Under it:** [okf-roadmap.md](okf-roadmap.md) sequences the work.
   [okf.md](okf.md) records the earlier design; it is historical wherever it
   conflicts with the north star.
@@ -49,7 +58,7 @@ going and `design.md` says what is built today.
 
 ### Storage and search
 
-- **North star:** [storage-north-star.md](storage-north-star.md), adopted by merging the pull request that proposes it, after spike [#2463](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2463) ([#2538](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2538)).
+- **North star:** [storage-north-star.md](storage-north-star.md), adopted on 29 November 2026 by merging [#2637](https://github.com/pvliesdonk/markdown-vault-mcp/pull/2637), after spike [#2463](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2463) ([#2538](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2538)).
 - **Under it:**
   - epic [#1499](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1499) (embedding storage) and the content side of epic [#1474](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1474) (database-owned vaults);
   - the roadmap's "Sustainable embedding storage and search" and "Versioned vaults without Git" sections;
@@ -64,7 +73,7 @@ going and `design.md` says what is built today.
 
 ### The library and its public surfaces
 
-- **North star:** [library-north-star.md](library-north-star.md), adopted by merging the pull request that proposes it, after spike [#2464](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2464) ([#2540](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2540)).
+- **North star:** [library-north-star.md](library-north-star.md), adopted on 30 December 2026 by merging [#3187](https://github.com/pvliesdonk/markdown-vault-mcp/pull/3187), after spike [#2464](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2464) ([#2540](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2540)).
 - **Under it:** epics [#1471](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1471) (the first-class library) and [#2011](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2011) (custom backends), and the roadmap's "First-class library" and "Hosted terminal discovery" sections.
 - **Governs these modules** in `src/markdown_vault_mcp/`: `vault.py`, the `facets/` package, `types.py`, `query_types.py`, `exceptions.py`, `cli.py` and the `_cli_*.py` modules.
 - **Governs the public surfaces anywhere else:**
@@ -78,7 +87,7 @@ going and `design.md` says what is built today.
 
 ### The release system
 
-- **North star:** [release-north-star.md](release-north-star.md), adopted by merging the pull request that proposes it, after spike [#2465](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2465) ([#2547](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2547)).
+- **North star:** [release-north-star.md](release-north-star.md), adopted on 30 December 2026 by merging [#3192](https://github.com/pvliesdonk/markdown-vault-mcp/pull/3192), after spike [#2465](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2465) ([#2547](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2547)).
 - **Under it:**
   - `design.md`, "Release channels", which describes what is built;
   - the contributor page [release-process.md](../contribute/release-process.md);
@@ -95,9 +104,8 @@ going and `design.md` says what is built today.
 
 ## Not yet governed
 
-This subsystem is to get a north star. Its research issue lists the
-decisions it would have to make, and its writing issue carries the scope the
-account holder chose:
+This subsystem is to get a north star. Its research issue informs it, and its
+writing issue carries the scope the account holder chose:
 
 | Subsystem | Research | North star |
 |---|---|---|
@@ -116,15 +124,3 @@ holder's words, 28 November 2026: "The visual surface does not have an actual
 record why ([#2466](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2466)).
 A change to vault views is judged on its own issue's outcome. A north star is
 written if a vision forms.
-
-## Silent, settled or ruled out
-
-The `working-under-a-north-star` skill
-([.agents/skills/working-under-a-north-star](../../.agents/skills/working-under-a-north-star/SKILL.md))
-classifies each decision a change needs:
-- **Silent:** the north star does not cover the question. Decide it as an
-  implementation choice and state it in the pull request.
-- **Settled:** follow the north star.
-- **Ruled out:** the change would contradict the north star, or the road
-  ahead it sets is unclear. Stop and reopen it as a whole, by the method of
-  [#2459](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2459).

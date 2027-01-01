@@ -32,20 +32,22 @@ Suggested direction, for the account holder to file.
 ## Changes to a governed subsystem
 
 For a diff that touches a subsystem listed in `docs/design/north-stars.md`,
-read its north star and classify the diff's choices as the
+read its north star and judge the diff's direction as the
 `working-under-a-north-star` skill does, then report:
 
-- a pull request whose "Governing north star" section names no north star or
-  no passage;
-- a choice that a passage of the north star, or a decision recorded on its
-  reopening issue, rules out, or that leaves the road ahead it sets unclear:
-  a blocker, because the change waits for the north star to be reopened,
-  whatever else the review finds;
-- a choice the north star is silent on that the pull request does not state
-  as "The north star is silent on X; I chose Y because Z".
+- a change that moves away from the end state, or shows that one of its big
+  ideas may be wrong: a blocker, unless the issue records that the account
+  holder accepted the detour;
+- a pull request whose "Governing north star" section does not name the big
+  idea the change touches.
 
-A choice the north star does not mention is not a finding when the pull
-request states it; check that the stated reason holds instead.
+Code that is still far from the end state is not a finding.
+
+## Choices
+
+Report a choice that the account holder might reasonably have made
+differently and that the pull request's "Choices" section does not state.
+For a stated choice, check that its reason holds.
 
 ## Tests
 

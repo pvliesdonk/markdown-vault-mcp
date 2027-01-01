@@ -11,12 +11,17 @@ One or two sentences, in observation terms: what changed, and why.
 
 ## Governing north star
 
-Name the north star in `docs/design/north-stars.md` that governs this change,
-and the passages that apply; write "none" when the change touches no governed
-subsystem. For each decision the north star is silent on, add one line:
-"The north star is silent on X; I chose Y because Z." A change the north
-star rules out does not belong in this PR: reopen the north star first (the
-`working-under-a-north-star` skill).
+Name the big idea this change touches, from the north star in
+`docs/design/north-stars.md` that governs it, and say in one line whether the
+change moves toward it or makes no difference. Write "none" when the change
+touches no governed subsystem. A change that moves away from it waits for
+the account holder (the `working-under-a-north-star` skill).
+
+## Choices
+
+List each choice the account holder might reasonably have made differently,
+with the reason: "I chose Y over Z because W." Leave out choices that only
+show inside the code. Write "none" when there are none.
 
 ## What this PR deliberately does NOT do
 
