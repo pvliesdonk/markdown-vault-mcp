@@ -108,7 +108,6 @@ NOT_YET_SUPPORTED = frozenset(
     [
         "GitWriteSettings.engines",
         "markdown_vault_core._path_policy.closed_patterns",
-        "markdown_vault_core._scheduler.Debouncer",
         "markdown_vault_core.git._engines.engine_builder",
         "markdown_vault_core.git.interfaces.VersionedStore",
         "markdown_vault_core.providers.EmbeddingProvider",

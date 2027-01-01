@@ -343,6 +343,7 @@ source = [
     "packages/markdown-vault-core/src/markdown_vault_core/summarizer.py",
     "packages/markdown-vault-core/src/markdown_vault_core/types.py",
     "packages/markdown-vault-core/src/markdown_vault_core/utils/__init__.py",
+    "src/markdown_vault_mcp/_debounce.py",
     "src/markdown_vault_mcp/utils/serialization.py",
     "packages/markdown-vault-core/src/markdown_vault_core/utils/text_edit.py",
 ]
@@ -350,6 +351,7 @@ tests = [
     "tests/test_clock.py",
     "tests/test_conventions.py",
     "tests/test_custom_title_threading.py",
+    "tests/test_debounce.py",
     "tests/test_facet_*.py",
     "tests/test_file_watcher.py",
     "tests/test_graph.py",

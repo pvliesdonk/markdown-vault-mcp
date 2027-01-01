@@ -10081,11 +10081,12 @@ marked `small` or `medium` fails collection (#2796).
   deadlines are not covered: they run on the real event loop (#2889).
 - Work run after a delay goes through `_scheduler.py`'s `Scheduler`, whose
   `call_later` returns a cancellable handle; `THREAD_SCHEDULER` starts a
-  daemon `threading.Timer` (#2890). `Debouncer` builds a debounce on it, and
-  the file watcher owns one; the git `PushScheduler` takes a `Scheduler`
-  directly. In a small test, `tests/fixtures/scheduler.py`'s `FakeScheduler`
-  runs the due callbacks on the test's own thread when the test advances its
-  `FakeClock`, so a debounce or expiry is tested without a thread or a wait.
+  daemon `threading.Timer` (#2890); the git `PushScheduler` takes one. The
+  server's file watcher waits through its own `_debounce.py`'s `Debouncer`,
+  which takes the function that starts the wait, because nothing in the
+  library debounces (#2020). In a small test, `tests/fixtures/scheduler.py`'s
+  `FakeScheduler` runs the due callbacks on the test's own thread when the test
+  advances its `FakeClock`, so a debounce or expiry is tested without a thread or a wait.
 - A stub or an interaction assertion is used only where no fake fits, or
   where the interaction itself is the behaviour under test.
 - An asyncio deadline, timeout or sleep runs on a real event loop, and its

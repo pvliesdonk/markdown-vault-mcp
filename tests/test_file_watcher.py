@@ -12,7 +12,7 @@ Failure modes covered:
   but not on stdio, where its route is never mounted (#1263)
 
 The debounce conditions themselves (one call per burst, stop, resume, a
-raising callback) are tested small on the Debouncer in test_scheduler.py, and
+raising callback) are tested small on the Debouncer in test_debounce.py, and
 the settings in test_config.py.
 """
 
@@ -44,8 +44,8 @@ from watchdog.events import (
     FileSystemEvent,
 )
 
-from markdown_vault_core._scheduler import Debouncer
 from markdown_vault_mcp import _file_watcher
+from markdown_vault_mcp._debounce import Debouncer
 from markdown_vault_mcp._file_watcher import (
     VaultFileWatcher,
     _contains_internal_dir,
@@ -412,7 +412,9 @@ class TestTheDebounce:
         """The scheduler the watcher's debouncer waits on."""
         timers = FakeScheduler()
         monkeypatch.setattr(
-            _file_watcher, "Debouncer", partial(Debouncer, scheduler=timers)
+            _file_watcher,
+            "Debouncer",
+            partial(Debouncer, start_timer=timers.call_later),
         )
         return timers
 
@@ -661,7 +663,9 @@ def test_only_the_visible_change_restarts_the_wait(
             handled.set()
 
     monkeypatch.setattr(
-        _file_watcher, "Debouncer", partial(Debouncer, scheduler=_Restarts())
+        _file_watcher,
+        "Debouncer",
+        partial(Debouncer, start_timer=_Restarts().call_later),
     )
     monkeypatch.setattr(_VaultEventHandler, "on_any_event", record)
     watcher = _make_watcher(source_dir, lambda: None)
