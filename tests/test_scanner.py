@@ -8,6 +8,7 @@ tests are medium.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -16,6 +17,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 import yaml
+from hypothesis import given
+from hypothesis import strategies as st
 
 from markdown_vault_core.hashing import compute_etag
 from markdown_vault_core.scanner import (
@@ -1069,6 +1072,11 @@ class TestParseFrontmatter:
                 "a value does not fit its type tag, such as a !!timestamp that is no "
                 "date or an empty !!float",
             ),
+            (
+                f"---\na: !!float '{'1:' * 400}1'\n---\n",
+                "a value does not fit its type tag, such as a !!timestamp that is no "
+                "date or an empty !!float",
+            ),
         ],
         ids=[
             "mark",
@@ -1078,6 +1086,7 @@ class TestParseFrontmatter:
             "json",
             "timestamp",
             "empty float",
+            "huge float",
         ],
     )
     def test_the_reason_is_one_line_that_says_where(
@@ -1333,3 +1342,29 @@ def test_a_block_with_a_property_or_no_text_is_frontmatter(source: str) -> None:
 )
 def test_a_block_that_cannot_be_read_is_still_cut_off(source: str) -> None:
     assert strip_frontmatter_block(f"---\n{source}\n---\nBody\n") == "Body\n"
+
+
+@pytest.mark.medium  # Hypothesis
+@given(
+    tag=st.sampled_from(
+        [
+            "null",
+            "bool",
+            "int",
+            "float",
+            "binary",
+            "timestamp",
+            "omap",
+            "pairs",
+            "set",
+            "str",
+            "seq",
+            "map",
+        ]
+    ),
+    value=st.text("019abz:.-+_~ []{},", max_size=12),
+)
+def test_a_tagged_value_is_read_or_refused_as_yaml(tag: str, value: str) -> None:
+    """#3284: no other error gets out, whatever PyYAML makes of the value."""
+    with contextlib.suppress(yaml.YAMLError):
+        parse_frontmatter(f"---\na: !!{tag} {value}\nb: !!{tag} '{value}'\n---\n")

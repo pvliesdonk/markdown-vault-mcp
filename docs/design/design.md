@@ -228,7 +228,8 @@ every record as missing. A parser can also fail with an error that is not its
 own: PyYAML raises an `AttributeError` for a `!!timestamp` that is no timestamp
 and an `IndexError` for an empty `!!float`, and a parser can raise a
 `RecursionError` for a block nested too deeply (#3284). `parse_frontmatter`
-turns each into the same error as any other bad block.
+turns any of them into the same error as any other bad block, without a list
+of the errors a parser may raise.
 
 The OKF audit still reports a list or a sentence between two `---` lines as
 `unparseable_frontmatter`: OKF 0.3 §4 asks the block to be a mapping, and
