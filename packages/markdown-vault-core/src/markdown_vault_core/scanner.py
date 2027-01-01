@@ -906,10 +906,10 @@ def parse_frontmatter(text: str) -> frontmatter.Post:
     leading U+FEFF is an encoding signature, not content, and is skipped
     first, as OKF's own parser does (#2452). A
     YAML failure propagates as the ``yaml.YAMLError`` it already was; every
-    other handler's failure — all of them ``ValueError`` subclasses — is
-    re-raised as :class:`MalformedFrontmatterError`, which is one. So is the
-    ``AttributeError`` PyYAML raises for a value that does not fit its type
-    tag, such as a ``!!timestamp`` that is no timestamp (#3253).
+    other handler's failure is re-raised as :class:`MalformedFrontmatterError`,
+    which is one. So is whatever else PyYAML raises for a value that does not
+    fit its type tag, such as an ``AttributeError`` for a ``!!timestamp`` that
+    is no timestamp (#3253, #3284).
 
     Args:
         text: Raw markdown text, frontmatter block included.
@@ -931,13 +931,20 @@ def parse_frontmatter(text: str) -> frontmatter.Post:
     try:
         metadata, content = frontmatter.parse(text, handler=handler)
     except ValueError as exc:
-        # yaml.YAMLError is not a ValueError, so it is never caught here and
-        # reaches the caller unchanged.
+        # yaml.YAMLError is not a ValueError, so it is never caught here.
         raise MalformedFrontmatterError(str(exc)) from exc
-    except AttributeError as exc:
-        # PyYAML's own message names its internals, so it stays the cause.
+    except RecursionError as exc:
+        # Neither parser has an error of its own for every depth it gives up at.
+        raise MalformedFrontmatterError("the block is nested too deeply") from exc
+    except yaml.YAMLError:
+        raise
+    except Exception as exc:
+        # Any error, not a list of them, as in leading_block: PyYAML builds a
+        # tagged value without checking it. Its message names its internals,
+        # so it stays the cause.
         raise MalformedFrontmatterError(
-            "a value does not fit its type tag, such as a !!timestamp that is no date"
+            "a value does not fit its type tag, such as a !!timestamp that is no "
+            "date or an empty !!float"
         ) from exc
     if not metadata:
         # frontmatter.parse drops a list or a sentence without a word (#3071).

@@ -8,6 +8,7 @@ tests are medium.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -16,6 +17,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 import yaml
+from hypothesis import given
+from hypothesis import strategies as st
 
 from markdown_vault_core.hashing import compute_etag
 from markdown_vault_core.scanner import (
@@ -1061,10 +1064,30 @@ class TestParseFrontmatter:
             ),
             (
                 "---\na: !!timestamp b\n---\n",
-                "a value does not fit its type tag, such as a !!timestamp that is no date",
+                "a value does not fit its type tag, such as a !!timestamp that is no "
+                "date or an empty !!float",
+            ),
+            (
+                "---\na: !!float ''\n---\n",
+                "a value does not fit its type tag, such as a !!timestamp that is no "
+                "date or an empty !!float",
+            ),
+            (
+                f"---\na: !!float '{'1:' * 400}1'\n---\n",
+                "a value does not fit its type tag, such as a !!timestamp that is no "
+                "date or an empty !!float",
             ),
         ],
-        ids=["mark", "context", "same line", "no mark", "json", "timestamp"],
+        ids=[
+            "mark",
+            "context",
+            "same line",
+            "no mark",
+            "json",
+            "timestamp",
+            "empty float",
+            "huge float",
+        ],
     )
     def test_the_reason_is_one_line_that_says_where(
         self, block: str, reason: str
@@ -1079,6 +1102,23 @@ class TestParseFrontmatter:
         with pytest.raises(yaml.YAMLError) as excinfo:
             parse_frontmatter(block)
         assert frontmatter_error_reason(excinfo.value) == reason
+
+    def test_a_block_nested_too_deeply_has_a_reason(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#3284: how deep the reader gets depends on the machine's stack."""
+        from markdown_vault_core.scanner import (
+            MalformedFrontmatterError,
+            parse_frontmatter,
+        )
+
+        def too_deep(*_args: object, **_kwargs: object) -> None:
+            raise RecursionError
+
+        monkeypatch.setattr("frontmatter.default_handlers.json.loads", too_deep)
+
+        with pytest.raises(MalformedFrontmatterError, match="nested too deeply"):
+            parse_frontmatter('{\n"a": [[1]]\n}\n')
 
     def test_malformed_yaml_still_raises_the_yaml_error_itself(self) -> None:
 
@@ -1302,3 +1342,29 @@ def test_a_block_with_a_property_or_no_text_is_frontmatter(source: str) -> None:
 )
 def test_a_block_that_cannot_be_read_is_still_cut_off(source: str) -> None:
     assert strip_frontmatter_block(f"---\n{source}\n---\nBody\n") == "Body\n"
+
+
+@pytest.mark.medium  # Hypothesis
+@given(
+    tag=st.sampled_from(
+        [
+            "null",
+            "bool",
+            "int",
+            "float",
+            "binary",
+            "timestamp",
+            "omap",
+            "pairs",
+            "set",
+            "str",
+            "seq",
+            "map",
+        ]
+    ),
+    value=st.text("019abz:.-+_~ []{},", max_size=12),
+)
+def test_a_tagged_value_is_read_or_refused_as_yaml(tag: str, value: str) -> None:
+    """#3284: no other error gets out, whatever PyYAML makes of the value."""
+    with contextlib.suppress(yaml.YAMLError):
+        parse_frontmatter(f"---\na: !!{tag} {value}\nb: !!{tag} '{value}'\n---\n")

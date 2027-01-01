@@ -224,10 +224,12 @@ of a property; its links count in `links_skipped`. Its title is the first
 heading in the file, one inside the block included: a heading in prose and a YAML comment look the same there, and
 the server does not guess which it was. `summarize` works from the text, so it
 includes the note. The `okf` annotation is left out, because it would report
-every record as missing. A value that does not fit its type tag, such as a
-`!!timestamp` that is no timestamp, can fail in PyYAML with an
-`AttributeError`; `parse_frontmatter` turns that into the same error as any
-other bad block.
+every record as missing. A parser can also fail with an error that is not its
+own: PyYAML raises an `AttributeError` for a `!!timestamp` that is no timestamp
+and an `IndexError` for an empty `!!float`, and a parser can raise a
+`RecursionError` for a block nested too deeply (#3284). `parse_frontmatter`
+turns any of them into the same error as any other bad block, without a list
+of the errors a parser may raise.
 
 The OKF audit still reports a list or a sentence between two `---` lines as
 `unparseable_frontmatter`: OKF 0.3 §4 asks the block to be a mapping, and
