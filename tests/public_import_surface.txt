@@ -151,6 +151,7 @@ GitWriteSettings.push_delay_s: float = 30.0
 GitWriteSettings.repo_url: str | None = None
 GitWriteSettings.token: str | None = None
 GitWriteSettings.username: str = 'x-access-token'
+GitWriteSettings.version_control: VersionControl = 'git'
 GitWriteStrategy
 GitWriteStrategy.__init__(settings: GitWriteSettings | None = None, *, repo_path: Path | None = None) -> None
 GitWriteStrategy.close() -> None
@@ -713,6 +714,7 @@ VaultStats.link_count: int = 0
 VaultStats.orphan_count: int = 0
 VaultStats.semantic_search_available: bool
 VaultUnavailableError(MarkdownMCPError)
+VersionControl = 'git' | 'none'
 VoyageProvider(EmbeddingProvider)
 VoyageProvider.__init__(api_key: str, *, model: str = 'voyage-4', timeout: float = 30.0) -> None
 VoyageProvider.context_length: int | None

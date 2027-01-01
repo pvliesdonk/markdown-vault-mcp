@@ -8853,14 +8853,16 @@ history: `history_root`, `clone`, `origin_address` and `runtime_version`.
 outside `git/_cli_engine.py` that reaches `GitCliEngine`; the structural
 test fails any other module that imports or names it.
 
-One operator setting names the builder (#2516), after the north star's
-"Which engine records that history is chosen per vault":
-`MARKDOWN_VAULT_MCP_VERSION_CONTROL`, with the values `git` (the default,
-`GIT_COMMAND_LINE`) and `none` (`NO_VERSION_CONTROL`). `engine_builder`
-maps a value to its builder from one registry, so a further engine is one
-entry there and one value in `config_sections.git.VERSION_CONTROL_VALUES`,
-which validation reads because configuration cannot import the `git`
-package; a test holds the two lists equal.
+One setting names the builder (#2516), after the north star's "Which engine
+records that history is chosen per vault": `GitWriteSettings.version_control`
+in the library (#2020), which the server fills from
+`MARKDOWN_VAULT_MCP_VERSION_CONTROL`. Its values are `git` (the default,
+`GIT_COMMAND_LINE`) and `none` (`NO_VERSION_CONTROL`), the type
+`VersionControl`; the settings refuse any other. `engine_builder` maps a value
+to its builder from one registry, so a further engine is one entry there and
+one value in `VersionControl`. The server repeats the values in
+`config_sections.git.VERSION_CONTROL_VALUES`, because its configuration
+cannot import the `git` package; a test holds the three lists equal.
 
 The real-repository scenarios hold every engine to the same behaviour
 (#2517, after the north star's "A rule written once holds for every
@@ -8900,8 +8902,9 @@ needs scenarios arranged for it.
 - `RepoBootstrap.engines` holds the vault's builder, one copy beside the
   root it memoises. `GitWriteStrategy._engines` and the push scheduler read
   it there, so replacing it on the strategy replaces it for every
-  collaborator. `GitWriteSettings.engines` carries the builder to the
-  bootstrap's constructor, so it is in place before the strategy's own
+  collaborator. The constructor hands the bootstrap the builder that
+  `version_control` names, or the one in `GitWriteSettings.engines` when a
+  test passes its own, so it is in place before the strategy's own
   constructor clones, reads `origin`, probes the version or inspects the
   working tree.
 - Inside the strategy every engine comes from one of three seams,

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
+from markdown_vault_core.git._engines import GIT_COMMAND_LINE, NO_VERSION_CONTROL
 from tests.fixtures.clock import FakeClock
 
 if TYPE_CHECKING:
@@ -96,9 +97,9 @@ def test_no_settings_means_the_default_settings() -> None:
     bare = GitWriteStrategy()
     explicit = GitWriteStrategy(defaults)
     try:
-        assert bare._engines is explicit._engines is defaults.engines
+        assert bare._engines is explicit._engines is GIT_COMMAND_LINE
         for field in fields(GitWriteSettings):
-            if field.name == "engines":
+            if field.name in {"engines", "version_control"}:
                 continue
             attribute = f"_{field.name}"
             assert getattr(bare, attribute) == getattr(explicit, attribute)
@@ -175,6 +176,7 @@ def test_default_committer_without_checkout_identity_needs_no_warning(
 def test_settings_reach_the_strategy_and_its_collaborators() -> None:
     """Every setting configures the strategy and the collaborators it builds."""
     settings = GitWriteSettings(
+        version_control="none",
         token="secret",
         username="user",
         repo_url="https://example.com/repo",
@@ -189,7 +191,7 @@ def test_settings_reach_the_strategy_and_its_collaborators() -> None:
     )
     strategy = GitWriteStrategy(settings=settings)
     try:
-        assert strategy._engines is settings.engines
+        assert strategy._engines is NO_VERSION_CONTROL
         for name in (
             "clock",
             "token",

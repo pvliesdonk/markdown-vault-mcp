@@ -53,6 +53,24 @@ strategy = GitWriteStrategy(settings, repo_path=Path("/path/to/vault"))
 
 Omitting `settings` (or passing `None`) uses `GitWriteSettings()`. The settings object is frozen; use `dataclasses.replace` to derive a changed copy.
 
+## Version control on or off
+
+`GitWriteSettings.version_control` names what keeps the vault's history:
+
+- `"git"`, the default, uses the repository the folder is in. A folder in no repository has no history.
+- `"none"` keeps no history and runs no git command, even for a folder inside a repository.
+
+Any other value raises `ConfigurationError`. Use the setting when your program decides per vault:
+
+```python { .run data-expect="settings" }
+from markdown_vault_core import GitWriteSettings
+
+keep_history = False
+settings = GitWriteSettings(version_control="git" if keep_history else "none")
+```
+
+A vault that never keeps a history needs no strategy at all: see [A vault without a store](vault.md#a-vault-without-a-store).
+
 ## Migrating from 8.x
 
 The configuration keywords on `GitWriteStrategy` have been removed: `token`, `username`, `repo_url`, `managed`, `enable_pull`, `enable_push`, `push_delay_s`, `commit_name`, `commit_email` and `git_lfs`. Move each value to the same-named field on `GitWriteSettings`. Replace `GitWriteStrategy(token=token, push_delay_s=30, repo_path=root)` with:

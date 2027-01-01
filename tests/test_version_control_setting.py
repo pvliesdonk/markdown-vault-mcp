@@ -10,7 +10,7 @@ import contextlib
 import logging
 import subprocess
 import threading
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, get_args
 from unittest.mock import MagicMock, create_autospec
 
 import pytest
@@ -26,6 +26,7 @@ from markdown_vault_core.git._engines import (
 )
 from markdown_vault_core.git._no_history import NO_HISTORY
 from markdown_vault_core.git.bootstrap import RepoBootstrap
+from markdown_vault_core.git.types import VersionControl
 from markdown_vault_core.vault import Vault
 from markdown_vault_core.vault_settings import VaultSettings
 from markdown_vault_mcp.config import ProjectConfig
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from markdown_vault_core.git import VersionedStore
+    from markdown_vault_core.git._engines import EngineBuilder
 
 _PREFIX = "MARKDOWN_VAULT_MCP_"
 _URL = "https://example.invalid/vault.git"
@@ -189,9 +191,44 @@ class TestTheSetting:
         assert GitConfig(token="t0k").synchronises is True
         assert GitConfig(token="t0k", version_control="none").synchronises is False
 
-    def test_every_value_names_a_builder(self) -> None:
-        builders = [engine_builder(value) for value in VERSION_CONTROL_VALUES]
-        assert builders == [GIT_COMMAND_LINE, NO_VERSION_CONTROL]
+    def test_the_server_offers_what_the_library_has_a_builder_for(self) -> None:
+        values = get_args(VersionControl)
+        assert values == VERSION_CONTROL_VALUES
+        assert [engine_builder(value) for value in values] == [
+            GIT_COMMAND_LINE,
+            NO_VERSION_CONTROL,
+        ]
+
+
+@pytest.mark.small
+class TestTheLibrarysSetting:
+    """``GitWriteSettings.version_control`` chooses for a program of one's own."""
+
+    @pytest.mark.parametrize(
+        ("settings", "builder"),
+        [
+            (GitWriteSettings(), GIT_COMMAND_LINE),
+            (GitWriteSettings(version_control="none"), NO_VERSION_CONTROL),
+            (
+                GitWriteSettings(version_control="none", engines=GIT_COMMAND_LINE),
+                GIT_COMMAND_LINE,
+            ),
+        ],
+        ids=["default", "none", "a builder of one's own"],
+    )
+    def test_it_names_the_builder_of_the_store(
+        self, settings: GitWriteSettings, builder: EngineBuilder
+    ) -> None:
+        store = GitWriteStrategy(settings)
+        assert store._bootstrap.engines is builder
+        store.close()
+
+    def test_another_value_is_refused(self) -> None:
+        with pytest.raises(ConfigurationError) as raised:
+            GitWriteSettings(version_control="svn")  # type: ignore[arg-type]
+        assert str(raised.value) == (
+            "version_control must be one of git, none; got 'svn'."
+        )
 
 
 @pytest.mark.small

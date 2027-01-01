@@ -284,11 +284,10 @@ def _store_without_history(source_dir: Path) -> VersionedStore:
         source_dir: The vault root.
     """
     from markdown_vault_core.git import GitWriteSettings, GitWriteStrategy
-    from markdown_vault_core.git._engines import NO_VERSION_CONTROL
 
     return GitWriteStrategy(
         settings=GitWriteSettings(
-            engines=NO_VERSION_CONTROL, enable_pull=False, enable_push=False
+            version_control="none", enable_pull=False, enable_push=False
         ),
         repo_path=source_dir,
     )

@@ -53,6 +53,7 @@ For annotations in your own code. Most name a fixed set of words.
 | `RevisionToken` | `ContentEntry` |
 | `SearchColumn` | the keys of `VaultSettings.fts_weights` |
 | `SummarySkipReason` | `SummarySkip.reason` |
+| `VersionControl` | `GitWriteSettings.version_control` |
 | `WriteCallback` | the `on_write` of a `Vault` |
 | `WriteOperation` | the operation a `WriteCallback` is told |
 

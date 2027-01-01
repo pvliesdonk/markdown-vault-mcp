@@ -8,6 +8,10 @@ from typing import TYPE_CHECKING, Final, Literal, get_args
 if TYPE_CHECKING:
     from pathlib import Path
 
+#: Which engine keeps a vault's history: the values
+#: :attr:`GitWriteSettings.version_control` takes, default first.
+VersionControl = Literal["git", "none"]
+
 #: What a pull did: the closed set :attr:`PullResult.outcome` takes.
 PullOutcome = Literal[
     "up_to_date",
