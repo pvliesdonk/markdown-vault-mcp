@@ -10086,7 +10086,8 @@ marked `small` or `medium` fails collection (#2796).
   which takes the function that starts the wait, because nothing in the
   library debounces (#2020). In a small test, `tests/fixtures/scheduler.py`'s
   `FakeScheduler` runs the due callbacks on the test's own thread when the test
-  advances its `FakeClock`, so a debounce or expiry is tested without a thread or a wait.
+  advances its `FakeClock`, so a debounce or expiry is tested without a thread
+  or a wait.
 - A stub or an interaction assertion is used only where no fake fits, or
   where the interaction itself is the behaviour under test.
 - An asyncio deadline, timeout or sleep runs on a real event loop, and its

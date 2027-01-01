@@ -4,15 +4,11 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import TYPE_CHECKING
 
 import pytest
 
 from markdown_vault_mcp._debounce import Debouncer
 from tests.fixtures.scheduler import FakeScheduler
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
 
 @pytest.mark.medium  # starts a timer thread
@@ -99,21 +95,9 @@ class TestDebouncer:
         assert calls == [1, 1]
 
     def test_a_wait_cancelled_too_late_does_not_act(self) -> None:
-        # A real timer can start running just as poke() cancels it; this
-        # scheduler ignores cancel() to play that race out.
-        class Ignored:
-            def cancel(self) -> None:
-                pass
-
-        class LateCancels(FakeScheduler):
-            def call_later(  # type: ignore[override]
-                self, delay_s: float, callback: Callable[[], None]
-            ) -> Ignored:
-                super().call_later(delay_s, callback)
-                return Ignored()
-
+        # A real timer can start running just as poke() cancels it.
         runs: list[int] = []
-        debouncer, scheduler = self._debouncer(runs, LateCancels())
+        debouncer, scheduler = self._debouncer(runs, FakeScheduler(late_cancels=True))
         debouncer.poke()
         scheduler.advance(0.5)
         debouncer.poke()
