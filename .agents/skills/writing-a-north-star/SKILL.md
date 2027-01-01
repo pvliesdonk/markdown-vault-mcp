@@ -12,7 +12,7 @@ is not a plan, a specification or a record of decisions.
 
 ## 1. Talk first
 
-Ask the account holder, one question at a time:
+Interview the account holder with the `grilling` skill. Settle these first:
 
 - What is true when this subsystem is finished, and for whom?
 - Why does that matter?
