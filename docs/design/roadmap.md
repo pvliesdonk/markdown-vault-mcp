@@ -209,9 +209,9 @@ version drops it, leaving shared protocol definitions ([#2015][2015]).
 
 `derived` — So the package splits into separate distributions in one repository:
 a library free of FastMCP, `markdown-vault-mcp` as the server, and a remote
-client, all at one version with exact pins. The
-[library north star](library-north-star.md) holds that destination. It needs
-release support for several distributions ([#3186][3186]), import independence
+client, all at one version with exact pins ([#2540][2540] records the names).
+This serves the end state in the [library north star](library-north-star.md).
+It needs release support for several distributions ([#3186][3186]), import independence
 (including [#2016][2016]) and a CLI whose local and remote paths are separate.
 [Refinement #1472][1472] turned that into features under
 [epic #1471][1471]; GitHub holds them and their dependencies.
@@ -1777,7 +1777,7 @@ boundary far from the plan:
 - **One shape, two rules.** MCP payloads are the library's dataclasses, so
   one edit changes two surfaces under two compatibility rules.
 
-`derived` — The library north star ([#2540][2540]) covers:
+`derived` — The library north star ([#2540][2540]) was scoped to cover:
 - the Python caller surface;
 - packaging and distributions;
 - the CLI and client;
@@ -1812,7 +1812,7 @@ mcpb bundle points there (`release.yml`).
 built, generalized to a set of distributions released together, and settles
 those reversals in its rediscussion. The vision and
 [release-migration.md](release-migration.md) then become historical. It meets
-the library north star at the `==` pins between distributions.
+the library's packaging at the `==` pins between distributions.
 
 `stated` — On vault views: "The visual surface does not have an actual
 *vision*.  It has been created ad-hoc. The North star may just indicate there
@@ -2144,8 +2144,8 @@ recorded on [#2540][2540]). On the package:
 
 On the library: its name and import package, no shims for the old imports, a
 server that uses only the public surface, a declared list as the only
-compatibility promise, and the MCP surface's rule. The
-[library north star](library-north-star.md) states them.
+compatibility promise, and the MCP surface's rule. [#2540][2540] records
+them.
 
 `derived` — This settles the order the 29 November entry left open, with the
 library before release; documentation ([#2557][2557]) comes last. The split now

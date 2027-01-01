@@ -1,13 +1,14 @@
 """What the library imports, and that it runs without the MCP server stack (#2018).
 
-The library north star (``docs/design/library-north-star.md``) rules out any
-import from library code to the server or its framework, "not even inside a
-function". An import check at run time sees only what a given call reached, so
-the first two tests read the source: they follow every first-party import from the
-modules a library caller starts from, function-local ones and parent packages
-included. They leave out what only a type checker reads, and cannot see a
-module named in a string, such as an ``importlib.import_module`` argument. The
-last test uses the library with the server stack out of reach.
+The library never imports the server or its framework, not even inside a
+function (``docs/design/design.md``, "Write identity"), because the library is
+to be usable without them (``docs/design/library-north-star.md``). An import
+check at run time sees only what a given call reached, so the first two tests
+read the source: they follow every first-party import from the modules a
+library caller starts from, function-local ones and parent packages included.
+They leave out what only a type checker reads, and cannot see a module named in
+a string, such as an ``importlib.import_module`` argument. The last test uses
+the library with the server stack out of reach.
 """
 
 from __future__ import annotations
