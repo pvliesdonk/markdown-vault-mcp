@@ -10,8 +10,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from markdown_vault_core import ConfigurationError, VaultSettings
-from markdown_vault_mcp.config_sections._helpers import opt_list
+from markdown_vault_core import ConfigurationError
+from markdown_vault_mcp.config_sections._helpers import opt_list, store_search_mode
 
 logger = logging.getLogger(__name__)
 
@@ -107,10 +107,8 @@ class IndexingConfig:
                 ``title_field`` is empty/whitespace.
         """
         if not self.embedding_search:
-            settings = VaultSettings(embedding_store=self.embedding_store)
-            object.__setattr__(
-                self, "embedding_search", settings.effective_embedding_search()
-            )
+            search = store_search_mode(self.embedding_store)
+            object.__setattr__(self, "embedding_search", search)
         for name in _SEQUENCE_FIELDS:
             value = getattr(self, name)
             if value is None:

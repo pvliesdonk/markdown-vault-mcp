@@ -36,7 +36,7 @@ For annotations in your own code. Most name a fixed set of words.
 | Name | Where it is used |
 |---|---|
 | `ContentKind` | `ContentEntry.kind` |
-| `DefaultSearchMode` | `VaultSettings.default_search_mode` |
+| `DefaultSearchMode` | the values of `VaultSettings.default_search_mode` |
 | `EmbedInput` | `VaultSettings.embed_input` |
 | `EmbeddingImportRefusal` | `EmbeddingImportRefused.reason` |
 | `EmbeddingSourceKind` | `EmbeddingSource.kind` |

@@ -2859,9 +2859,9 @@ NUL byte is refused there too, as `InvalidRequestError`, before either mode
 touches the index or the disk.
 
 Existence is decided with `stat()`, through `utils.fs` in the library and
-`_files` in the server (`is_regular_file`, `is_directory`, `path_exists`), never with `Path.is_file()`, `is_dir()` or
-`exists()`: on Python 3.14 those answer `False` for a path the process cannot
-stat, so a permission problem would read as "not found" (#1625). What pathlib
+`_files` in the server (`is_regular_file`, `is_directory`, `path_exists`),
+never with `Path.is_file()`, `is_dir()` or `exists()`: on Python 3.14 those
+answer `False` for a path the process cannot stat, so a permission problem would read as "not found" (#1625). What pathlib
 counts as absent on every version stays absent (`ENOENT`, `ENOTDIR`, `EBADF`,
 a symlink loop's `ELOOP`); any other `OSError`, such as a refused permission,
 propagates as a fault. Code that acts on every file below a folder
@@ -6679,7 +6679,8 @@ the SQLite store, and with no `EMBEDDING_SEARCH` set each store searches in
 its own mode: streamed for SQLite and PostgreSQL, resident for numpy
 (`VaultSettings.effective_embedding_search`). `ProjectConfig`
 resolves an unset mode at construction by asking it; the library resolves an
-unset `VaultSettings.embedding_search` (`""`) where it builds the backend, so `embedding_store="numpy"` alone still works and
+unset `VaultSettings.embedding_search` (`""`) where it builds the backend, so
+`embedding_store="numpy"` alone still works and
 `embedding_store="postgres"` no longer needs `streamed` spelled out. A store
 held in memory, with no index or embeddings path, is resident whatever the
 mode, as before.

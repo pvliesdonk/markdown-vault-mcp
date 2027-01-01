@@ -32,7 +32,6 @@ from markdown_vault_core import (
 # Used by `_default_server_name` below, and re-exported so CONFIG-FROM-ENV
 # additions don't need a new import.  No `noqa: F401` — that factory makes
 # the import genuinely used, and a redundant directive fails RUF100.
-from markdown_vault_core import VaultSettings
 from markdown_vault_mcp._env import env
 from markdown_vault_mcp._write_tools import write_tools_phrase
 from markdown_vault_mcp.config_sections import (
@@ -70,6 +69,7 @@ from markdown_vault_mcp.config_sections._helpers import (
     opt_path,
     parse_opt_int,
     parse_weight_map,
+    store_search_mode,
 )
 from markdown_vault_mcp.config_sections.embeddings import read_embed_context
 from markdown_vault_mcp.config_sections.indexing import (
@@ -1387,10 +1387,8 @@ class ProjectConfig:
                 f"{', '.join(embedding_stores)}; got {self.embedding_store!r}."
             )
         if not self.embedding_search:  # unset: the store's default
-            settings = VaultSettings(embedding_store=self.embedding_store)
-            object.__setattr__(
-                self, "embedding_search", settings.effective_embedding_search()
-            )
+            search = store_search_mode(self.embedding_store)
+            object.__setattr__(self, "embedding_search", search)
         embedding_searches = ("resident", "streamed")
         if self.embedding_search not in embedding_searches:
             raise ConfigurationError(
