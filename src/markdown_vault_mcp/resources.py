@@ -116,7 +116,7 @@ def register_resources(mcp: FastMCP) -> None:
         config = _get_config(ctx)
         gen_before = vault.index.write_generation()
         stats = await asyncio.to_thread(vault.reader.stats)
-        convention_folders = await asyncio.to_thread(vault.conventions.list_folders)
+        convention_folders = await asyncio.to_thread(vault.list_convention_folders)
         okf_state = await asyncio.to_thread(vault.okf.state)
         capabilities = capabilities_payload(vault, config, okf_state)
         return _stale_resource(

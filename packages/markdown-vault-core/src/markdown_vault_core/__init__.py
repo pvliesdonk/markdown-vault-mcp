@@ -27,6 +27,7 @@ if TYPE_CHECKING:
         Citation,
         CitationReport,
     )
+    from markdown_vault_core.conventions import ConventionEntry
     from markdown_vault_core.embed_text import (
         EmbedInput,
     )
@@ -215,6 +216,7 @@ __all__ = [
     "ConfigurationError",
     "ContentEntry",
     "ContentKind",
+    "ConventionEntry",
     "DefaultSearchMode",
     "DeleteResult",
     "DocumentExistsError",
@@ -365,6 +367,7 @@ _DEFINED_IN = {
     "ConfigurationError": "exceptions",
     "ContentEntry": "types",
     "ContentKind": "types",
+    "ConventionEntry": "conventions",
     "DefaultSearchMode": "types",
     "DeleteResult": "types",
     "DocumentExistsError": "exceptions",

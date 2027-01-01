@@ -15,7 +15,7 @@ import httpx
 import pytest
 from fastmcp import Client
 
-from markdown_vault_core.conventions import ConventionEntry
+from markdown_vault_core import ConventionEntry
 from markdown_vault_core.exceptions import InvalidRequestError
 from markdown_vault_core.types import WriteResult
 from markdown_vault_mcp._fetch import FetchResult
@@ -132,7 +132,7 @@ async def test_only_a_note_comes_with_the_conventions_of_its_folder(
     stub_tools: StubTools,
 ) -> None:
     vault = stub_tools.vault
-    vault.conventions.for_path.return_value = [ConventionEntry("n", "n/c.md", "rules")]
+    vault.get_conventions.return_value = [ConventionEntry("n", "n/c.md", "rules")]
     vault.writer.write.return_value = WriteResult("n/a.md", created=True)
     vault.writer.write_attachment.return_value = WriteResult("n/p.png", created=True)
     note = await stub_tools.call("fetch", url=_URL, path="n/a.md")

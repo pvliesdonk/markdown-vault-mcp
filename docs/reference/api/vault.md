@@ -142,6 +142,17 @@ The server offers the same import as a [command](../../use/embeddings.md).
 ::: markdown_vault_core.EmbeddingImportReport
 <!-- vale on -->
 
+## Folder conventions
+
+A conventions file says how the notes in its folder are to be written. The vault owner writes it, and its default name is `.conventions.md`. Conventions files stay out of the index. Ask the vault for the ones that apply before you write:
+
+```python { .fragment }
+for entry in vault.get_conventions("projects/atlas.md"):
+    print(f"{entry.path}:\n{entry.content}")
+```
+
+The entries run from the vault root down to the note's folder, and each one adds to those before it. The note doesn't have to exist. `list_convention_folders()` names every folder that has a conventions file of its own. Both read the disk, so they answer before the index is built. `VaultSettings.conventions_file` changes the file's name, and `None` turns conventions off.
+
 ## Exporting an OKF bundle
 
 `build_okf_bundle()` packs the vault, or one folder of it, into a zip archive in the Open Knowledge Format. It changes nothing in the vault:
@@ -206,5 +217,5 @@ Link conversion, index generation, rename with `update_links=True`, and folder m
 
 ::: markdown_vault_core.Vault
     options:
-      filters: ["!^_[^_]", "!^(conventions|okf)$"]
+      filters: ["!^_[^_]", "!^okf$"]
 <!-- vale on -->

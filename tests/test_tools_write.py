@@ -15,9 +15,9 @@ from unittest.mock import call
 import pytest
 from fastmcp import Client
 
+from markdown_vault_core import ConventionEntry
 from markdown_vault_core._identity import Principal, current_principal
 from markdown_vault_core._okf_write import current_okf_intent
-from markdown_vault_core.conventions import ConventionEntry
 from markdown_vault_core.exceptions import (
     ConcurrentModificationError,
     DocumentExistsError,
@@ -210,7 +210,7 @@ async def test_new_text_comes_with_the_conventions_of_its_folder(
 ) -> None:
     tool, needed, method, answer = _CHANGES[change]
     vault = stub_tools.vault
-    vault.conventions.for_path.return_value = [ConventionEntry("n", "n/c.md", "rules")]
+    vault.get_conventions.return_value = [ConventionEntry("n", "n/c.md", "rules")]
     getattr(vault.writer, method).return_value = answer
     told = (await stub_tools.call(tool, **needed)).structured_content
     rules = [{"folder": "n", "path": "n/c.md", "content": "rules"}]

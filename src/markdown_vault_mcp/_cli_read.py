@@ -224,7 +224,7 @@ def _context_annotations(vault: Vault, data: dict[str, Any], path: str) -> None:
     from markdown_vault_core.okf import derive_annotation, is_bundle_member_path
 
     try:
-        conventions = [asdict(entry) for entry in vault.conventions.for_path(path)]
+        conventions = [asdict(entry) for entry in vault.get_conventions(path)]
     except ValueError:
         # Native convention enrichment is optional; lookup refusals omit it.
         conventions = []

@@ -15,7 +15,7 @@ from unittest.mock import call
 import pytest
 from fastmcp import Client
 
-from markdown_vault_core.conventions import ConventionEntry
+from markdown_vault_core import ConventionEntry
 from markdown_vault_core.exceptions import InvalidRequestError
 from markdown_vault_core.types import NoteContext
 from tests.server_factory import make_server
@@ -50,14 +50,15 @@ def debug_log(caplog: pytest.LogCaptureFixture) -> pytest.LogCaptureFixture:
 
 @pytest.mark.small
 async def test_a_path_gets_its_conventions_and_no_walk(stub_tools: StubTools) -> None:
-    conventions = stub_tools.vault.conventions
-    conventions.for_path.return_value = [_ROOT, _FOLDER]
+    vault = stub_tools.vault
+    vault.get_conventions.return_value = [_ROOT, _FOLDER]
     result = await stub_tools.call("get_conventions", path="n/a.md")
     assert result.structured_content == {
         "path": "n/a.md",
         "conventions": [asdict(_ROOT), asdict(_FOLDER)],
     }
-    assert conventions.mock_calls == [call.for_path("n/a.md")]
+    assert vault.get_conventions.mock_calls == [call("n/a.md")]
+    vault.list_convention_folders.assert_not_called()
 
 
 @pytest.mark.small
@@ -70,22 +71,22 @@ async def test_without_a_path_every_folder_with_conventions_is_named(
     stub_tools: StubTools, entries: list[ConventionEntry], folders: list[str]
 ) -> None:
     """Both lists are there, and empty, when there are no conventions."""
-    conventions = stub_tools.vault.conventions
-    conventions.for_path.return_value = entries
-    conventions.list_folders.return_value = folders
+    vault = stub_tools.vault
+    vault.get_conventions.return_value = entries
+    vault.list_convention_folders.return_value = folders
     result = await stub_tools.call("get_conventions")
     assert result.structured_content == {
         "path": "",
         "conventions": [asdict(entry) for entry in entries],
         "convention_folders": folders,
     }
-    assert conventions.for_path.call_args == call("")
+    assert vault.get_conventions.call_args == call("")
 
 
 @pytest.mark.small
 async def test_a_path_the_resolver_refuses_is_told(stub_tools: StubTools) -> None:
     refusal = InvalidRequestError("outside the vault")
-    stub_tools.vault.conventions.for_path.side_effect = refusal
+    stub_tools.vault.get_conventions.side_effect = refusal
     result = await stub_tools.call("get_conventions", path="../a.md")
     assert result.is_error
     assert [block.text for block in result.content] == ["outside the vault"]
@@ -98,11 +99,11 @@ async def test_the_context_of_a_note_holds_its_conventions_if_any(
 ) -> None:
     vault = stub_tools.vault
     vault.reader.get_context.return_value = _CONTEXT
-    vault.conventions.for_path.return_value = entries
+    vault.get_conventions.return_value = entries
     told = (await stub_tools.call("get_context", path="n/a.md")).structured_content
     rules = {"conventions": [asdict(entry) for entry in entries]} if entries else {}
     assert told == asdict(_CONTEXT) | rules
-    assert vault.conventions.mock_calls == [call.for_path("n/a.md")]
+    assert vault.get_conventions.mock_calls == [call("n/a.md")]
 
 
 @pytest.mark.small
@@ -111,7 +112,7 @@ async def test_a_lookup_that_is_refused_leaves_the_answer_whole(
 ) -> None:
     vault = stub_tools.vault
     vault.reader.get_context.return_value = _CONTEXT
-    vault.conventions.for_path.side_effect = InvalidRequestError("outside")
+    vault.get_conventions.side_effect = InvalidRequestError("outside")
     result = await stub_tools.call("get_context", path="n/a.md")
     assert result.structured_content == asdict(_CONTEXT)
     assert "conventions_lookup_failed path=n/a.md" in debug_log.messages

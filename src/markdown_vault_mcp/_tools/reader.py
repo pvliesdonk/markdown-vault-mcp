@@ -1073,10 +1073,10 @@ def register(mcp: FastMCP) -> None:
         """
 
         def _lookup() -> dict[str, Any]:
-            entries = [asdict(e) for e in vault.conventions.for_path(path)]
+            entries = [asdict(e) for e in vault.get_conventions(path)]
             data: dict[str, Any] = {"path": path, "conventions": entries}
             if not path:
-                data["convention_folders"] = vault.conventions.list_folders()
+                data["convention_folders"] = vault.list_convention_folders()
             return data
 
         return await asyncio.to_thread(_lookup)

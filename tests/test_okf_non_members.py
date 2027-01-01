@@ -76,7 +76,7 @@ def test_a_hit_with_unread_frontmatter_gets_no_annotation() -> None:
 def test_cli_context_with_unread_frontmatter_gets_no_annotation() -> None:
     """#3258: a reader command on a local vault follows the same rule."""
     vault: Any = SimpleNamespace(
-        conventions=SimpleNamespace(for_path=lambda _path: []),
+        get_conventions=lambda _path: [],
         okf=SimpleNamespace(state=lambda: SimpleNamespace(active=True)),
     )
     unread: dict[str, Any] = {"frontmatter": {}, "frontmatter_error": "line 2: bad"}

@@ -43,6 +43,7 @@ The library's settings no longer depend on the server's configuration, so some n
 | `markdown_vault_mcp.providers.get_embedding_provider(config)` | `get_embedding_provider(EmbeddingProviderSettings(...))`, both from `markdown_vault_core` |
 | `markdown_vault_mcp.summarizer.get_summarizer(config)` | `get_summarizer(SummarizerSettings(...))`, both from `markdown_vault_core` |
 | `markdown_vault_mcp.okf_bundle.build_okf_bundle(vault, config, folder=...)` | `build_okf_bundle(vault, folder=...)`, from `markdown_vault_core`. For a folder that isn't there it raises `DocumentNotFoundError`, where it used to return an empty archive |
+| `Vault.conventions.for_path(path)` and `.list_folders()` | `Vault.get_conventions(path)` and `Vault.list_convention_folders()` |
 | `Vault.path_policy` | removed: to check a path before you use it, call `vault.reader.check_file`, `vault.reader.check_folder` or `vault.writer.check_target`. Each returns the path in its canonical spelling |
 | `VaultSettings(report_unresolved_links=...)` and `Vault.report_unresolved_links` | removed: pass `report_unresolved_links=True` to `vault.writer.write`, `edit` or `append` |
 | `VaultSettings(max_attachment_size_mb=...)` and `Vault.max_attachment_size_mb` | removed: the library never applied this limit. To apply one, compare `vault.reader.attachment_size(path)` with it before reading |

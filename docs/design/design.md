@@ -2213,6 +2213,12 @@ dot-directories. A note path resolves to its parent folder; the
 same `is_relative_to` traversal guard as `validate_path` applies. Disk-read
 resolution means conventions work before the index is built (relevant in
 managed-git mode, where the clone happens inside the server lifespan).
+A caller asks the vault itself, through `Vault.get_conventions(path)` and
+`Vault.list_convention_folders()`, and never holds the resolver (#2020).
+They are not on `ReaderFacet`, because conventions are metadata with a
+channel of their own ([storage north star](storage-north-star.md)) and every
+path argument of that facet is admitted through the `PathPolicy`, which this
+lookup is not ("Client path admission", below).
 
 **Index exclusion.** Convention files are excluded from the index but stay
 readable via `read` (which reads from disk). `Vault.__init__` itself derives

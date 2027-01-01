@@ -129,13 +129,8 @@ class TestWithoutReadingAFile:
 
     def test_switched_off_there_are_none(self, absent_dir: Path) -> None:
         resolver = ConventionsResolver(absent_dir, None)
-        assert (resolver.enabled, resolver.filename) == (False, None)
         assert resolver.for_path("Resources/CRA.md") == []
         assert resolver.list_folders() == []
-
-    def test_switched_on_it_names_its_file(self, absent_dir: Path) -> None:
-        resolver = ConventionsResolver(absent_dir, "AGENTS.md")
-        assert (resolver.enabled, resolver.filename) == (True, "AGENTS.md")
 
     def test_a_vault_that_is_not_there_yet_lists_none(self, absent_dir: Path) -> None:
         assert ConventionsResolver(absent_dir, "AGENTS.md").list_folders() == []
@@ -287,17 +282,19 @@ def test_a_vault_keeps_its_conventions_out_of_its_index(tmp_path: Path) -> None:
         vault.index.build_index()
         assert vault.reader.stats().document_count == 1
         assert vault.exclude_patterns == settings.effective_exclude_patterns()
-        assert vault.conventions.list_folders() == [""]
-        assert [e.content for e in vault.conventions.for_path("note.md")] == ["Rules."]
+        assert vault.list_convention_folders() == [""]
+        assert [e.content for e in vault.get_conventions("note.md")] == ["Rules."]
     finally:
         vault.close()
 
 
 @pytest.mark.medium
 def test_a_vault_without_conventions_excludes_nothing(tmp_path: Path) -> None:
+    _write(tmp_path, {".conventions.md": "Rules."})
     vault = Vault(source_dir=tmp_path, settings=VaultSettings(conventions_file=None))
     try:
         assert vault.exclude_patterns is None
-        assert not vault.conventions.enabled
+        assert vault.get_conventions() == []
+        assert vault.list_convention_folders() == []
     finally:
         vault.close()

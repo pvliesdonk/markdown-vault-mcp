@@ -308,7 +308,7 @@ def test_the_conventions_resolver_still_reads_a_dot_file(tmp_path: Path) -> None
     col = Vault(source_dir=root, settings=VaultSettings(read_only=False))
     try:
         assert col.reader.read(".conventions.md") is None
-        resolved = col.conventions.for_path("note.md")
+        resolved = col.get_conventions("note.md")
         assert [c.content for c in resolved] == ["Use sentence case."]
     finally:
         col.close()
