@@ -14,6 +14,7 @@ What the server can reach, what it changes and who gets in is set out in the [se
 - [Get started](get-started/index.md): a first success with the client you use.
 - [Deploy](deploy/index.md): run it for real, in a container and behind authentication.
 - [Use](use/index.md): get more out of its features.
+- [Python library](library/index.md): use the same engine from your own Python program, without the server.
 - [Reference](reference/configuration.md): configuration, [tools](reference/tools/index.md), resources, prompts and the command line.
 - [Upgrade](upgrade/index.md): release channels and what changes when you move.
 - [Contribute](contribute/index.md): change the project.
@@ -34,7 +35,7 @@ Each line links to the page that covers it.
 - **Summaries**: an optional `summarize` tool with a model you configure, or the `summarize-subtree` prompt with the client's own model. [Prompts](reference/prompts.md#summarize-subtree).
 - **Vault explorer**: interactive views in clients that render MCP Apps. [Vault explorer](use/vault-explorer.md).
 - **Transfer links**: one-time URLs that move a file into or out of the vault over HTTP. [Transfer links](deploy/transfer-links.md).
-- **A Python library**: the same engine for your own code, without the server: `markdown-vault-core`. [Vault API](reference/api/vault.md).
+- **A Python library**: the same engine for your own code, without the server: `markdown-vault-core`. [Python library](library/index.md).
 <!-- DOMAIN-INDEX-FEATURES-END -->
 
 <!-- DOMAIN-INDEX-USE-CASES-START -->

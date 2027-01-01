@@ -9,23 +9,16 @@ The `Vault` class is the primary public API for the library. MCP tools, CLI comm
 
 Import `Vault` and every other name a program needs from `markdown_vault_core`. [Supported names](supported-names.md) lists them and says what the compatibility promise covers.
 
-## Quick Start
+The [quick start](../../library/index.md) opens a vault and uses it.
 
-Install the library with `pip install "markdown-vault-core"` ([Installation](../../get-started/installation.md#the-python-library)).
+## Construction
 
-Construction uses `VaultSettings`: pass `source_dir` plus a `VaultSettings` carrying the configuration knobs. Collaborator objects (`embedding_provider`, `summarizer`, `git_strategy`, `on_write`, and `chunk_strategy`) stay explicit keywords.
+Pass `source_dir`, and a `VaultSettings` for everything that differs from the defaults. The objects a vault works with (`embedding_provider`, `summarizer`, `git_strategy`, `on_write` and `chunk_strategy`) are keywords of `Vault` itself:
 
 ```python { .run data-expect="results" }
 from pathlib import Path
 from markdown_vault_core import Vault, VaultSettings
 
-# Basic read-only vault (all settings at their defaults)
-vault = Vault(source_dir=Path("/path/to/vault"))
-stats = vault.index.build_index()
-print(f"Indexed {stats.documents_indexed} documents")
-vault.close()
-
-# Configured vault: knobs travel on VaultSettings
 vault = Vault(
     source_dir=Path("/path/to/vault"),
     settings=VaultSettings(
@@ -35,17 +28,9 @@ vault = Vault(
     ),
 )
 
-# Build (or refresh) the index before the first search: construction never builds it
+# Construction never builds the index: build or refresh it before the first search
 vault.index.build_index()
-
-# Search (reader facet)
 results = vault.reader.search("query text", limit=10)
-for r in results:
-    print(f"{r.path}: {r.title} (score: {r.score:.2f})")
-
-# Read a document (reader facet)
-note = vault.reader.read("Journal/note.md")
-print(note.content)
 vault.close()
 ```
 

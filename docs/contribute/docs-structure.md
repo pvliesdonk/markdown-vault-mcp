@@ -24,11 +24,12 @@ The site is organised by what its reader is trying to do. The frame sets the ord
 | Get started | a newcomer after a first success | tutorial; the Installation page is a how-to |
 | Deploy | an operator running it for real | how-to |
 | Use | someone who runs it and wants more out of it | how-to or explanation |
+| Python library | a developer who uses the vault library in a program of their own, without the server | a tutorial, then reference |
 | Reference | anyone looking a fact up | reference |
 | Upgrade | an operator moving to a new release | how-to |
 | Contribute | someone changing the project | how-to or explanation |
 
-Each section's general pages live in that section's directory (`get-started/`, `deploy/`, `use/`, `reference/`, `upgrade/`, `contribute/`; the Overview and the security model at the top). Moving any page adds a redirects entry, as described below.
+Each section's general pages live in that section's directory (`get-started/`, `deploy/`, `use/`, `library/`, `reference/`, `upgrade/`, `contribute/`; the Overview and the security model at the top). The library's reference pages are the exception: they stand in the Python library section and live in `reference/api/`. Moving any page adds a redirects entry, as described below.
 
 ## Front matter and llms.txt
 
@@ -53,7 +54,8 @@ kind: how-to
 | A generated region (`GENERATED-*` markers, such as the configuration tables) | the generator | facts drawn from the code; change the source, never the page |
 | A generated page under `docs/reference/` (it starts with the generator's marker comment) | `scripts/gen_reference.py` | tools, resources, prompts and the command line, read from the code; prose only in its `DOMAIN-INTRO` and `DOMAIN-EXAMPLE-<name>` slots |
 | `docs/use/` | this project | this server's how-tos and explanations |
-| `docs/reference/api/` | this project | API reference, when the project ships a library |
+| `docs/library/` | this project | the Python library's quick start |
+| `docs/reference/api/` | this project | the Python library's API reference |
 | A section's slot in `nav:` (its `PROJECT-NAV-<SECTION>` block) | this project | entries for this project's pages in that section |
 | `docs/releases/` | this project | the per-release notes |
 | `docs/design/` | this project | internal design notes, unpublished |

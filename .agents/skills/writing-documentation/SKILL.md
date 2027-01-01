@@ -26,7 +26,7 @@ For domain knowledge, use the table in the contract page:
 - a fact the code already holds (a config field, a default, a tool's parameters or what it returns): its source, so the generator carries it. Never hand-edit a `GENERATED-*` region or a generated page under `docs/reference/`; after changing a tool, resource, prompt or CLI option, run `uv run python scripts/gen_reference.py`;
 - a worked example for one tool or prompt: its `DOMAIN-EXAMPLE-<name>` slot on the generated page;
 - a how-to or explanation of this server's own features: a page in `docs/use/`;
-- API reference for a library the project ships: `docs/reference/api/`;
+- the Python library's quick start: `docs/library/`; its API reference: `docs/reference/api/`;
 - release narrative: `docs/releases/`;
 - internal design: `docs/design/`.
 

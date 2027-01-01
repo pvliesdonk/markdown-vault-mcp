@@ -189,6 +189,21 @@ nav:
       - Research workflows: use/research-workflows.md
       - Query a vault from the terminal: use/terminal.md
       # PROJECT-NAV-USE-END
+  # The library's readers write Python and run no server.  Its reference pages
+  # keep their addresses under reference/api/.
+  - Python library:
+      # PROJECT-NAV-LIBRARY-START — the Python library (docs/library/, docs/reference/api/)
+      - Quick start: library/index.md
+      - API reference:
+          - Supported names: reference/api/supported-names.md
+          - Vault: reference/api/vault.md
+          - Facets: reference/api/facets.md
+          - Storage: reference/api/storage.md
+          - Git integration: reference/api/git.md
+          - Embedding providers: reference/api/providers.md
+          - Types: reference/api/types.md
+          - Exceptions: reference/api/exceptions.md
+      # PROJECT-NAV-LIBRARY-END
   # Reference is generated from the code by scripts/gen_reference.py; a fact
   # on these pages changes at its source (docstring, annotation, CLI help).
   - Reference:
@@ -211,16 +226,7 @@ nav:
       - Resources: reference/resources.md
       - Prompts: reference/prompts.md
       - Command line: reference/cli.md
-      # PROJECT-NAV-REFERENCE-START — resources, CLI, API reference (docs/reference/api/); kept across copier update
-      - Python API:
-          - Supported names: reference/api/supported-names.md
-          - Vault: reference/api/vault.md
-          - Facets: reference/api/facets.md
-          - Storage: reference/api/storage.md
-          - Git integration: reference/api/git.md
-          - Embedding providers: reference/api/providers.md
-          - Types: reference/api/types.md
-          - Exceptions: reference/api/exceptions.md
+      # PROJECT-NAV-REFERENCE-START — this project's other reference pages; kept across copier update
       # PROJECT-NAV-REFERENCE-END
   # Landing page only, deliberately: per-minor pages stay out of nav so a new
   # release never needs a nav edit (mkdocs treats not-in-nav pages as INFO,
