@@ -37,4 +37,5 @@ the account holder, who chooses:
 
 A north star does not settle details. Take those from the issue,
 `docs/decisions/` and `docs/design/design.md`, or decide them yourself and
-state the debatable ones under "Choices" in the pull request.
+state the debatable ones under "Choices" in the pull request. Where an
+external spec states a rule, follow the spec; a departure from it is a bug.

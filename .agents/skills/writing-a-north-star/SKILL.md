@@ -61,8 +61,9 @@ request, as "adopted by merging #N": its merge date is the adoption date.
 
 ## Changing an adopted north star
 
-- **Removing detail:** give each passage its new home first. List in the
-  pull request what moved where, and any meaning that changed. Skip the
-  audit.
+- **Removing detail:** give each passage its new home first. Search the
+  repository, tests and docstrings included, for text that quotes or cites
+  it, and point that at the new home. List in the pull request what moved
+  where, and any meaning that changed. Skip the audit.
 - **Changing an idea:** open a research issue, and audit which code and
   planned work rest on that idea. Then start again at step 1.
