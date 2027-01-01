@@ -95,7 +95,8 @@ plugins:
         guides/para.md: use/para.md
         guides/research-workflows.md: use/research-workflows.md
         guides/zettelkasten.md: use/zettelkasten.md
-        api/config.md: reference/api/config.md
+        api/config.md: reference/api/vault.md
+        reference/api/config.md: reference/api/vault.md
         api/exceptions.md: reference/api/exceptions.md
         api/facets.md: reference/api/facets.md
         api/git.md: reference/api/git.md
@@ -217,11 +218,9 @@ nav:
           - Facets: reference/api/facets.md
           - Storage: reference/api/storage.md
           - Git integration: reference/api/git.md
-          - Configuration: reference/api/config.md
           - Embedding providers: reference/api/providers.md
           - Types: reference/api/types.md
           - Exceptions: reference/api/exceptions.md
-          - Moving from 8.x: reference/api/moving-from-8.md
       # PROJECT-NAV-REFERENCE-END
   # Landing page only, deliberately: per-minor pages stay out of nav so a new
   # release never needs a nav edit (mkdocs treats not-in-nav pages as INFO,

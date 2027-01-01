@@ -709,9 +709,51 @@ there has to stop.
     startup. Change
     `git_sync` to `sync_now` in both: a deny-list that still names
     `git_sync` no longer hides the tool, and an allow-list that still names
-    it no longer offers it. The result's `head_sha` is now `revision`, and
-    `branch` is gone; the
-    [migration notes](../reference/api/git.md#the-sync-tool) list every name.
+    it no longer offers it.
+    [Names that changed after 8.x](#names-that-changed-after-8x) lists the
+    names in its result.
+
+### Names that changed after 8.x
+
+The sync and history tools use new names in their arguments and results. The
+old ones aren't accepted as aliases, so a script or a saved prompt that uses
+one has to change. An MCP client sees the new arguments when it next connects.
+
+| Where | Through 8.x | Now |
+|---|---|---|
+| `sync_now` result | `head_sha` | `revision` |
+| `sync_now` result | `branch` | removed |
+| `pull` in that result | `from_sha`, `to_sha` | `revision_before`, `revision_after` |
+| `pull` | `commits_pulled` | `revisions_received` |
+| `pull` | `fast_forward`, `reason` | `outcome` |
+| `pull` | `detail` | removed; the server log has it |
+| `pull`, dry run | `would_apply` | `would_change` |
+| `push` in that result | `commits_pushed` | `revisions_published` |
+| `push` | `remote_sha_before`, `remote_sha_after` | `remote_revision_before`, `remote_revision_after` |
+| `push` | `reason` | `outcome` |
+| `get_diff` arguments | `since_sha`, `per_commit` | `since_revision`, `per_revision` |
+| `get_history` and `get_diff` results | `commits` | `revisions` |
+| an entry in those results | `sha` | `revision` |
+| an entry in those results | `short_sha` | removed |
+| `okf_seed_log` result | `commits` | `revisions` |
+
+`outcome` is always present. The [tool reference](../reference/tools/git.md#sync_now)
+lists its values.
+
+The `remote` block of a write result and of `stats` uses the same words in its
+`reason`:
+
+| Through 8.x | Now |
+|---|---|
+| `push_failed` | `failed` |
+| `non_fast_forward` | `remote_has_newer` |
+| `conflict_resolution_failed` | `not_combined`, `unrelated_history` or `blocked_by_unrecorded_changes` |
+| `uncommitted_changes` | `unrecorded_changes` |
+
+The log lines didn't change. `git_remote_unsynced`,
+`git_remote_still_unsynced`, `git_remote_unsynced_also` and
+`git_worktree_dirty` keep the old words in `reason=`, so an alert on them keeps
+working.
 
 ## Recurring conflicts on append-heavy notes
 
