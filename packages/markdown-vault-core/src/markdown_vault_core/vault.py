@@ -21,6 +21,7 @@ import markdown_vault_core.stores.sqlite_keyword
 import markdown_vault_core.stores.sqlite_vectors  # noqa: F401
 from markdown_vault_core._okf_capabilities import OkfCapabilityGrants, capability_report
 from markdown_vault_core._path_policy import PathPolicy, closed_patterns
+from markdown_vault_core._templates import list_templates
 from markdown_vault_core.conventions import ConventionsResolver
 from markdown_vault_core.embed_text import EmbedTextBuilder
 from markdown_vault_core.exceptions import ConfigurationError, NoHistoryError
@@ -540,6 +541,7 @@ class Vault:
         # The resolver prunes its folder walk with the *configured* patterns
         # only — the derived patterns from effective_exclude_patterns() would
         # otherwise exclude the convention files themselves.
+        self._templates_folder = settings.templates_folder
         self._conventions = ConventionsResolver(
             self._source_dir,
             settings.conventions_file,
@@ -1040,6 +1042,28 @@ class Vault:
             OSError: If the file system refuses access to the vault folder.
         """
         return self._conventions.list_folders()
+
+    def list_templates(self) -> list[str] | None:
+        """Return the note templates of the vault.
+
+        They are the notes in ``VaultSettings.templates_folder`` and below it.
+        They are read from disk, so this answers before the index is built and
+        names a template that ``VaultSettings.exclude_patterns`` leaves out.
+        Pass a path to ``reader.read`` for the text.
+
+        Returns:
+            Vault-relative paths: the templates of a folder by name, then
+            those of each folder below it. Files and folders with a name that
+            starts with a dot are left out, and so are links that lead out of
+            the templates folder. ``None`` when the vault has no templates
+            folder: the settings name none, or it is not there.
+
+        Raises:
+            InvalidRequestError: If the templates folder lies outside the
+                vault.
+            OSError: If the file system refuses access to a folder.
+        """
+        return list_templates(self._source_dir, self._templates_folder)
 
     def okf_state(self) -> OkfState:
         """Return whether the vault is read as an OKF bundle, as of now.

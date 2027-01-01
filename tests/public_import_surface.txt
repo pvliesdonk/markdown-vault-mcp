@@ -634,6 +634,7 @@ Vault.index: IndexFacet
 Vault.is_managed: bool
 Vault.last_synchronized: datetime | None
 Vault.list_convention_folders() -> list[str]
+Vault.list_templates() -> list[str] | None
 Vault.mark_index_reconciled(head: str | None) -> None
 Vault.okf_capabilities(state: OkfState | None = None) -> dict[str, Any]
 Vault.okf_state() -> OkfState

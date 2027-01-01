@@ -7577,45 +7577,47 @@ second environment read; a caller-supplied config is honored — #609).
 
 #### Template listing (#2608)
 
-Rendered without a ``template_name``, ``create_from_template`` lists the
-templates folder itself and puts the list in the prompt text, so the model
-picks a path and opens it with ``read``. The listing reads the folder from
-disk, the way the conventions resolver reads conventions files, so
-``INDEX_EXCLUDE`` patterns that match the folder do not hide its templates.
-Before this, the prompt told the model to call
-``list_documents(folder=<templates folder>)``, which lists only what the index
-admits and so returned nothing for an excluded templates folder.
+Rendered without a ``template_name``, ``create_from_template`` puts the
+vault's templates in the prompt text, so the model picks a path and opens it
+with ``read``. It gets them from ``Vault.list_templates()``, the channel
+templates have of their own, as conventions have ``get_conventions()``. That
+reads the folder from disk, the way the conventions resolver reads conventions
+files, so ``INDEX_EXCLUDE`` patterns that match the folder do not hide its
+templates. ``list_documents`` lists none: templates are vault metadata
+(#1442).
 
-- **What is listed.** Vault-relative paths of ``.md`` files under the folder,
-  sorted, at most 50; when there are more, the prompt says the list is cut
-  and tells the model to ask for the name. The walk reads directory entries
-  only, never file contents, and stops at the first file past the cap, so at
-  most 51 paths are collected; each directory it enters has its entries read
-  in full by `os.walk`, which bounds the paths returned, not the entries read. Dot files and dot
-  directories (relative to the templates folder) are skipped, symlinked
-  directories are not followed, a broken or looping symlink and a symlinked
-  file whose target lies outside the folder are skipped, and so is a name
-  with a backtick or a control character.
-- **When it falls back.** With no vault root, a missing folder, a folder that
-  resolves outside the vault, or a directory that cannot be listed, the prompt
-  has the model ask the user for the template's name: templates are vault
-  metadata, so ``list_documents`` lists none (#1442). The last two are the
-  operator's to fix and recur on every render, so each logs
-  ``template_listing_failed`` at WARNING once per process per folder and
-  reason (``reason=outside_vault`` or ``reason=unreadable``), with no
-  traceback.
-  A folder that exists but holds no templates is reported as empty.
+- **What the vault lists.** Vault-relative paths of all ``.md`` files under
+  the folder, in walk order, each folder's files by name. It reads directory
+  entries only, never file contents. Dot files and dot directories (relative
+  to the templates folder) are skipped, symlinked directories are not
+  followed, and a broken or looping symlink and a symlinked file whose target
+  lies outside the folder are skipped. The list is complete: the vault walks
+  the whole folder and has no limit, because the prompt leaves names out after
+  the vault has listed them. A folder of 10,000 templates takes about a third
+  of a second, in a worker thread.
+- **What it says when there is nothing.** ``None`` when no folder is
+  configured or the folder is missing, an empty list for a folder without
+  templates. It raises ``InvalidRequestError`` for a folder that resolves
+  outside the vault, and ``OSError`` for a directory that cannot be listed: an
+  unreadable folder is never reported as empty.
+- **What the prompt makes of it.** It shows at most 50 paths; when there are
+  more, it says the list is cut and tells the model to ask for the name. It
+  leaves out a name with a backtick or a control character, which could break
+  out of the prompt's code span. For ``None`` and for both errors it has the
+  model ask the user for the template's name. The errors are the operator's to
+  fix and recur on every render, so each logs ``template_listing_failed`` at
+  WARNING once per process per folder and reason (``reason=outside_vault`` or
+  ``reason=unreadable``), with no traceback. A folder that holds no templates
+  is reported as empty.
 - **With a ``template_name``.** The prompt keeps its ``read`` instruction and
   embeds no template content: ``read`` already serves an excluded path, caps
   the bytes a full-document read returns (``max_note_read_bytes``) and
   supplies the etag, so embedding would duplicate those bounds in the prompt.
 
-This is an interim. The account holder ruled templates vault metadata ("Yes,
-they are metadata too … we will *eventually* get there, not that we are
-immediately changing everything", on #1610) and, for this bug, "small fix
-now. Review after north star" (#2608). Templates are expected to get a channel
-of their own through the storage north star (#2538); this listing is reviewed
-once that north star is written.
+The account holder ruled templates vault metadata ("Yes, they are metadata
+too", on #1610). The storage north star has each kind of metadata reached
+through its own channel; ``list_templates()`` is that channel for the listing.
+The text of a template is still read with ``read``.
 
 **User-defined prompts**: when ``MARKDOWN_VAULT_MCP_PROMPTS_FOLDER`` is set,
 ``register_domain_prompts()`` scans the directory for ``.md`` files at startup

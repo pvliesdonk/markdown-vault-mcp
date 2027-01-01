@@ -214,6 +214,8 @@ class VaultSettings:
             metadata, never content (#1442).
         templates_folder: Vault-relative folder of note templates, vault
             metadata the content store never lists as content (#1442);
+            :meth:`Vault.list_templates() <markdown_vault_core.Vault.list_templates>`
+            lists them;
             ``None`` (default) names none. The server passes its
             ``TEMPLATES_FOLDER``.
         okf_mode: OKF (Open Knowledge Format) read-semantics mode —

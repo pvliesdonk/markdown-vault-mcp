@@ -168,6 +168,19 @@ for entry in vault.get_conventions("projects/atlas.md"):
 
 The entries run from the vault root down to the note's folder, and each one adds to those before it. The note doesn't have to exist. `list_convention_folders()` names every folder that has a conventions file of its own. Both read the disk, so they answer before the index is built. `VaultSettings.conventions_file` changes the file's name, and `None` turns conventions off.
 
+## Note templates
+
+Templates live in the folder that `VaultSettings.templates_folder` names. Searches and listings of the vault's notes leave them out, so they have a listing of their own:
+
+```python { .fragment }
+for path in vault.list_templates() or []:
+    print(path)
+
+template = vault.reader.read("_templates/meeting.md")
+```
+
+`list_templates()` returns `None` when there is no such folder and an empty list when the folder holds no templates. It reads the disk, so it also answers before the index is built.
+
 ## Reading OKF records
 
 A vault can be an [OKF bundle](../../use/okf.md), whose notes record their status, sources and reviews in their frontmatter. `okf_state()` says whether to read this vault as one, and `okf_annotation()` says what a note's records amount to:
