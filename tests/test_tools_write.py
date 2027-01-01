@@ -16,7 +16,8 @@ import pytest
 from fastmcp import Client
 
 from markdown_vault_core import ConventionEntry
-from markdown_vault_core._identity import Principal, current_principal
+from markdown_vault_core._identity import Principal as ChangeAuthor
+from markdown_vault_core._identity import current_principal
 from markdown_vault_core._okf_write import current_okf_intent
 from markdown_vault_core.exceptions import (
     ConcurrentModificationError,
@@ -25,6 +26,7 @@ from markdown_vault_core.exceptions import (
     EditConflictError,
 )
 from markdown_vault_core.types import DeleteResult, EditResult, WriteResult
+from markdown_vault_mcp._token_identity import Principal
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:
@@ -217,42 +219,47 @@ async def test_new_text_comes_with_the_conventions_of_its_folder(
     assert told.get("conventions") == (rules if change in _TEXT else None)
 
 
+async def _named_to_the_library(
+    stub_tools: StubTools, patch: pytest.MonkeyPatch, change: str, caller: Principal
+) -> tuple[Any, str | None]:
+    """Make *change* as *caller*; return the author and producer the vault gets."""
+    tool, needed, method, answer = _CHANGES[change]
+    seen: list[tuple[Any, str | None]] = []
+
+    def record(*_: Any, **__: Any) -> Any:
+        intent = current_okf_intent()
+        seen.append((current_principal(), intent.actor if intent else None))
+        return answer
+
+    patch.setattr(
+        "markdown_vault_mcp._tools.writer.resolve_mcp_principal", lambda: caller
+    )
+    getattr(stub_tools.vault.writer, method).side_effect = record
+    await stub_tools.call(tool, **needed)
+    [named] = seen
+    return named
+
+
 @pytest.mark.small
 @pytest.mark.parametrize("change", _CHANGES)
 async def test_a_change_is_made_in_the_name_of_the_caller(
-    stub_tools: StubTools, change: str
+    stub_tools: StubTools, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
-    """Only a change to the text of a note is also stamped into the note."""
-    tool, needed, method, answer = _CHANGES[change]
-    bound: list[tuple[bool, bool]] = []
-
-    def record(*_: Any, **__: Any) -> Any:
-        bound.append((current_principal() is not None, current_okf_intent() is None))
-        return answer
-
-    getattr(stub_tools.vault.writer, method).side_effect = record
-    await stub_tools.call(tool, **needed)
-    assert bound == [(True, change not in _TEXT)]
+    """Only a change to the text of a note names a producer as well."""
+    ann = Principal("u1", "Ann", "ann@example.com", "human")
+    author, producer = await _named_to_the_library(stub_tools, monkeypatch, change, ann)
+    assert author == ChangeAuthor("Ann", "ann@example.com")
+    assert producer == ("human:u1" if change in _TEXT else None)
 
 
 @pytest.mark.small
-async def test_the_library_is_told_the_callers_name_and_email(
+async def test_a_caller_that_is_no_person_names_no_producer(
     stub_tools: StubTools, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Nothing else about the caller is the library's business (#3200)."""
-    monkeypatch.setattr(
-        "markdown_vault_mcp._tools.writer.resolve_mcp_principal",
-        lambda: Principal("u1", "Ann", "ann@example.com", "human"),
-    )
-    seen: list[Principal | None] = []
-
-    def record(*_: Any, **__: Any) -> Any:
-        seen.append(current_principal())
-        return DeleteResult("n/a.md")
-
-    stub_tools.vault.writer.delete.side_effect = record
-    await stub_tools.call("delete", path="n/a.md")
-    assert seen == [Principal(None, "Ann", "ann@example.com", "local")]
+    """The library then stamps its own default, the tool actor (#1463)."""
+    bot = Principal("bot", None, None, "service")
+    named = await _named_to_the_library(stub_tools, monkeypatch, "write", bot)
+    assert named == (ChangeAuthor(None, None), None)
 
 
 @pytest.mark.small

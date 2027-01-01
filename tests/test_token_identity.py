@@ -15,9 +15,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_core._identity import Principal
 from markdown_vault_mcp import _token_identity
 from markdown_vault_mcp._token_identity import (
+    Principal,
     configure_identity_claims,
     configure_service_subjects,
     principal_from_claims,
@@ -42,7 +42,7 @@ class TestPrincipalFromClaims:
     def test_authenticated_subject_makes_human_principal(self) -> None:
         p = principal_from_claims("peter", {"sub": "peter"})
         assert p.kind == "human"
-        assert p.subject == "peter"
+        assert p.subject == p.human_subject == "peter"
 
     def test_local_sentinel_makes_local_principal(self) -> None:
         """The auth-mode-none sentinel maps to kind='local', subject=None."""
@@ -263,7 +263,7 @@ class TestServicePrincipals:
         finally:
             auth_context_var.reset(marker)
         assert principal == Principal(subject, None, None, "service")
-        assert principal.okf_actor("test") == "markdown-vault-mcp/test"
+        assert principal.human_subject is None
 
     @pytest.mark.parametrize("sub", [None, "", 7, False, [], {}])
     def test_unusable_sub_never_promotes_client_identity(self, sub: Any) -> None:
@@ -303,7 +303,7 @@ class TestIssuerServiceMarkers:
     def test_application_token_is_a_service(self, claims: dict[str, Any]) -> None:
         principal = principal_from_claims(claims["sub"], claims)
         assert principal == Principal(claims["sub"], None, None, "service")
-        assert principal.okf_actor("test") == "markdown-vault-mcp/test"
+        assert principal.human_subject is None
 
     @pytest.mark.parametrize(
         "claims",
@@ -338,7 +338,7 @@ class TestDeclaredServiceSubjects:
             "4f7e-sa", {"sub": "4f7e-sa", "azp": "reporting-job"}
         )
         assert principal == Principal("4f7e-sa", None, None, "service")
-        assert principal.okf_actor("test") == "markdown-vault-mcp/test"
+        assert principal.human_subject is None
 
     def test_declared_subject_keeps_git_attribution_claims(self) -> None:
         configure_identity_claims(name_claim="name", email_claim="email")
@@ -366,3 +366,20 @@ class TestDeclaredServiceSubjects:
         configure_service_subjects(("4f7e-sa",))
         configure_service_subjects(None)
         assert principal_from_claims("4f7e-sa", {"sub": "4f7e-sa"}).kind == "human"
+
+
+@pytest.mark.small
+@pytest.mark.parametrize(
+    ("principal", "subject"),
+    [
+        (Principal("peter", None, None, "human"), "peter"),
+        (Principal("agent", None, None, "service"), None),
+        (Principal(None, None, None, "local"), None),
+    ],
+    ids=["human", "service", "local"],
+)
+def test_only_a_person_has_a_human_subject(
+    principal: Principal, subject: str | None
+) -> None:
+    """It signs a review and is named as a producer; no other caller is."""
+    assert principal.human_subject == subject

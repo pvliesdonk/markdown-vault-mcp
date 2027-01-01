@@ -455,7 +455,7 @@ _DATE_TIME_RE = re.compile(
 )
 
 
-def _is_actor(value: Any) -> bool:
+def is_actor(value: Any) -> bool:
     """Whether a ``by`` value is an actor in the OKF convention (§7).
 
     OKF 0.3 §7 gives two forms, ``<producer>/<version>`` and
@@ -474,7 +474,7 @@ def _is_human_actor(value: Any) -> bool:
     Only the ``human:`` scheme does, matched exactly: every other scheme,
     ``team:`` included, and the ``<producer>/<version>`` form are non-human.
     """
-    return _is_actor(value) and value.startswith(_HUMAN_ACTOR_PREFIX)
+    return is_actor(value) and value.startswith(_HUMAN_ACTOR_PREFIX)
 
 
 def _is_instant(value: Any) -> bool:
@@ -541,7 +541,7 @@ def _review_recorded(entry: Any) -> bool:
     """
     return (
         isinstance(entry, dict)
-        and _is_actor(entry.get("by"))
+        and is_actor(entry.get("by"))
         and _is_instant(entry.get("at"))
     )
 
@@ -554,7 +554,7 @@ def _generation_recorded(value: Any) -> bool:
     absent (§11.2 rule 1); a present ``at`` must be an OKF §5 timestamp: a
     date-time with an offset, or a date (#2400).
     """
-    if not isinstance(value, dict) or not _is_actor(value.get("by")):
+    if not isinstance(value, dict) or not is_actor(value.get("by")):
         return False
     return _is_absent(value.get("at")) or _is_instant(value["at"])
 

@@ -44,13 +44,7 @@ from markdown_vault_core import (
     Vault,
     change_author,
     is_note,
-)
-from markdown_vault_core._okf_write import (
-    OkfWriteIntent,
-    okf_write_intent,
-    package_version,
-    resolve_human_subject,
-    resolve_verify_subject,
+    okf_producer,
 )
 from markdown_vault_mcp._fetch import fetch_url
 from markdown_vault_mcp._files import decode_utf8
@@ -67,33 +61,37 @@ logger = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
 
+#: Who a confirmed review is recorded for when the caller has no human
+#: identity (``human:local``). The confirmation shows that a person was there.
+_UNNAMED_REVIEWER = "local"
+
 
 @contextlib.contextmanager
-def write_identity_scope(*, okf_intent: bool = True) -> Iterator[None]:
+def write_identity_scope(*, writes_text: bool = True) -> Iterator[None]:
     """Resolve the caller's identity once and bind it for a write (#1160).
 
-    Resolves a :class:`~markdown_vault_core._identity.Principal` from the MCP
+    Resolves a :class:`~markdown_vault_mcp._token_identity.Principal` from the MCP
     request context and names it to the library as the author of the changes
     made inside (:func:`~markdown_vault_core.change_author`). Enter this
     **before** the ``asyncio.to_thread`` call, whose worker then runs under
     the same author (#1218).
 
     Args:
-        okf_intent: Also bind an :class:`~markdown_vault_core._okf_write.
-            OkfWriteIntent` whose actor derives from the same principal —
-            for the content writes the OKF enforced-write enricher stamps
-            (``write``/``edit`` operations). ``False`` for operations the
-            enricher never stamps (delete, rename, move_folder, attachments),
-            which name only the author of the change.
+        writes_text: The change writes the text of a note, which an OKF vault
+            may stamp with its producer. A caller with a human identity is
+            named as that producer
+            (:func:`~markdown_vault_core.okf_producer`), which #1443 changes;
+            for any other caller the library's own default stands. ``False``
+            for a change no stamp goes on (delete, rename, move_folder,
+            attachments).
     """
     principal = resolve_mcp_principal()
     with contextlib.ExitStack() as stack:
         stack.enter_context(
             change_author(name=principal.display_name, email=principal.email)
         )
-        if okf_intent:
-            actor = principal.okf_actor(package_version())
-            stack.enter_context(okf_write_intent(OkfWriteIntent(actor=actor)))
+        if writes_text and principal.human_subject:
+            stack.enter_context(okf_producer(f"human:{principal.human_subject}"))
         yield
 
 
@@ -237,7 +235,7 @@ async def _resolve_verify_mode_subject(
         ToolError: If the mode's gate is not satisfied.
     """
     if mode == "trust-auth":
-        subject = resolve_human_subject(resolve_mcp_principal())
+        subject = resolve_mcp_principal().human_subject
         if subject is None:
             raise ToolError(
                 "okf_verify attributes a review to the authenticated person, and "
@@ -256,7 +254,7 @@ async def _resolve_verify_mode_subject(
             return request
     else:
         await _require_review_elicitation(ctx, path)
-    return resolve_verify_subject(resolve_mcp_principal())
+    return resolve_mcp_principal().human_subject or _UNNAMED_REVIEWER
 
 
 def _write_payload(
@@ -431,16 +429,15 @@ def register(mcp: FastMCP) -> None:
                 )
             # Attachments carry no OKF frontmatter; bind only the principal
             # so the git commit is attributed to the caller (#1218).
-            with write_identity_scope(okf_intent=False):
+            with write_identity_scope(writes_text=False):
                 result = await asyncio.to_thread(
                     vault.writer.write_attachment, path, raw_bytes, if_match=if_match
                 )
             return attach_remote_health(vault, _write_payload(result))
-        # Bind the caller's Principal plus the OKF provenance actor for the
-        # enforced-write layer (#964, #1160). The OKF intent is a no-op unless
-        # OKF_WRITE is on; both values ride contextvars into the to_thread
-        # worker, where the enricher runs and the dispatcher snapshots the
-        # principal for the git commit.
+        # Name the author of the change and the producer of the text (#964,
+        # #1160). The producer matters only while OKF_WRITE is on. Both ride
+        # contextvars into the to_thread worker, where the note is stamped and
+        # the change is queued for its commit.
         report = config.report_unresolved_links
         with write_identity_scope():
             result = await asyncio.to_thread(
@@ -678,7 +675,7 @@ def register(mcp: FastMCP) -> None:
         """
         # Bind the caller's Principal so the delete commit is attributed
         # (#1218); the OKF enricher never runs for deletes, so no intent.
-        with write_identity_scope(okf_intent=False):
+        with write_identity_scope(writes_text=False):
             result = await asyncio.to_thread(
                 vault.writer.delete, path, if_match=if_match
             )
@@ -746,9 +743,9 @@ def register(mcp: FastMCP) -> None:
                 failed; nothing is changed.
         """
         # Bind the caller's Principal so the rename commit (and any link-
-        # rewrite commits) are attributed (#1218); no OKF intent — the
-        # enricher's actor for link rewrites stays the tool actor, as before.
-        with write_identity_scope(okf_intent=False):
+        # rewrite commits) are attributed (#1218). Nobody writes new
+        # text here, so no producer is named.
+        with write_identity_scope(writes_text=False):
             result = await asyncio.to_thread(
                 vault.writer.rename,
                 old_path,
@@ -820,9 +817,9 @@ def register(mcp: FastMCP) -> None:
             IndexUnavailableError: If the index build failed; nothing is changed.
         """
         # Bind the caller's Principal so every per-file commit of the move is
-        # attributed (#1218); no OKF intent — the enricher's actor for the
-        # link-rewrite edits stays the tool actor, as before.
-        with write_identity_scope(okf_intent=False):
+        # attributed (#1218). Nobody writes new text here, so no producer is
+        # named.
+        with write_identity_scope(writes_text=False):
             try:
                 result = await asyncio.to_thread(
                     vault.writer.move_folder, old_dir, new_dir
@@ -1088,11 +1085,8 @@ def register(mcp: FastMCP) -> None:
                     "Only UTF-8 encoded responses can be saved as .md notes; "
                     "save it under a non-.md path as an attachment instead."
                 ) from exc
-            # Bind the caller's Principal + OKF provenance actor (#964,
-            # #1160): fetch writes .md notes through the same
-            # DocumentManager.write path as the write/edit tools, so the
-            # enricher fires on an OKF-active vault. Attribute the save to
-            # the authenticated caller, not the default tool actor.
+            # A fetched .md note is saved as the write and edit tools save
+            # one, so an OKF vault stamps it too (#964, #1160).
             with write_identity_scope():
                 result = await asyncio.to_thread(
                     vault.writer.write,
@@ -1104,8 +1098,8 @@ def register(mcp: FastMCP) -> None:
         else:
             # Attachments never carry OKF frontmatter and go through
             # write_attachment, which the enricher does not touch — bind only
-            # the principal for git-commit attribution (#1218).
-            with write_identity_scope(okf_intent=False):
+            # the author of the change (#1218).
+            with write_identity_scope(writes_text=False):
                 result = await asyncio.to_thread(
                     vault.writer.write_attachment,
                     path,

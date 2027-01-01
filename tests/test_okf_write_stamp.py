@@ -2,7 +2,7 @@
 
 The transforms in ``okf.py`` (:func:`apply_okf_write_stamp`,
 :func:`append_okf_verification`), and in ``_okf_write.py`` the write hook, the
-request's intent and the author it names. ``test_okf_write_vault.py`` checks
+producer a caller names. ``test_okf_write_vault.py`` checks
 the hook on a ``Vault``'s writes, ``test_okf_write_tools.py`` the MCP tools.
 """
 
@@ -14,16 +14,13 @@ import frontmatter as fm
 import pytest
 
 from markdown_vault_core import _okf_write
-from markdown_vault_core._identity import Principal
 from markdown_vault_core._okf_write import (
-    OkfWriteIntent,
     build_okf_write_enrich,
-    okf_write_intent,
+    okf_producer,
     okf_write_suppressed,
-    resolve_human_subject,
-    resolve_verify_subject,
     tool_actor,
 )
+from markdown_vault_core.exceptions import InvalidRequestError
 from markdown_vault_core.okf import (
     append_okf_verification,
     apply_okf_write_stamp,
@@ -307,22 +304,6 @@ class TestActorResolution:
     def test_tool_actor_format(self) -> None:
         assert tool_actor("1.2.3") == "markdown-vault-mcp/1.2.3"
 
-    @pytest.mark.parametrize(
-        ("principal", "human", "confirmed"),
-        [
-            (Principal("peter", None, None, "human"), "peter", "peter"),
-            (Principal("agent", None, None, "service"), None, "local"),
-            (Principal(None, None, None, "local"), None, "local"),
-        ],
-        ids=["human", "service", "local"],
-    )
-    def test_only_a_human_principal_signs_a_verification(
-        self, principal: Principal, human: str | None, confirmed: str
-    ) -> None:
-        """Anyone else signs as ``local``, and only once a review is confirmed."""
-        assert resolve_human_subject(principal) == human
-        assert resolve_verify_subject(principal) == confirmed
-
 
 @pytest.mark.small
 class TestBuildOkfWriteEnrich:
@@ -373,14 +354,22 @@ class TestBuildOkfWriteEnrich:
         with okf_write_suppressed():
             assert enrich(_CONCEPT, "write", path="n.md") == _CONCEPT
 
-    def test_bound_intent_actor_is_used(self) -> None:
+    def test_the_named_producer_is_stamped(self) -> None:
         enrich = build_okf_write_enrich(
             okf_write=True, detector=stub_detector(), version="1"
         )
         assert enrich is not None
-        with okf_write_intent(OkfWriteIntent(actor="human:peter")):
+        with okf_producer(" agent/2 "):
             meta = fm.loads(enrich(_CONCEPT, "write", path="n.md")).metadata
-        assert meta["generated"]["by"] == "human:peter"
+        assert meta["generated"]["by"] == "agent/2"
+
+    def test_a_suppressed_write_stays_unstamped_under_a_named_producer(self) -> None:
+        enrich = build_okf_write_enrich(
+            okf_write=True, detector=stub_detector(), version="1"
+        )
+        assert enrich is not None
+        with okf_producer("agent/2"), okf_write_suppressed():
+            assert enrich(_CONCEPT, "write", path="n.md") == _CONCEPT
 
     @pytest.mark.parametrize(
         ("path", "text"),
@@ -429,15 +418,30 @@ class TestBuildOkfWriteEnrich:
         assert fm.loads(out).metadata["generated"]["by"] == tool_actor("1")
 
 
-@pytest.mark.small
-class TestIntentContextvar:
-    def test_current_intent_defaults_none(self) -> None:
-        assert _okf_write.current_okf_intent() is None
+def _producer() -> str | None:
+    """Return the producer a write made now would be stamped with."""
+    intent = _okf_write.current_okf_intent()
+    return None if intent is None else intent.actor
 
-    def test_intent_reset_after_block(self) -> None:
-        with okf_write_intent(OkfWriteIntent(actor="a")):
-            assert _okf_write.current_okf_intent() == OkfWriteIntent(actor="a")
-        assert _okf_write.current_okf_intent() is None
+
+@pytest.mark.small
+class TestOkfProducer:
+    """okf_producer: who wrote the text of the notes saved in a block (#2020)."""
+
+    def test_it_names_the_producer_for_the_block_only(self) -> None:
+        with okf_producer("human:ann"):
+            assert _producer() == "human:ann"
+            with okf_producer("agent/2"):
+                assert _producer() == "agent/2"
+            assert _producer() == "human:ann"
+        assert _producer() is None
+
+    @pytest.mark.parametrize("by", ["", "  ", "Ann Jansen"])
+    def test_a_name_in_neither_form_is_refused(self, by: str) -> None:
+        """OKF 0.3 §7: an actor is ``<producer>/<version>`` or ``<scheme>:<id>``."""
+        block = okf_producer(by)
+        with pytest.raises(InvalidRequestError, match="<producer>/<version>"):
+            block.__enter__()
 
     def test_suppress_sets_suppress_flag(self) -> None:
         with okf_write_suppressed():

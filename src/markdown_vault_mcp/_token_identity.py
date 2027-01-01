@@ -1,10 +1,10 @@
 """Classify the caller of a request from its token (#1160, #3200).
 
 :func:`principal_from_claims` turns a request's subject and token claims into
-the :class:`~markdown_vault_core._identity.Principal` a write is made under,
-applying the claim keys registered via :func:`configure_identity_claims` and
-the subjects registered via :func:`configure_service_subjects`. It is the only
-place these rules live (#1231). Reading the request is
+the :class:`Principal` who asks for it, applying the claim keys registered via
+:func:`configure_identity_claims` and the subjects registered via
+:func:`configure_service_subjects`. It is the only place these rules live
+(#1231). Reading the request is
 :func:`markdown_vault_mcp._subject.resolve_mcp_principal`'s part.
 
 External identity semantics: ``docs/design/reference/authenticated-subjects.md``.
@@ -13,15 +13,49 @@ External identity semantics: ``docs/design/reference/authenticated-subjects.md``
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
-
-from markdown_vault_core._identity import Principal
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from collections.abc import Collection
     from typing import Any
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class Principal:
+    """Who is asking, resolved once at the MCP tool edge (#1160).
+
+    Credentials (``GIT_TOKEN``) and permissions (``read_only``) are left out:
+    they are configuration of the service, not properties of the caller. The
+    library is never given one. It is told the name and email to record a
+    change under, and who wrote a text, each by its own operation.
+
+    Attributes:
+        subject: Stable authenticated identifier (OIDC ``sub`` or the mapped
+            bearer subject), or ``None`` when the caller is unattributable.
+        display_name: Human-readable name from the configured name claim, or
+            ``None`` when the claim is unconfigured or absent.
+        email: Email address from the configured email claim, or ``None``.
+        kind: ``"human"`` for a usable token ``sub`` the issuer does not
+            mark as an application's and the operator does not declare one;
+            ``"service"`` for a caller identified only by client ID, whose
+            token the issuer marks as issued to an application, or whose
+            subject the operator declares a service (#1480); ``"local"``
+            without an attributable token.
+    """
+
+    subject: str | None
+    display_name: str | None
+    email: str | None
+    kind: Literal["human", "service", "local"]
+
+    @property
+    def human_subject(self) -> str | None:
+        """The subject when it is a person's, ``None`` for any other caller."""
+        return self.subject if self.kind == "human" else None
+
 
 # The OIDC claim keys used for display_name/email resolution. Registered once
 # at startup (config assembly) via ``configure_identity_claims``; module-level

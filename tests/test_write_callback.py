@@ -364,9 +364,7 @@ class TestOldPathForwarding:
 
 
 def _make_principal(name: str = "Alice") -> Principal:
-    return Principal(
-        subject="user123", display_name=name, email="a@humans.org", kind="human"
-    )
+    return Principal(display_name=name, email="a@humans.org")
 
 
 @pytest.mark.medium

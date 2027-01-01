@@ -107,12 +107,6 @@ _LIBRARY = markdown_vault_core.__name__
 NOT_YET_SUPPORTED = frozenset(
     [
         "GitWriteSettings.engines",
-        "markdown_vault_core._identity.Principal",
-        "markdown_vault_core._okf_write.OkfWriteIntent",
-        "markdown_vault_core._okf_write.okf_write_intent",
-        "markdown_vault_core._okf_write.package_version",
-        "markdown_vault_core._okf_write.resolve_human_subject",
-        "markdown_vault_core._okf_write.resolve_verify_subject",
         "markdown_vault_core._path_policy.closed_patterns",
         "markdown_vault_core._scheduler.Debouncer",
         "markdown_vault_core.git._engines.engine_builder",

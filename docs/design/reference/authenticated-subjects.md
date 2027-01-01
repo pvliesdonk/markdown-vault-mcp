@@ -221,7 +221,7 @@ A token with a usable `sub` is a service principal when the issuer marks it
 as an application's by one of the markers above that the check can read
 without knowing the issuer: `sub` equal to `client_id`, `azp` or `cid`, `idtyp: app`, or
 `gty: client-credentials` (#1480).
-[pins: tests/test_token_identity.py::TestIssuerServiceMarkers::test_application_token_is_a_service, tests/test_token_identity.py::TestIssuerServiceMarkers::test_user_token_stays_human, tests/test_okf_write_stamp.py::TestActorResolution::test_only_a_human_principal_signs_a_verification]
+[pins: tests/test_token_identity.py::TestIssuerServiceMarkers::test_application_token_is_a_service, tests/test_token_identity.py::TestIssuerServiceMarkers::test_user_token_stays_human, tests/test_token_identity.py::test_only_a_person_has_a_human_subject]
 A token whose `sub` the operator lists in `SERVICE_SUBJECTS` is a service
 principal too.
 [pins: tests/test_token_identity.py::TestDeclaredServiceSubjects::test_declared_subject_is_a_service]
