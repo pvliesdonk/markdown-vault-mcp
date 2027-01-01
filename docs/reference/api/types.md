@@ -16,6 +16,8 @@ from markdown_vault_core import NoteContent, GroupedResult, SectionHit, NoteCont
 <!-- vale off -->
 ::: markdown_vault_core.NoteContent
 
+::: markdown_vault_core.NoteParts
+
 ::: markdown_vault_core.RevisionContent
 
 ::: markdown_vault_core.FileEtag

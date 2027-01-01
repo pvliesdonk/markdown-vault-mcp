@@ -139,6 +139,7 @@ if TYPE_CHECKING:
         QueryOrder,
         QueryScope,
     )
+    from markdown_vault_core.scanner import split_note
     from markdown_vault_core.summarizer import (
         SummarizerSettings,
         get_summarizer,
@@ -168,6 +169,7 @@ if TYPE_CHECKING:
         NoteContent,
         NoteContext,
         NoteInfo,
+        NoteParts,
         OutlinkInfo,
         ReindexResult,
         RenameResult,
@@ -269,6 +271,7 @@ __all__ = [
     "NoteGrouping",
     "NoteInfo",
     "NoteOutcome",
+    "NoteParts",
     "NoteQuery",
     "NoteQueryItem",
     "NoteQueryPage",
@@ -355,6 +358,7 @@ __all__ = [
     "is_note",
     "okf_annotation",
     "okf_producer",
+    "split_note",
 ]
 
 _EMBEDDING_IMPORT = "managers.embedding_import"
@@ -423,6 +427,7 @@ _DEFINED_IN = {
     "NoteGrouping": "query_types",
     "NoteInfo": "types",
     "NoteOutcome": _TEXT_REPLACE,
+    "NoteParts": "types",
     "NoteQuery": "query_types",
     "NoteQueryItem": "query_types",
     "NoteQueryPage": "query_types",
@@ -509,6 +514,7 @@ _DEFINED_IN = {
     "is_note": "utils.content_kind",
     "okf_annotation": "okf",
     "okf_producer": "_okf_write",
+    "split_note": "scanner",
 }
 
 

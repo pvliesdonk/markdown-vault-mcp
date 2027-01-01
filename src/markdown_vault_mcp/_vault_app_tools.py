@@ -17,8 +17,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from fastmcp.apps import AppConfig
 from fastmcp.dependencies import Depends
 
-from markdown_vault_core import Vault
-from markdown_vault_core.scanner import leading_block, strip_frontmatter_block
+from markdown_vault_core import Vault, split_note
 from markdown_vault_mcp._icons import _TOOL_ICONS
 from markdown_vault_mcp._tool_boundary import tool_boundary
 from markdown_vault_mcp._tools._common import attach_okf
@@ -48,15 +47,14 @@ def _preview_text(note: NoteContent) -> dict[str, Any]:
         could not be read, ``unread_frontmatter`` with the ``reason`` and the
         block's ``source``, delimiters included.
     """
-    text = note.content
-    parts: dict[str, Any] = {"body": strip_frontmatter_block(text)}
-    block = leading_block(text) if note.frontmatter_error else None
-    if block is not None:
-        parts["unread_frontmatter"] = {
+    parts = split_note(note.content)
+    text: dict[str, Any] = {"body": parts.body}
+    if note.frontmatter_error:
+        text["unread_frontmatter"] = {
             "reason": note.frontmatter_error,
-            "source": text.removesuffix(block.after).strip(),
+            "source": parts.frontmatter_block,
         }
-    return parts
+    return text
 
 
 def register_vault_app_tools(mcp: FastMCP, app_uri: str, tool_meta: ToolMeta) -> None:

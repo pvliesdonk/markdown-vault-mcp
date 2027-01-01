@@ -28,6 +28,7 @@ from markdown_vault_core.hashing import compute_etag
 from markdown_vault_core.types import (
     Chunk,
     LinkInfo,
+    NoteParts,
     ParsedNote,
     SkippedFile,
     TocEntry,
@@ -1069,6 +1070,34 @@ def strip_frontmatter_block(text: str) -> str:
     if block is None or block.kind == "text":
         return text
     return block.after.lstrip("\n")
+
+
+def split_note(text: str) -> NoteParts:
+    """Split a note's text into its frontmatter and its body.
+
+    It splits where the vault does when it reads and indexes a note: a list or
+    a sentence between two ``---`` lines at the top is part of the body, not
+    frontmatter. Frontmatter that cannot be read raises nothing; the result
+    says why.
+
+    Args:
+        text: The text of a note, such as :attr:`NoteContent.content` of a
+            whole note. A byte order mark at the start is left out.
+
+    Returns:
+        The parts.
+    """
+    text = text.removeprefix("\ufeff")
+    block = leading_block(text)
+    if block is None or block.kind == "text":
+        return NoteParts(frontmatter={}, body=text)
+    post, error = _parse_as_indexed(text)
+    return NoteParts(
+        frontmatter=post.metadata,
+        body=strip_frontmatter_block(text),
+        frontmatter_block=text.removesuffix(block.after).strip(),
+        frontmatter_error=error,
+    )
 
 
 def _restore_first_indent(text: str, stripped: str) -> str:

@@ -110,9 +110,6 @@ NOT_YET_SUPPORTED = frozenset(
         "markdown_vault_core.git._engines.engine_builder",
         "markdown_vault_core.git.interfaces.VersionedStore",
         "markdown_vault_core.providers.EmbeddingProvider",
-        "markdown_vault_core.scanner.leading_block",
-        "markdown_vault_core.scanner.parse_frontmatter",
-        "markdown_vault_core.scanner.strip_frontmatter_block",
         "markdown_vault_core.summarizer.Summarizer",
         "markdown_vault_core.utils.resolve_inside",
     ]

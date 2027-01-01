@@ -301,8 +301,9 @@ class NoteContent:
         folder: Parent folder path (empty string for root-level documents).
         content: The note's raw file text, frontmatter block included.
             A caller rewriting this through ``write(body, frontmatter=...)``
-            takes the block off first, or the writer stacks a second one
-            above it (#1391).
+            takes the block off first with
+            :func:`~markdown_vault_core.split_note`, or the writer stacks a
+            second one above it (#1391).
         frontmatter: Parsed YAML frontmatter as a dict.
         modified_at: Last-modified time as a Unix timestamp float.
         etag: Lowercase hex SHA-256 of the file's raw bytes, frontmatter
@@ -323,6 +324,29 @@ class NoteContent:
     frontmatter: dict[str, Any]
     modified_at: float
     etag: str | None = None
+    frontmatter_error: str | None = None
+
+
+@dataclass(frozen=True)
+class NoteParts:
+    """A note's text in its parts, returned by :func:`~markdown_vault_core.split_note`.
+
+    Attributes:
+        frontmatter: The properties. Empty for a note without frontmatter, and
+            for one whose frontmatter could not be read.
+        body: The text below the frontmatter as written, without the blank
+            lines that follow the block. The whole text for a note without
+            frontmatter.
+        frontmatter_block: The frontmatter as written, both delimiters
+            included; ``""`` for a note without.
+        frontmatter_error: Why the frontmatter could not be read, as
+            :attr:`NoteContent.frontmatter_error` gives it; ``None`` when it
+            could, and for a note without.
+    """
+
+    frontmatter: dict[str, Any]
+    body: str
+    frontmatter_block: str = ""
     frontmatter_error: str | None = None
 
 

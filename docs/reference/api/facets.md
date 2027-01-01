@@ -109,6 +109,31 @@ path before doing the work that leads up to it, such as a download, call
       filters: ["!^_[^_]"]
 <!-- vale on -->
 
+### Changing a note's body and frontmatter together
+
+`read()` returns the whole text of a note in `content`, frontmatter included, and `write()` takes the body and the frontmatter apart. `split_note()` takes the text apart for you:
+
+```python { .fragment }
+from markdown_vault_core import split_note
+
+note = vault.reader.read("Journal/note.md")
+parts = split_note(note.content)
+if parts.frontmatter_error is not None:
+    raise SystemExit(f"{note.path}: {parts.frontmatter_error}")
+result = vault.writer.write(
+    note.path,
+    parts.body + "\nChecked.\n",
+    frontmatter=parts.frontmatter | {"checked": True},
+    if_match=note.etag,
+)
+```
+
+Check `frontmatter_error` before you write. Frontmatter that can't be read comes back empty, and writing it back would erase what the author typed. `parts.frontmatter_block` has that text.
+
+<!-- vale off -->
+::: markdown_vault_core.split_note
+<!-- vale on -->
+
 ### Recording a human review
 
 `okf_record_review` adds a person's review to a note's `verified` list, which raises the note's trust tier to `human-reviewed`. Pass the `etag` of the text the person read:
