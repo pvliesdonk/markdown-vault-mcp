@@ -154,10 +154,10 @@ class TestExemptPaths:
     ) -> None:
         """The role is read from the written content (OKF north star).
 
-        An operator's grant is no bundle: ``server_actions_active`` is ignored.
+        An operator's grant is no bundle: ``own_actions_active`` is ignored.
         """
         state = OkfState(
-            mode=mode, declared_version=None, active=False, server_actions_active=True
+            mode=mode, declared_version=None, active=False, own_actions_active=True
         )
         assert _check(path, written, okf_state=lambda: state) == missing
 

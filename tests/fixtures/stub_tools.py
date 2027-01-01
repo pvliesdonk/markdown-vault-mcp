@@ -137,7 +137,7 @@ def stub_tools(_tool_server: tuple[FastMCP, SimpleNamespace]) -> StubTools:
     vault.index.is_drained.return_value = True
     vault.index.write_generation.return_value = 1
     vault.get_conventions.return_value = []
-    vault.okf.state.return_value.active = False
+    vault.okf_state.return_value.active = False
     vault.is_managed = False
     vault.sync_health.return_value = None
     vault.synchronizes = False

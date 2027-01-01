@@ -172,7 +172,7 @@ async def test_a_search_reaches_the_vault_and_its_hits_the_client(
 async def test_a_note_of_a_bundle_comes_with_its_annotation(
     stub_tools: StubTools, tool: str
 ) -> None:
-    stub_tools.vault.okf.state.return_value.active = True
+    stub_tools.vault.okf_state.return_value.active = True
     method, needed, answer = _TOOLS[tool]
     getattr(stub_tools.vault.reader, method).return_value = answer
     data = (await stub_tools.call(tool, **needed)).structured_content

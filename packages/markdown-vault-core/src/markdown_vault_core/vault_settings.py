@@ -222,7 +222,7 @@ class VaultSettings:
             When read semantics are active at construction time, the OKF
             scalar keys (``type`` / ``status`` / ``stale_after``) extend the
             effective *indexed_frontmatter_fields* set. See
-            :attr:`~markdown_vault_core.vault.Vault.okf`.
+            :meth:`Vault.okf_state() <markdown_vault_core.Vault.okf_state>`.
         okf_write: Grant OKF provenance stamping on writes of a concept.
             It stamps only (#2380).
         okf_maintain_index: Grant the server's upkeep of folder ``index.md``

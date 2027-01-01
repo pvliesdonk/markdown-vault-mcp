@@ -204,7 +204,7 @@ def build_okf_write_enrich(
 
     Args:
         okf_write: The ``OKF_WRITE`` operator flag.
-        detector: The vault's OKF detector (server-actions probe).
+        detector: The vault's OKF detector (own-actions probe).
         version: The package version for the tool actor default.
 
     Returns:
@@ -226,7 +226,7 @@ def build_okf_write_enrich(
         intent = current_okf_intent()
         if intent is not None and intent.suppress:
             return text
-        if not detector.state().server_actions_active:
+        if not detector.state().own_actions_active:
             return text
         if not is_written_concept(path, text):
             # The stamp is for concepts (OKF north star, #2486): any other

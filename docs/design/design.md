@@ -2365,8 +2365,12 @@ the spec itself says, dated and sourced, in
   `MARKDOWN_VAULT_MCP_OKF_MODE` (`auto` default / `off` / `on`); the
   vault-side declaration only ever enables *read* semantics — write
   behavior is a later, operator-gated phase.
-- **Annotations** (`okf.py::derive_annotation`, attached in
-  `_tools/_common.py` mirroring `attach_conventions`): when active,
+- **Annotations** (`okf.py::okf_annotation` over `derive_annotation`, attached
+  in `_tools/_common.py` mirroring `attach_conventions`): `okf_annotation`
+  alone decides which notes get none, a path outside the bundle (#2451) and
+  frontmatter that could not be read (#3258). It takes plain values and reads
+  nothing, so a caller asks `Vault.okf_state()` once for a whole list of hits
+  (#2020). When active,
   `search` hits, whole-document `read`s, and `get_context` carry an `okf`
   key — `type` (when declared), `status` (absent ⇒ `stable` per spec),
   `stale` (`now >= stale_after`; a date only is the start of that day in
@@ -4567,7 +4571,8 @@ What stays off the list:
 
 - the backend protocols, and types that only those protocols exchange, such as
   `ParsedNote` (#2011);
-- the members that hand out an internal object, such as `Vault.okf`.
+- the members that hand out or take an internal object, such as
+  `GitWriteSettings.engines`.
   `UNSUPPORTED_MEMBERS` in `tests/fixtures/library_surface.py` names each with
   the issue that decides on it.
 

@@ -93,7 +93,7 @@ def _prepare(stub_tools: StubTools) -> None:
     reader.list_tags.side_effect = _TAGS.__getitem__
     stub_tools.vault.list_convention_folders.return_value = ["", "n"]
     stub_tools.vault.exclude_patterns = ["*.tmp"]
-    state = stub_tools.vault.okf.state.return_value
+    state = stub_tools.vault.okf_state.return_value
     state.mode, state.active, state.declared_version = "auto", True, "0.3"
     stub_tools.vault.okf_capabilities.return_value = _CAPABILITIES
     stub_tools.service.config = _CONFIG
@@ -149,7 +149,7 @@ async def test_the_settings_come_with_what_is_in_force(stub_tools: StubTools) ->
         "semantic_search_available": True,
         "attachment_extensions": ["png"],
     }
-    state = stub_tools.vault.okf.state.return_value
+    state = stub_tools.vault.okf_state.return_value
     assert stub_tools.vault.okf_capabilities.mock_calls == [call(state)]
 
 

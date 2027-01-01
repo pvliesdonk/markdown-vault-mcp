@@ -206,7 +206,6 @@ def _plain(value: Any) -> Any:
 
 def _path_payload(vault: Vault, arguments: dict[str, Any]) -> dict[str, Any]:
     from markdown_vault_core import PathQuery
-    from markdown_vault_core.okf import derive_annotation
     from markdown_vault_mcp._read_payloads import ReadPayloadError, annotate_hits
 
     try:
@@ -214,14 +213,12 @@ def _path_payload(vault: Vault, arguments: dict[str, Any]) -> dict[str, Any]:
     except ValueError as exc:
         raise ReadPayloadError(str(exc)) from exc
     data = asdict(vault.reader.search_paths(request))
-    annotate_hits(
-        data["items"], derive_annotation if vault.okf.state().active else None
-    )
+    annotate_hits(data["items"], active=vault.okf_state().active)
     return data
 
 
 def _context_annotations(vault: Vault, data: dict[str, Any], path: str) -> None:
-    from markdown_vault_core.okf import derive_annotation, is_bundle_member_path
+    from markdown_vault_core import okf_annotation
 
     try:
         conventions = [asdict(entry) for entry in vault.get_conventions(path)]
@@ -230,9 +227,13 @@ def _context_annotations(vault: Vault, data: dict[str, Any], path: str) -> None:
         conventions = []
     if conventions:
         data["conventions"] = conventions
-    judged = data["frontmatter_error"] is None
-    if judged and vault.okf.state().active and is_bundle_member_path(path):
-        data["okf"] = derive_annotation(data["frontmatter"], path=path)
+    if not vault.okf_state().active:
+        return
+    annotation = okf_annotation(
+        path, data["frontmatter"], frontmatter_error=data["frontmatter_error"]
+    )
+    if annotation is not None:
+        data["okf"] = annotation
 
 
 def read_payload(
@@ -268,8 +269,7 @@ def read_payload(
     """
     from dataclasses import asdict
 
-    from markdown_vault_core import DocumentNotFoundError, is_note
-    from markdown_vault_core.okf import derive_annotation, is_bundle_member_path
+    from markdown_vault_core import DocumentNotFoundError, is_note, okf_annotation
 
     if not include_content:
         return _etag_payload(vault, path, section=section, revision=revision)
@@ -281,13 +281,16 @@ def read_payload(
     if note is None:
         raise DocumentNotFoundError.note(path)
     data = asdict(note)
-    # Without its frontmatter a note has nothing to judge, and an annotation
-    # would report every record as missing (#3253).
-    judged = section is None and note.frontmatter_error is None
-    if judged and vault.okf.state().active and is_bundle_member_path(path):
-        data["okf"] = derive_annotation(
-            note.frontmatter, path=path, include_sources=True
+    # A section comes without its note's frontmatter.
+    if section is None and vault.okf_state().active:
+        annotation = okf_annotation(
+            path,
+            note.frontmatter,
+            frontmatter_error=note.frontmatter_error,
+            include_sources=True,
         )
+        if annotation is not None:
+            data["okf"] = annotation
     return data
 
 
@@ -336,7 +339,6 @@ def _attachment_payload(vault: Vault, path: str, cap_mb: float) -> dict[str, Any
 def _query_payload(
     vault: Vault, tool: str, arguments: dict[str, Any]
 ) -> dict[str, Any]:
-    from markdown_vault_core.okf import derive_annotation
     from markdown_vault_mcp._read_payloads import annotate_hits, query_request
 
     query, grouping = query_request(tool, arguments)
@@ -345,7 +347,5 @@ def _query_payload(
     if grouping is not None:
         return asdict(vault.reader.aggregate_documents(query, grouping))
     data = asdict(vault.reader.query_documents(query))
-    annotate_hits(
-        data["items"], derive_annotation if vault.okf.state().active else None
-    )
+    annotate_hits(data["items"], active=vault.okf_state().active)
     return data

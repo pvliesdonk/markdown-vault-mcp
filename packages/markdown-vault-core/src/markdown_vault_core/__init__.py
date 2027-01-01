@@ -106,6 +106,8 @@ if TYPE_CHECKING:
         OkfLogResult,
         OkfRetrievalPolicy,
         OkfReviewResult,
+        OkfState,
+        okf_annotation,
     )
     from markdown_vault_core.okf_bundle import (
         OkfBundleResult,
@@ -284,6 +286,7 @@ __all__ = [
     "OkfLogResult",
     "OkfRetrievalPolicy",
     "OkfReviewResult",
+    "OkfState",
     "OllamaProvider",
     "OpenAIProvider",
     "OutlinkInfo",
@@ -349,6 +352,7 @@ __all__ = [
     "get_summarizer",
     "import_embeddings",
     "is_note",
+    "okf_annotation",
 ]
 
 _EMBEDDING_IMPORT = "managers.embedding_import"
@@ -435,6 +439,7 @@ _DEFINED_IN = {
     "OkfLogResult": "okf",
     "OkfRetrievalPolicy": "okf",
     "OkfReviewResult": "okf",
+    "OkfState": "okf",
     "OllamaProvider": "providers",
     "OpenAIProvider": "providers",
     "OutlinkInfo": "types",
@@ -500,6 +505,7 @@ _DEFINED_IN = {
     "get_summarizer": "summarizer",
     "import_embeddings": _EMBEDDING_IMPORT,
     "is_note": "utils.content_kind",
+    "okf_annotation": "okf",
 }
 
 

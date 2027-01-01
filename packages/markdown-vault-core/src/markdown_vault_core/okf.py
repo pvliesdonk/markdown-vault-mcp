@@ -187,7 +187,7 @@ class OkfState:
             reads a declaration until the process ends. An operator grant
             never sets it: read-side behaviour does not depend on the
             switches.
-        server_actions_active: Whether the server's own OKF actions
+        own_actions_active: Whether the vault's own OKF actions
             (stamping, reserved-file upkeep) may run: under any mode but
             ``off``, when read semantics are active or an operator grant is
             configured. A grant keeps them on whatever the declaration says.
@@ -196,7 +196,7 @@ class OkfState:
     mode: str
     declared_version: str | None
     active: bool
-    server_actions_active: bool = False
+    own_actions_active: bool = False
 
 
 class OkfDetector:
@@ -262,7 +262,7 @@ class OkfDetector:
             mode=self._mode,
             declared_version=version,
             active=active,
-            server_actions_active=active or self._granted,
+            own_actions_active=active or self._granted,
         )
 
     def _latch(self, version: str) -> None:
@@ -881,6 +881,46 @@ def derive_annotation(
     elif source_list:
         annotation["sources_count"] = len(source_list)
     return annotation
+
+
+def okf_annotation(
+    path: str,
+    frontmatter: dict[str, Any],
+    *,
+    frontmatter_error: str | None = None,
+    include_sources: bool = False,
+) -> dict[str, Any] | None:
+    """Return what OKF makes of one note's frontmatter, if it applies to the note.
+
+    It reads nothing but its arguments, so a caller can annotate every hit of a
+    search. Whether the vault is an OKF bundle is not among them: ask
+    :meth:`Vault.okf_state() <markdown_vault_core.Vault.okf_state>` once, and
+    annotate only while its ``active`` is true.
+
+    The annotation repeats what the note records and never confirms it. A
+    ``trust_tier`` of ``human-reviewed`` says that the note claims a review.
+
+    Args:
+        path: The note's vault-relative path.
+        frontmatter: The note's frontmatter, as a read or a search returns it.
+        frontmatter_error: The ``frontmatter_error`` that came with it.
+        include_sources: ``True`` adds the note's ``sources`` and, as
+            ``recorded``, its ``stale_after`` and ``verified`` as they are in
+            the file. Without it, a note with sources has their number as
+            ``sources_count``.
+
+    Returns:
+        ``None`` for a note that OKF says nothing about: one on a path that
+        is not part of a bundle, because a name in it starts with ``.``, and
+        one whose frontmatter could not be read. Otherwise a JSON-ready
+        mapping. It always has ``status``, ``stale``, ``trust_tier``,
+        ``freshness``, ``review``, ``review_applicability``, ``attribution``
+        and ``generation``. It has ``type`` when the note has one, and
+        ``superseded_by`` when the note is deprecated.
+    """
+    if frontmatter_error is not None or not is_bundle_member_path(path):
+        return None
+    return derive_annotation(frontmatter, path=path, include_sources=include_sources)
 
 
 def okf_downweight_factor(annotation: dict[str, Any], path: str) -> float:

@@ -113,7 +113,7 @@ class TestOkfDetector:
     def test_mode_on_forces_active_without_marker(self, tmp_path: Path) -> None:
         state = OkfDetector(tmp_path, mode="on").state()
         assert state.active is True
-        assert state.server_actions_active is True
+        assert state.own_actions_active is True
         assert state.declared_version is None
 
     @pytest.mark.medium
@@ -241,7 +241,7 @@ class TestOkfDetector:
         self, tmp_path: Path
     ) -> None:
         state = OkfDetector(tmp_path, mode="auto", granted=True).state()
-        assert state.server_actions_active is True
+        assert state.own_actions_active is True
         # Read semantics never depend on the switches.
         assert state.active is False
 
@@ -249,19 +249,19 @@ class TestOkfDetector:
     def test_no_grant_and_no_declaration_keeps_server_actions_off(
         self, tmp_path: Path
     ) -> None:
-        assert OkfDetector(tmp_path, mode="auto").state().server_actions_active is False
+        assert OkfDetector(tmp_path, mode="auto").state().own_actions_active is False
 
     @pytest.mark.medium
     def test_declaration_turns_server_actions_on(self, tmp_path: Path) -> None:
         _write_root_index(tmp_path, '---\nokf_version: "0.3"\n---\n')
         state = OkfDetector(tmp_path, mode="auto").state()
-        assert state.server_actions_active is True
+        assert state.own_actions_active is True
 
     @pytest.mark.small
     def test_off_mode_ignores_the_grant(self, absent_dir: Path) -> None:
         state = OkfDetector(absent_dir, mode="off", granted=True).state()
         assert state.active is False
-        assert state.server_actions_active is False
+        assert state.own_actions_active is False
 
 
 class TestVaultIntegration:

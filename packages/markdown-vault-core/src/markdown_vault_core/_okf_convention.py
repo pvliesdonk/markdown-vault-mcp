@@ -14,7 +14,7 @@ issued through :class:`DocumentManager`), and any failure degrades to a logged
 ``WARNING`` without disturbing the already-committed primary write.
 
 The maintainer is built only when either upkeep grant is set, and it checks
-``detector.state().server_actions_active`` on every call; a grant keeps that
+``detector.state().own_actions_active`` on every call; a grant keeps that
 on whatever the declaration says (#2487). ``OKF_WRITE`` stamps and grants no
 upkeep.
 The secondary writes are done under :func:`okf_write_suppressed` so the
@@ -186,7 +186,7 @@ class ConventionMaintainer:
                 git-commit callback).
             okf_migrate: Supplies :meth:`OkfMigrationManager.generate_index`
                 for the ``index.md`` refresh.
-            detector: OKF detector; ``server_actions_active`` is probed per write.
+            detector: OKF detector; ``own_actions_active`` is probed per write.
             maintain_index: The ``OKF_MAINTAIN_INDEX`` grant: refresh
                 ``index.md`` listings. Off by default.
             maintain_log: The ``OKF_MAINTAIN_LOG`` grant: append to
@@ -262,7 +262,7 @@ class ConventionMaintainer:
             # Not part of the bundle (OKF 0.3 §3.2 rule 4): the server keeps
             # no log or listing for it on its own (#2451).
             return
-        if not self._detector.state().server_actions_active:
+        if not self._detector.state().own_actions_active:
             return
         folder = folder_of(path)
         with okf_write_suppressed(), auxiliary_commit_writes():
@@ -404,7 +404,7 @@ class ConventionMaintainer:
         folder = folder_of(canonical)
         if not is_bundle_member_path(canonical) or not self.is_designated(folder):
             return None
-        if not self._detector.state().server_actions_active:
+        if not self._detector.state().own_actions_active:
             return None
         return folder
 
@@ -494,7 +494,7 @@ class ConventionMaintainer:
             for p in trigger_paths
         ):
             return False
-        return self._detector.state().server_actions_active
+        return self._detector.state().own_actions_active
 
     def _has_index(self, folder: str) -> bool:
         """Whether *folder* already carries an ``index.md`` to keep current.

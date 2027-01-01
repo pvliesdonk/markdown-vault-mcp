@@ -537,12 +537,11 @@ def _local_search(
         except (StoreCorruptError, StoreIncompatibleError) as exc:
             typer.echo(_unusable_vectors_message(exc), err=True)
             raise typer.Exit(code=1) from exc
-        from markdown_vault_core.okf import derive_annotation
         from markdown_vault_mcp._read_payloads import annotate_hits
 
         return annotate_hits(
             [asdict(r) for r in results],
-            derive_annotation if built.vault.okf.state().active else None,
+            active=built.vault.okf_state().active,
         )
     finally:
         built.close()

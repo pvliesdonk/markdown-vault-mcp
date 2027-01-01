@@ -82,13 +82,13 @@ class TestGrantWithoutDeclaration:
         # Upkeep creates the root listing, without frontmatter (OKF 0.3 §8.1).
         root_index = granted_undeclared._source_dir / "index.md"
         assert fm.loads(root_index.read_text("utf-8")).metadata == {}
-        assert granted_undeclared.okf.state().declared_version is None
+        assert granted_undeclared.okf_state().declared_version is None
 
     def test_read_semantics_stay_off(self, granted_undeclared: Vault) -> None:
         _write_concept(granted_undeclared)
-        state = granted_undeclared.okf.state()
+        state = granted_undeclared.okf_state()
         assert state.active is False
-        assert state.server_actions_active is True
+        assert state.own_actions_active is True
         assert granted_undeclared.reader.okf_stats() is None
 
 
@@ -111,7 +111,7 @@ class TestDeclarationRemovedMidRun:
 
     def test_read_semantics_stay_on(self, declared: Vault) -> None:
         (declared._source_dir / "index.md").write_text("# Index\n", encoding="utf-8")
-        state = declared.okf.state()
+        state = declared.okf_state()
         assert state.active is True
         assert state.declared_version is None
         assert declared.reader.okf_stats() is not None
@@ -123,7 +123,7 @@ class TestDeclarationRemovedMidRun:
             (root / "index.md").write_text(
                 '---\nokf_version: "0.3\n---\n', encoding="utf-8"
             )
-            assert vault.okf.state().active is True
+            assert vault.okf_state().active is True
             assert vault.reader.okf_stats() is not None
         finally:
             vault.close()
@@ -136,9 +136,9 @@ class TestDeclaredMidRunWithoutGrant:
         (root / "guides" / "plain.md").write_text("# Plain\n", encoding="utf-8")
         vault = _vault(root, granted=False)
         try:
-            assert vault.okf.state().active is False
+            assert vault.okf_state().active is False
             (root / "index.md").write_text(_DECLARED, encoding="utf-8")
-            assert vault.okf.state().active is True
+            assert vault.okf_state().active is True
             # `type` rides document_tags, not the frontmatter blob, so this
             # is what a startup-only field extension left broken.
             assert vault.reader.list_tags("type") == ["Playbook"]

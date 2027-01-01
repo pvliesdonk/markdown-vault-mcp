@@ -55,7 +55,6 @@ _NOT_SUPPORTED_TYPES = {
     "ChunkStrategy": "implementing one: #2011; a caller names a strategy",
     "EmbeddingProvider": "implementing one: #2011; a caller uses a built-in one",
     "EmbeddingStore": "implementing one: #2011",
-    "OkfState": "what `Vault.okf` hands out: #2020",
     "Summarizer": "implementing one: #2011; a caller uses `get_summarizer`",
     "VectorBackend": "implementing one: #2011",
     "VersionedStore": "implementing one: #2011; a caller uses `GitWriteStrategy`",

@@ -36,9 +36,9 @@ def test_write_state_uses_vault_settings(
         settings=VaultSettings(read_only=read_only, okf_mode="auto", okf_write=write),
     )
     try:
-        state = vault.okf.state()
+        state = vault.okf_state()
         assert state.active is declared
-        assert vault.okf_write_state(active=state.server_actions_active) == (
+        assert vault.okf_write_state(active=state.own_actions_active) == (
             write,
             effective,
         )
