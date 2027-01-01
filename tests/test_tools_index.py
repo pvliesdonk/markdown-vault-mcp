@@ -140,7 +140,7 @@ async def test_the_tools_keep_the_index_of_a_vault_on_disk(
     vault = tmp_path / "vault"
     vault.mkdir()
     (vault / "a.md").write_text("# A\n")
-    (vault / "bad.md").write_text("---\ntitle: [unclosed\n---\n")
+    (vault / "bad.md").write_bytes(b"# Caf\xe9\n")
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(vault))
     async with Client(make_server()) as client:
 
@@ -159,7 +159,7 @@ async def test_the_tools_keep_the_index_of_a_vault_on_disk(
         assert [
             (skipped["path"], skipped["category"])
             for skipped in status["skipped_files"]
-        ] == [("bad.md", "parse_error")]
+        ] == [("bad.md", "encoding_error")]
         assert (await ask("embeddings_status"))["provider"] is None
 
         vault.rename(tmp_path / "away")

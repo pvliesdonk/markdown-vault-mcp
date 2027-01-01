@@ -7,7 +7,6 @@ import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
 import pytest
@@ -20,17 +19,14 @@ from markdown_vault_core.vault import Vault, VaultSettings
 from tests.fixtures.hypothesis_budget import examples
 from tests.fixtures.index_manager import make_index_manager
 
-if TYPE_CHECKING:
-    from os import stat_result
-
 
 @pytest.mark.medium
 @settings(max_examples=examples(40), deadline=None)
 @example(["missing", "rename", "delete"])
-@example(["valid", "missing", "parse", "valid"])
+@example(["valid", "missing", "unread", "valid"])
 @given(
     st.lists(
-        st.sampled_from(["missing", "parse", "valid", "delete", "rename"]),
+        st.sampled_from(["missing", "unread", "valid", "delete", "rename"]),
         min_size=1,
         max_size=12,
     )
@@ -67,13 +63,13 @@ def test_dirty_skip_transitions_match_disk(operations: list[str]) -> None:
             else:
                 content = {
                     "missing": "untitled changed note\n",
-                    "parse": "---\ntitle: [unclosed\n---\nbody\n",
+                    "unread": "---\ntitle: [unclosed\n---\nbody\n",
                     "valid": "---\ntitle: Repaired\n---\nbody\n",
                 }[operation]
                 (vault / current).write_text(content)
                 category = {
                     "missing": "missing_frontmatter",
-                    "parse": "parse_error",
+                    "unread": "missing_frontmatter",
                     "valid": None,
                 }[operation]
             mgr.process_dirty_paths(dirty)
@@ -96,10 +92,7 @@ def test_dirty_skip_transitions_match_disk(operations: list[str]) -> None:
                     "category": row["skip_category"],
                     "detail": row["skip_detail"],
                 }
-                expected_hash = (
-                    "" if row["skip_category"] == "parse_error" else row["content_hash"]
-                )
-                assert tracker._load_state()[1][row["path"]] == expected_hash
+                assert tracker._load_state()[1][row["path"]] == row["content_hash"]
             assert tracker._load_state()[0]["good.md"] == unrelated_hash
             assert (
                 ChangeTracker(base / "state.json").skip_reasons()
@@ -189,49 +182,19 @@ def test_dirty_skip_persists_before_graph_failure(
 
 
 @pytest.mark.medium
-@pytest.mark.parametrize("stage", ["hash", "stat", "tombstone"])
 def test_failed_dirty_skip_recording_retries(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Failed skip recording retains retry state without publishing a refresh."""
-    path = tmp_path / "note.md"
-    content = (
-        "untitled\n" if stage == "tombstone" else "---\ntitle: [unclosed\n---\nbody\n"
-    )
-    path.write_text(content)
-    tracker = ChangeTracker(tmp_path / "state.json")
-    mgr, fts, _ = make_index_manager(
-        tmp_path, tmp_path, tracker=tracker, required_frontmatter=["title"]
-    )
+    (tmp_path / "note.md").write_text("untitled\n")
+    mgr, fts, _ = make_index_manager(tmp_path, tmp_path, required_frontmatter=["title"])
     refreshed: list[str] = []
-    error_type = sqlite3.OperationalError if stage == "tombstone" else OSError
 
     def fail(*_args: object, **_kwargs: object) -> None:
-        raise error_type("synthetic recording failure")
+        raise sqlite3.OperationalError("synthetic recording failure")
 
-    if stage == "hash":
-        monkeypatch.setattr(index_module, "compute_file_hash", fail)
-    elif stage == "stat":
-        original_stat = Path.stat
-        original_hash = index_module.compute_file_hash
-        hashed = False
-
-        def hash_and_arm(item: Path) -> str:
-            nonlocal hashed
-            digest = original_hash(item)
-            hashed = True
-            return digest
-
-        def stat(item: Path, *args: object, **kwargs: object) -> stat_result:
-            if item == path and hashed:
-                raise OSError("synthetic recording failure")
-            return original_stat(item, *args, **kwargs)
-
-        monkeypatch.setattr(index_module, "compute_file_hash", hash_and_arm)
-        monkeypatch.setattr(Path, "stat", stat)
-    else:
-        monkeypatch.setattr(fts, "upsert_tombstone", fail)
-    with pytest.raises(error_type, match="synthetic recording failure"):
+    monkeypatch.setattr(fts, "upsert_tombstone", fail)
+    with pytest.raises(sqlite3.OperationalError, match="synthetic recording failure"):
         mgr.process_dirty_paths({"note.md"}, on_refreshed=refreshed.append)
     assert mgr.skipped_files() == []
     assert refreshed == []
@@ -291,29 +254,6 @@ def test_writer_dot_prefix_follows_canonical_exclusion(
         assert (vault._fts.get_note("blocked.md") is not None) is admitted
     finally:
         vault.close()
-
-
-@pytest.mark.medium
-def test_yaml_repaired_before_later_hash_is_reparsed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A later digest cannot certify repaired bytes as the earlier parse failure."""
-    path = tmp_path / "note.md"
-    path.write_text("---\ntitle: [unclosed\n---\nbody\n")
-    mgr, fts, _ = make_index_manager(tmp_path, tmp_path)
-    original_hash = index_module.compute_file_hash
-
-    def repair_then_hash(item: Path) -> str:
-        item.write_text("---\ntitle: Repaired\n---\nbody\n")
-        return original_hash(item)
-
-    monkeypatch.setattr(index_module, "compute_file_hash", repair_then_hash)
-    mgr.process_dirty_paths({"note.md"})
-    assert mgr.skipped_files()[0].category == "parse_error"
-    mgr.reindex()
-    assert mgr.skipped_files() == []
-    assert fts.get_note("note.md") is not None
-    fts.close()
 
 
 @pytest.mark.medium

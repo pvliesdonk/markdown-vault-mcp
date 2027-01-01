@@ -113,16 +113,16 @@ def _parse(
 
 @pytest.mark.medium
 def test_scan_directory_discovers_all_md_files(fixtures_path: Path) -> None:
-    """scan_directory yields all .md files except invalid_utf8 and malformed_yaml.
+    """scan_directory yields all .md files except invalid_utf8.
 
-    invalid_utf8.md is skipped due to UnicodeDecodeError.
-    malformed_yaml.md is skipped due to YAML parse error.
-    Both are handled gracefully without aborting the scan.
+    invalid_utf8.md is skipped due to UnicodeDecodeError, without aborting the
+    scan. malformed_yaml.md is taken as text (#3225).
     """
     paths = {n.path for n in scan_directory(fixtures_path)}
 
     expected = {
         "simple.md",
+        "malformed_yaml.md",
         "full_frontmatter.md",
         "minimal_frontmatter.md",
         "no_frontmatter.md",
@@ -435,10 +435,46 @@ def test_empty_file() -> None:
 
 
 @pytest.mark.small
-def test_malformed_yaml_raises() -> None:
-    """Malformed YAML frontmatter raises the YAML error."""
-    with pytest.raises(yaml.YAMLError):
-        _parse("---\ntitle: [unclosed bracket\nthis is: not: valid: yaml\n---\n")
+@pytest.mark.parametrize(
+    ("raw", "title", "reason"),
+    [
+        pytest.param(
+            "---\n- a\n\n**Recall** the plan [[B]]\n---\n[[C]] end\n",
+            "n",
+            "line 4: ",
+            id="prose between rules",
+        ),
+        pytest.param(
+            "---\ntitle: a: b\ntags: [x]\n---\n[[B]]\n# H\n[[C]]\n",
+            "H",
+            "line 2: ",
+            id="typing error",
+        ),
+        pytest.param(
+            '{\n"title": [[B]]\n}\n[[C]]\n', "n", "Expecting", id="broken JSON"
+        ),
+    ],
+)
+def test_a_note_whose_block_does_not_parse_is_text_throughout(
+    raw: str, title: str, reason: str
+) -> None:
+    """#3225: block included, with no properties and the parser's reason."""
+    note = parse_note_content(
+        raw.encode(), "n.md", 1.0, WholeDocumentChunker(), title_field="title"
+    )
+    assert [chunk.content for chunk in note.chunks] == [raw.strip()]
+    assert (note.frontmatter, note.title) == ({}, title)
+    assert [link.raw_target for link in note.links] == ["B", "C"]
+    assert (note.content_chars, note.citations) == (len(raw.strip()), [])
+    assert note.frontmatter_error is not None
+    assert note.frontmatter_error.startswith(reason)
+
+
+@pytest.mark.small
+def test_unread_frontmatter_with_footnotes_has_no_citations() -> None:
+    """A citation needs a declared source, and no property could be read."""
+    raw = b"---\nsources: a: b\n---\nText[^1].\n\n[^1]: note\n"
+    assert parse_note_content(raw, "n.md", 1.0).citations == []
 
 
 # ---------------------------------------------------------------------------
@@ -788,12 +824,10 @@ class TestScanDirectoryOnSkip:
         )
         return notes, skips
 
-    def test_reports_parse_error(self, tmp_path: Path) -> None:
-        (tmp_path / "bad.md").write_text(
-            "---\ntitle: [unclosed\n---\nbody", encoding="utf-8"
-        )
+    def test_reports_encoding_error(self, tmp_path: Path) -> None:
+        (tmp_path / "bad.md").write_bytes(b"# Caf\xe9\n")
         _notes, skips = self._collect(tmp_path)
-        assert [s.category for s in skips] == ["parse_error"]
+        assert [s.category for s in skips] == ["encoding_error"]
         assert skips[0].path == "bad.md"
         assert skips[0].detail
 
@@ -932,11 +966,6 @@ class TestParseNoteCategorized:
     @pytest.mark.parametrize(
         ("data", "category"),
         [
-            pytest.param(b"---\ntitle: [unclosed\n---\nbody", "parse_error", id="yaml"),
-            # python-frontmatter picks its handler by the opening delimiter, so
-            # a "{" block raises json.JSONDecodeError, which used to fall
-            # through to internal_error (#1408).
-            pytest.param(b"{\n  not json,\n}\n# body\n", "parse_error", id="json"),
             pytest.param(b"\xff\xfe\x00\x00 not utf-8", "encoding_error", id="bytes"),
         ],
     )
@@ -990,7 +1019,6 @@ class TestParseFrontmatter:
     """#1408: one exception for a block no handler could read."""
 
     def test_malformed_json_raises_the_normalised_error(self) -> None:
-        import yaml
 
         from markdown_vault_core.scanner import (
             MalformedFrontmatterError,
@@ -1004,8 +1032,55 @@ class TestParseFrontmatter:
         assert isinstance(excinfo.value, yaml.YAMLError)
         assert isinstance(excinfo.value.__cause__, json.JSONDecodeError)
 
+    @pytest.mark.parametrize(
+        ("block", "reason"),
+        [
+            (
+                "---\na: 1\nb: c: d\n---\n",
+                "line 3: mapping values are not allowed in this context",
+            ),
+            (
+                "---\nb: [c\nd: e\n---\n",
+                "line 3: did not find expected ',' or ']' while parsing a flow "
+                "sequence that starts on line 2",
+            ),
+            (
+                "---\n**b** c\n---\n",
+                "line 2: did not find expected alphabetic or numeric character "
+                "while scanning an alias",
+            ),
+            (
+                "---\na: \x01\n---\n",
+                "unacceptable character #x0001: control characters are not allowed "
+                'in "<unicode string>", position 4',
+            ),
+            (
+                "{\n not json,\n}\n",
+                "Expecting property name enclosed in double quotes: line 2 column 2 "
+                "(char 3)",
+            ),
+            (
+                "---\na: !!timestamp b\n---\n",
+                "a value does not fit its type tag, such as a !!timestamp that is no date",
+            ),
+        ],
+        ids=["mark", "context", "same line", "no mark", "json", "timestamp"],
+    )
+    def test_the_reason_is_one_line_that_says_where(
+        self, block: str, reason: str
+    ) -> None:
+        """#3253: an agent repairs the block by it."""
+
+        from markdown_vault_core.scanner import (
+            frontmatter_error_reason,
+            parse_frontmatter,
+        )
+
+        with pytest.raises(yaml.YAMLError) as excinfo:
+            parse_frontmatter(block)
+        assert frontmatter_error_reason(excinfo.value) == reason
+
     def test_malformed_yaml_still_raises_the_yaml_error_itself(self) -> None:
-        import yaml
 
         from markdown_vault_core.scanner import parse_frontmatter
 

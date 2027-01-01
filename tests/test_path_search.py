@@ -290,6 +290,7 @@ def test_candidate_pages_and_output_limits(population: int, limit: int) -> None:
                 "title": "Plain",
                 "folder": f"a/{i:05}",
                 "frontmatter": {},
+                "frontmatter_error": None,
                 "modified_at": 0.0,
                 "score": None,
             }

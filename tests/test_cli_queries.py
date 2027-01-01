@@ -305,6 +305,7 @@ def _note(name: str, title: str, tags: list[str]) -> dict[str, Any]:
         "title": title,
         "folder": "",
         "frontmatter": {"title": title, "tags": tags},
+        "frontmatter_error": None,
         "modified_at": 1700000000.0,
     }
 

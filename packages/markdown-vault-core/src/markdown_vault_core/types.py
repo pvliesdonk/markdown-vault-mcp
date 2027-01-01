@@ -17,7 +17,8 @@ if TYPE_CHECKING:
 # tool payload JSON-trivial; tests/test_types.py pins the legal values and
 # the producer tests assert each category is emitted for the right failure.
 # ``internal_error`` covers a genuinely-unexpected exception from parse_note
-# (a code/chunker bug), as opposed to ``parse_error`` for malformed content.
+# (a code/chunker bug). ``parse_error`` has had no producer since #3225, which
+# indexes such a note as text; it stays legal for state an older release wrote.
 SKIP_CATEGORIES: frozenset[str] = frozenset(
     {"parse_error", "encoding_error", "missing_frontmatter", "internal_error"}
 )
@@ -53,11 +54,12 @@ class SkippedFile:
 
     Attributes:
         path: Source-dir-relative POSIX path of the skipped file.
-        category: One of :data:`SKIP_CATEGORIES` — ``"parse_error"``,
-            ``"encoding_error"``, ``"missing_frontmatter"``, or
-            ``"internal_error"``.
-        detail: Human-readable reason (a YAML/decode error message, or
-            ``"missing: [field, ...]"`` for missing frontmatter).
+        category: One of :data:`SKIP_CATEGORIES` — ``"encoding_error"``,
+            ``"missing_frontmatter"``, ``"internal_error"``, or
+            ``"parse_error"``, which only an older release records.
+        detail: Human-readable reason (a decode error message, or
+            ``"missing: [field, ...]"`` for missing frontmatter, with the
+            parser's reason when the frontmatter could not be read).
     """
 
     path: str
@@ -127,6 +129,10 @@ class ParsedNote:
             the chunker drops some (a short note, a heading with no body, a
             parent split at its sub-headings), so an outline read from chunks
             misses them (#2033).
+        frontmatter_error: Why the frontmatter block could not be read, on
+            one line, as :attr:`NoteContent.frontmatter_error` gives it;
+            :attr:`frontmatter` is then empty although the file has a block.
+            ``None`` for every other note (#3257).
     """
 
     path: str
@@ -139,6 +145,7 @@ class ParsedNote:
     content_chars: int = 0
     headings: list[TocEntry] = field(default_factory=list)
     citations: list[CitationEdge] = field(default_factory=list)
+    frontmatter_error: str | None = None
 
 
 @dataclass
@@ -232,6 +239,9 @@ class GroupedResult:
             in document order — the ``section_id`` key gives a fully
             deterministic order even when chunks share a ``start_line``
             (e.g. word-split fragments of one oversize source line).
+        frontmatter_error: Why the note's frontmatter could not be read, as
+            :attr:`NoteContent.frontmatter_error` gives it; ``None`` for
+            every other note (#3258).
     """
 
     path: str
@@ -241,6 +251,7 @@ class GroupedResult:
     search_type: Literal["keyword", "semantic", "hybrid"]
     frontmatter: dict[str, Any]
     sections: list[SectionHit]
+    frontmatter_error: str | None = None
 
 
 @dataclass
@@ -296,6 +307,11 @@ class NoteContent:
             and any byte-order mark included; pass it as ``if_match`` to
             guard a write. It hashes the bytes on disk, not ``content``,
             which is decoded text. Empty for a section read.
+        frontmatter_error: Why the frontmatter block could not be read, on one
+            line, such as ``"line 2: mapping values are not allowed in this
+            context"``; ``frontmatter`` is then empty although the file has a
+            block. ``None`` for every other note and for a section read
+            (#3253).
     """
 
     path: str
@@ -305,6 +321,7 @@ class NoteContent:
     frontmatter: dict[str, Any]
     modified_at: float
     etag: str | None = None
+    frontmatter_error: str | None = None
 
 
 @dataclass
@@ -378,14 +395,15 @@ class ListedNote(NoteInfo):
     """A note as :meth:`~markdown_vault_core.facets.reader.ReaderFacet.list_documents` lists it (#1442).
 
     The listing comes from the content store, so it also holds notes the
-    index holds no row for. Such a note whose frontmatter was read carries
-    it and the title the index would give it; one whose frontmatter could
-    not be read is titled by its file stem and carries none.
+    index holds no row for. Such a note carries its frontmatter and the
+    title the index would give it; one that is not readable as text is
+    titled by its file stem and carries none.
 
     Attributes:
         state: Whether search can return the note: ``"searchable"`` when the
-            index holds it; otherwise why not: ``"malformed"`` (its
-            frontmatter does not parse), ``"unreadable"`` (the
+            index holds it, ``"malformed"`` when it does but the note's
+            frontmatter does not parse, so it is searched as text without
+            properties (#3225); otherwise why not: ``"unreadable"`` (the
             store cannot read it as text), ``"not_indexed"`` (readable, but
             the index holds no row for it yet), ``"not_admitted"`` (its
             frontmatter lacks a field the vault requires, so the index does
@@ -857,6 +875,9 @@ class NoteContext:
             exactly one section (chunks_per_file=1 by default).
         folder_notes: Paths of other notes in the same folder (up to 20).
         tags: Tag values for each indexed frontmatter field.
+        frontmatter_error: Why the note's frontmatter could not be read, as
+            :attr:`NoteContent.frontmatter_error` gives it; ``None`` for
+            every other note (#3258).
     """
 
     path: str
@@ -869,6 +890,7 @@ class NoteContext:
     similar: list[GroupedResult]
     folder_notes: list[str]
     tags: dict[str, list[str]]
+    frontmatter_error: str | None = None
 
 
 @dataclass

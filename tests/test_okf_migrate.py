@@ -206,6 +206,21 @@ class TestConvertLinks:
         assert "[target](/target.md)" in read.content
         assert "[[target]]" not in read.content
 
+    def test_a_note_with_unread_frontmatter_is_left_alone(
+        self, vault: Vault, source_dir: Path
+    ) -> None:
+        """#3225: a link in the block may be a property's value."""
+        _write(vault, "target.md", "# Target\n")
+        _write(vault, "note.md", "See [[target]].\n")
+        _write(vault, "other.md", "See [[target]].\n")
+        broken = "---\nup: [open [[target]]\n---\nSee [[target]].\n"
+        (source_dir / "note.md").write_text(broken, encoding="utf-8")
+        vault.index.reindex()
+        result = vault.writer.okf_convert_links()
+        assert (result.files_changed, result.links_converted) == (1, 1)
+        assert result.links_skipped == 2
+        assert (source_dir / "note.md").read_text(encoding="utf-8") == broken
+
     def test_unresolvable_wikilink_skipped(self, vault: Vault) -> None:
         _write(vault, "note.md", "# Note\nSee [[ghost]].\n")
         result = vault.writer.okf_convert_links()
@@ -503,14 +518,14 @@ class TestGenerateIndexFromTheInventory:
             col.close()
 
     @pytest.mark.medium
-    def test_lists_a_malformed_note_by_its_stem(self, vault: Vault) -> None:
+    def test_lists_a_malformed_note_by_its_heading(self, vault: Vault) -> None:
         _write(vault, "kept.md", "# Kept\n")
         _place(vault, "broken.md", "---\ntitle: [unclosed\n---\n# Broken\n")
         vault.index.reindex()
         vault.writer.okf_generate_index()
         wait_for_writer_drain(vault)
         root = (vault.source_dir / "index.md").read_text(encoding="utf-8")
-        assert "- [broken](/broken.md)" in root
+        assert "- [Broken](/broken.md)" in root
 
     @pytest.mark.medium
     def test_lists_a_note_missing_a_required_field(self, gated_vault: Vault) -> None:
@@ -847,6 +862,7 @@ class TestReservedFilesUnderRequiredFrontmatter:
 
 
 _UNREADABLE = b"# caf\xe9 log\n"  # not UTF-8: exists, but cannot be read
+_BROKEN_BLOCK = b"---\ntitle: [unclosed\n---\n# Old\n"
 
 
 @pytest.mark.medium
@@ -862,14 +878,16 @@ class TestUnreadableReservedFiles:
             vault.writer.okf_seed_log(folder="guides")
         assert (source_dir / "guides" / "log.md").read_bytes() == _UNREADABLE
 
+    @pytest.mark.parametrize("raw", [_UNREADABLE, _BROKEN_BLOCK])
     def test_generate_index_refuses_an_unreadable_index(
-        self, vault: Vault, source_dir: Path
+        self, vault: Vault, source_dir: Path, raw: bytes
     ) -> None:
+        """``read`` returns a broken block as text, which must not be lost (#3253)."""
         (source_dir / "guides").mkdir()
-        (source_dir / "guides" / "index.md").write_bytes(_UNREADABLE)
+        (source_dir / "guides" / "index.md").write_bytes(raw)
         with pytest.raises(DocumentUnreadableError):
             vault.writer.okf_generate_index(folder="guides")
-        assert (source_dir / "guides" / "index.md").read_bytes() == _UNREADABLE
+        assert (source_dir / "guides" / "index.md").read_bytes() == raw
 
 
 @pytest.mark.small

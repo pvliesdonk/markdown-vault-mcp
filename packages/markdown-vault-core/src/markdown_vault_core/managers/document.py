@@ -22,8 +22,6 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import yaml
-
 from markdown_vault_core._commit_scope import (
     auxiliary_commit_writes,
     bound_folder_move,
@@ -62,6 +60,7 @@ from markdown_vault_core.managers._write_notifier import (
 )
 from markdown_vault_core.managers.artifacts import ArtifactPolicy, ArtifactStore
 from markdown_vault_core.scanner import (
+    MalformedFrontmatterError,
     _resolve_link_path,
     dump_note,
     extract_section,
@@ -123,6 +122,29 @@ if TYPE_CHECKING:
     from markdown_vault_core.scanner import ChunkStrategy
 
 logger = logging.getLogger(__name__)
+
+
+def require_frontmatter(note: NoteContent | None) -> NoteContent | None:
+    """Refuse a note :meth:`DocumentManager.read` returned without its properties.
+
+    For a caller that rewrites the note from what it read, or that judges it
+    by its properties: the block that did not parse would be lost, or taken
+    for an absent one (#3253).
+
+    Args:
+        note: What the read returned.
+
+    Returns:
+        *note*, unchanged.
+
+    Raises:
+        DocumentUnreadableError: If the note's frontmatter does not parse.
+    """
+    if note is not None and note.frontmatter_error is not None:
+        cause = MalformedFrontmatterError(note.frontmatter_error)
+        raise DocumentUnreadableError(note.path, note.frontmatter_error) from cause
+    return note
+
 
 #: Set as :attr:`~markdown_vault_core.types.RenameResult.hint` when
 #: ``update_links=True`` is passed for an attachment.  The link graph is
@@ -643,12 +665,14 @@ class DocumentManager:
             is provided, the returned ``NoteContent.frontmatter`` is an empty
             dict ``{}`` because section reads do not synthesise per-section
             frontmatter. Call ``read(path)`` without ``section=`` to get the
-            full document's frontmatter.
+            full document's frontmatter. A whole note whose frontmatter does
+            not parse comes back with ``{}`` too, and with the parser's reason
+            in ``frontmatter_error`` (#3253).
 
         Raises:
             DocumentUnreadableError: When the file exists but cannot be read:
-                a failed stat or read, invalid UTF-8, or frontmatter that does
-                not parse (#1608). Section mode raises it too.
+                a failed stat or read, or invalid UTF-8 (#1608), in section
+                mode too.
             InvalidRequestError: When *path* holds a NUL byte (#1636), or
                 *section* is provided and is empty / whitespace, or the
                 document does not contain a section with that heading.
@@ -698,10 +722,10 @@ class DocumentManager:
 
         # Guard both on-disk reads (parse_note's, and the content read below)
         # in one try. A file removed between the stat and here, or between the
-        # two reads, is absent (#745). Anything else, a file that cannot be read
-        # or whose frontmatter does not parse, raises DocumentUnreadableError
-        # instead of leaking the raw exception (#742, #1608). parse_frontmatter
-        # raises yaml.YAMLError for a JSON block too (#1408).
+        # two reads, is absent (#745). A file that cannot be read raises
+        # DocumentUnreadableError instead of leaking the raw exception (#742,
+        # #1608). One whose frontmatter does not parse is returned as text, or
+        # nobody could see what to repair (#3253).
         # (parse_note decodes without universal-newline translation; the content
         # is read separately via _read_text_utf8, which applies it, so the two
         # reads are intentionally not collapsed — see #745.)
@@ -715,7 +739,7 @@ class DocumentManager:
             raw_content = _read_text_utf8(abs_path)
         except (FileNotFoundError, NotADirectoryError):
             return None
-        except (UnicodeDecodeError, OSError, yaml.YAMLError) as exc:
+        except (UnicodeDecodeError, OSError) as exc:
             raise DocumentUnreadableError(path, str(exc)) from exc
 
         etag = note.content_hash
@@ -731,6 +755,7 @@ class DocumentManager:
             frontmatter=note.frontmatter,
             modified_at=note.modified_at,
             etag=etag,
+            frontmatter_error=note.frontmatter_error,
         )
 
     def _read_section(self, path: str, heading: str) -> NoteContent:
@@ -760,18 +785,18 @@ class DocumentManager:
             DocumentNotFoundError: If the document is not indexed or its file no
                 longer exists.
             InvalidRequestError: If the heading is not found.
-            DocumentUnreadableError: If the file exists but cannot be read,
-                decoded or parsed (#1608).
+            DocumentUnreadableError: If the file exists but cannot be read or
+                decoded (#1608).
         """
         doc_row = self._fts.get_note(path)
         if doc_row is None:
             raise self.missing_section(path, heading)
 
         abs_path = self._validate_path(path)
-        # The file decoded and parsed cleanly when it was indexed, but it may
-        # have changed on disk since (the stale-index window). A file removed
-        # since is absent, as in whole-document mode; one that no longer reads
-        # or parses is DocumentUnreadableError, never "section not found" (#1608).
+        # The file decoded cleanly when it was indexed, but it may have changed
+        # on disk since (the stale-index window). A file removed since is
+        # absent, as in whole-document mode; one that no longer reads is
+        # DocumentUnreadableError, never "section not found" (#1608).
         try:
             text = _read_text_utf8(abs_path)
         except (FileNotFoundError, NotADirectoryError) as exc:
@@ -782,16 +807,13 @@ class DocumentManager:
         except (UnicodeDecodeError, OSError) as exc:
             raise DocumentUnreadableError(path, str(exc)) from exc
 
-        try:
-            content = extract_section(text, heading)
-        except yaml.YAMLError as exc:
-            raise DocumentUnreadableError(path, str(exc)) from exc
-
+        # By the headings the index has, also for a note it reads as text (#3225).
+        content = extract_section(text, heading, unread_as_text=True)
         if content is None:
-            # extract_section already parsed the frontmatter successfully above,
-            # so list_section_headings (same parse) cannot raise here. Dedupe
-            # so a repeated heading is suggested once and does not crowd the cap.
-            available = list(dict.fromkeys(list_section_headings(text)))[:10]
+            # Dedupe so a repeated heading is suggested once and does not
+            # crowd the cap.
+            headings = list_section_headings(text, unread_as_text=True)
+            available = list(dict.fromkeys(headings))[:10]
             if available:
                 suggestion = " — available headings include: " + ", ".join(
                     repr(h) for h in available

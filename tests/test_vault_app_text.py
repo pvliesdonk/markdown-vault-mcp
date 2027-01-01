@@ -478,11 +478,20 @@ def test_the_graph(lines: list[str]) -> None:
         ),
         pytest.param(
             [
-                "const body = stripFrontmatter(data.content);",
+                "const body = data.body || '';",
                 "rendered = marked.parse(body);",
                 "rendered = DOMPurify.sanitize(rendered);",
             ],
-            id="the text, without the frontmatter and made safe",
+            id="the text the server takes for the note's, made safe",
+        ),
+        pytest.param(
+            [
+                "if (!unread) return '';",
+                "<p>The properties could not be read: ' + escHtml(unread.reason)",
+                "<pre>' + escHtml(unread.source) + '</pre>",
+                "html += renderUnreadBlock(data.unread_frontmatter);",
+            ],
+            id="a block that could not be read, with the reason (#3223)",
         ),
         pytest.param(
             [
@@ -580,30 +589,6 @@ def test_text_from_the_vault_cannot_become_markup(name: str) -> None:
             assert f".replace(/{raw}/g, '{escaped}')" in source
 
 
-def test_the_note_hides_the_frontmatter_that_the_server_reads() -> None:
-    """A first line of exactly ``---``, up to the next one (OKF 0.3 §4, #2452).
-
-    A byte order mark may go before it. The pattern in the page is a valid
-    Python pattern too, so it runs here.
-    """
-    found = re.search(
-        r"function stripFrontmatter\(text\) \{ return String\(text \|\| ''\)"
-        r"\.replace\(/(.+?)/, ''\);",
-        _source("note.js"),
-    )
-    assert found is not None
-    strip = re.compile(found.group(1))
-    assert strip.sub("", "---\ntype: N\n---\n# Body\n", count=1) == "# Body\n"
-    assert strip.sub("", "\ufeff---\r\nx: 1\r\n---\r\nB", count=1) == "B"
-    for kept in (
-        "\n---\nx: 1\n---\nB",
-        "--- \nx: 1\n---\nB",
-        "---\nx: 1\n--- \nB",
-        "----\nx\n----\nB",
-    ):
-        assert strip.sub("", kept, count=1) == kept
-
-
 # --- The markup ---
 
 
@@ -691,9 +676,6 @@ def test_the_colors_follow_the_host(theme: str, fallbacks: str) -> None:
         pytest.param(
             ":root",
             {"": "#b25a35", "-ink": "#ffffff", "-soft": "#f3e4d8"},
-            marks=pytest.mark.xfail(
-                strict=True, reason="a comment swallows the light accent (#3163)"
-            ),
             id="light",
         ),
         pytest.param(

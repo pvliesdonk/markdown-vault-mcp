@@ -1,4 +1,4 @@
-"""An unparseable note keeps its vectors until it is fixed or deleted (#1505)."""
+"""A note the index leaves out keeps its vectors until fixed or deleted (#1505)."""
 
 from __future__ import annotations
 
@@ -21,8 +21,8 @@ _HARVEST = "The harvest is in autumn, when the whole village helps to pick. " * 
 ALPHA = f"---\ntitle: Alpha\n---\n# Alpha\n\n{_ORCHARD}\n\n## Harvest\n\n{_HARVEST}\n"
 BETA = "---\ntitle: Beta\n---\n# Beta\n\nBoats sail across the harbour.\n"
 BROKEN = {
-    "parse_error": ALPHA.replace("title: Alpha", "title: [unclosed"),
-    "missing_frontmatter": ALPHA.replace("title: Alpha", "kind: note"),
+    "unread frontmatter": ALPHA.replace("title: Alpha", "title: [unclosed"),
+    "missing field": ALPHA.replace("title: Alpha", "kind: note"),
 }
 
 
@@ -72,18 +72,20 @@ def _settle(vault: Vault) -> None:
 
 
 @pytest.mark.medium
-@pytest.mark.parametrize("category", sorted(BROKEN))
+@pytest.mark.parametrize("broken", sorted(BROKEN))
 def test_a_broken_note_keeps_its_vectors(
-    tmp_path: Path, root: Path, category: str
+    tmp_path: Path, root: Path, broken: str
 ) -> None:
     provider = CountingProvider()
     vault = _built(tmp_path, provider)
     try:
         provider.texts.clear()
-        (root / "alpha.md").write_text(BROKEN[category])
+        (root / "alpha.md").write_text(BROKEN[broken])
         _settle(vault)
         skipped = vault.index.get_index_status()["skipped_files"]
-        assert [(s["path"], s["category"]) for s in skipped] == [("alpha.md", category)]
+        assert [(s["path"], s["category"]) for s in skipped] == [
+            ("alpha.md", "missing_frontmatter")
+        ]
         assert "alpha.md" in _tokens(vault)  # kept
         assert provider.texts == []  # nothing embedded
         assert "alpha.md" not in _semantic_paths(vault, "Apples and pears")
@@ -97,7 +99,7 @@ def test_a_fixed_note_reuses_its_unchanged_chunks(tmp_path: Path, root: Path) ->
     vault = _built(tmp_path, provider)
     try:
         before = _tokens(vault)["alpha.md"]
-        (root / "alpha.md").write_text(BROKEN["parse_error"])
+        (root / "alpha.md").write_text(BROKEN["unread frontmatter"])
         _settle(vault)
         provider.texts.clear()
         (root / "alpha.md").write_text(
@@ -117,7 +119,7 @@ def test_a_broken_note_deleted_offline_loses_its_vectors(
 ) -> None:
     vault = _built(tmp_path, CountingProvider())
     try:
-        (root / "alpha.md").write_text(BROKEN["parse_error"])
+        (root / "alpha.md").write_text(BROKEN["unread frontmatter"])
         _settle(vault)
         assert "alpha.md" in _tokens(vault)
     finally:
@@ -136,7 +138,7 @@ def test_a_broken_note_deleted_offline_loses_its_vectors(
 def test_an_excluded_broken_note_loses_its_vectors(tmp_path: Path, root: Path) -> None:
     vault = _built(tmp_path, CountingProvider())
     try:
-        (root / "alpha.md").write_text(BROKEN["parse_error"])
+        (root / "alpha.md").write_text(BROKEN["unread frontmatter"])
         _settle(vault)
     finally:
         vault.close()
@@ -155,7 +157,7 @@ def test_a_tombstone_is_kept_quietly(
 ) -> None:
     vault = _built(tmp_path, CountingProvider())
     try:
-        (root / "alpha.md").write_text(BROKEN["parse_error"])
+        (root / "alpha.md").write_text(BROKEN["unread frontmatter"])
         caplog.clear()
         with own_logs_at(caplog, logging.DEBUG):
             _settle(vault)
@@ -172,7 +174,7 @@ def test_a_tombstone_is_kept_quietly(
 def test_a_full_rebuild_drops_a_broken_note(tmp_path: Path, root: Path) -> None:
     vault = _built(tmp_path, CountingProvider())
     try:
-        (root / "alpha.md").write_text(BROKEN["parse_error"])
+        (root / "alpha.md").write_text(BROKEN["unread frontmatter"])
         _settle(vault)
         vault.index.build_embeddings(force=True)
         assert set(_tokens(vault)) == {"beta.md"}
@@ -186,7 +188,7 @@ def test_a_broken_note_deleted_while_running_loses_its_vectors(
 ) -> None:
     vault = _built(tmp_path, CountingProvider())
     try:
-        (root / "alpha.md").write_text(BROKEN["parse_error"])
+        (root / "alpha.md").write_text(BROKEN["unread frontmatter"])
         _settle(vault)
         (root / "alpha.md").unlink()
         vault.index.reindex()  # what the watcher runs; no full converge
@@ -201,7 +203,7 @@ def test_a_broken_note_renamed_while_running_loses_its_old_vectors(
 ) -> None:
     vault = _built(tmp_path, CountingProvider())
     try:
-        (root / "alpha.md").write_text(BROKEN["parse_error"])
+        (root / "alpha.md").write_text(BROKEN["unread frontmatter"])
         _settle(vault)
         (root / "alpha.md").rename(root / "renamed.md")
         vault.index.reindex()

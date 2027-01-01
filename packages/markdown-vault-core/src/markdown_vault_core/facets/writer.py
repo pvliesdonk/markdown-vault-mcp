@@ -24,7 +24,10 @@ from markdown_vault_core.exceptions import (
     InvalidRequestError,
     ReadOnlyError,
 )
-from markdown_vault_core.managers.document import check_log_repair_path
+from markdown_vault_core.managers.document import (
+    check_log_repair_path,
+    require_frontmatter,
+)
 from markdown_vault_core.managers.text_replace import TextReplacer
 from markdown_vault_core.okf import (
     _HUMAN_ACTOR_PREFIX,
@@ -404,7 +407,7 @@ class WriterFacet:
             )
         path = self._admit(path)
         self._doc_mgr.ensure_writable()
-        note = self._doc_mgr.read(path)
+        note = require_frontmatter(self._doc_mgr.read(path))
         if note is None:
             raise DocumentNotFoundError.note(path)
         if note.etag != etag:

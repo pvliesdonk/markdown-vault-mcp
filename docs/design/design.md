@@ -188,9 +188,10 @@ A block opens only on the first line of the file and, for YAML, only on a
 line that is exactly `---`; it closes on the next line that is exactly
 `---`, a CRLF ending included (OKF 0.3 §4, in every vault, #2452).
 `scanner.leading_block` decides this for `parse_frontmatter`,
-`strip_frontmatter_block` and the OKF audit's mapping check, and the SPA
-note preview strips from the first such line to the second. A block after a blank line or a
-leading space, or fenced by `----` or `--- `, is body text.
+`strip_frontmatter_block` and the OKF audit's mapping check. The SPA note
+preview has no rule of its own: it draws the `body` that `vault_read` sends
+(#3223). A block after a blank line or a leading space, or fenced by `----` or
+`--- `, is body text.
 python-frontmatter itself stripped the text before detecting and accepted
 any run of three or more dashes with trailing whitespace. One leading
 U+FEFF is an encoding signature and is skipped first, as OKF's own parser,
@@ -201,13 +202,38 @@ A closed block is frontmatter unless it parses to something other than
 properties. A list or a plain sentence between two `---` lines is the note's
 text, in every vault: it is indexed, and a tool that writes the note back
 keeps it (account holder, 30 December 2026, #3071). An empty or comment-only
-block stays frontmatter without keys. A block that does not parse stays
+block stays frontmatter without keys. A block that does not parse is
 unreadable frontmatter, because nothing tells a typing error in properties
-from prose that is not valid YAML. The OKF audit still reports a list or a
-sentence there as `unparseable_frontmatter`: OKF 0.3 §4 asks the block to be
-a mapping, and another consumer of the bundle reads it as frontmatter. For
-the same reason a folder `index.md` that opens so still counts as frontmatter
-there (`index_frontmatter`) and as a nested bundle root.
+from prose that is not valid YAML. The note is therefore both flagged and
+taken as text (account holder, 31 December 2026, #3225): `read()` returns it
+whole, block included, with no properties and the parser's reason in
+`frontmatter_error`, so that an agent can see what to repair (#3253), and the
+index holds the same text, with its headings, links and embeddings, and the
+same reason. Repairing the block clears the flag at the next index update.
+The note preview shows the reason and the block as typed, above the rest of the
+text (account holder, 31 December 2026, #3223): drawn as Markdown, the block
+would be one large heading.
+`scanner._parse_as_indexed` is the one place that takes the block as text;
+section reads and the link report reach it through `unread_as_text`. A section
+read at a revision still refuses such a note. A caller that rewrites a file
+from what it read, or judges it by its properties, passes the note through
+`managers.document.require_frontmatter`, which refuses it: the OKF index and
+log tools, and `okf_navigation`. `okf_convert_links` leaves such a note as it
+is and goes on with the rest, because a wikilink in the block may be the value
+of a property; its links count in `links_skipped`. Its title is the first
+heading in the file, one inside the block included: a heading in prose and a YAML comment look the same there, and
+the server does not guess which it was. `summarize` works from the text, so it
+includes the note. The `okf` annotation is left out, because it would report
+every record as missing. A value that does not fit its type tag, such as a
+`!!timestamp` that is no timestamp, can fail in PyYAML with an
+`AttributeError`; `parse_frontmatter` turns that into the same error as any
+other bad block.
+
+The OKF audit still reports a list or a sentence between two `---` lines as
+`unparseable_frontmatter`: OKF 0.3 §4 asks the block to be a mapping, and
+another consumer of the bundle reads it as frontmatter. For the same reason
+a folder `index.md` that opens so still counts as frontmatter there
+(`index_frontmatter`) and as a nested bundle root.
 
 Content writes serialize supplied frontmatter in caller insertion order,
 including nested mappings and mappings inside lists. Edit, append, OKF
@@ -292,9 +318,10 @@ Four cases report nothing:
   the written content, by the same rule every consumer applies, never from a
   folder or a file name beyond the names OKF reserves." Under `off` a
   declaration turns nothing on, so the file stays a note.
-- A frontmatter block that does not parse: that is a `parse_error` skip, not
-  a missing field, so a new one is reported as nothing and a stored one counts
-  as carrying no fields. The skip shows in `get_index_status`.
+- A frontmatter block that does not parse: a new one is reported as nothing
+  and a stored one counts as carrying no fields. The index leaves the note out
+  for lacking the fields, but naming one the text holds would hide the real
+  fault. The skip in `get_index_status` gives the parser's reason (#3225).
 
 The server's own writes pass the same check and report nothing: the reserved
 files it generates or appends to carry the required fields through
@@ -873,7 +900,7 @@ for built-in names, or pass a custom instance.
   behaviour). Any previously indexed documents that now match `exclude_patterns`
   are purged from the FTS and vector indexes.
 - **Skipped-file memory (#665)**: deterministic skips (missing required
-  frontmatter, exclude-pattern matches, decode/parse errors) are recorded in
+  frontmatter, exclude-pattern matches, decode errors) are recorded in
   the `skipped` map with the file's content hash, during both full builds and
   incremental reindexes. An unchanged skipped file is neither re-parsed nor
   re-logged on later scans and is reported in the `skipped` count of
@@ -891,14 +918,14 @@ for built-in names, or pass a custom instance.
   a newly discovered file that fails to hash is dropped for the scan. A
   skipped file deleted from disk is dropped silently; it was never indexed, so
   it is not counted as `deleted`.
-  The surfaced deterministic skips (parse / encoding / missing-frontmatter /
+  The surfaced deterministic skips (encoding / missing-frontmatter /
   internal-error, but not exclude-pattern or transient `OSError`) are also
   recorded with a `{category, detail}` reason in the state file's
   `skip_reasons` map and exposed through `get_index_status`'s `skipped_files`
   field, so a dropped note is discoverable via the MCP API rather than only
   the container logs (#775).
-  Dirty-path refreshes also record their existing successful skip outcomes
-  (missing frontmatter and YAML parse errors), and clear the path's skip
+  Dirty-path refreshes also record their successful skip outcome (missing
+  frontmatter), and clear the path's skip
   after repair, deletion, rename/move or exclusion (#1606). Each update
   preserves unrelated tracker entries and scan carries; ordinary live
   refreshes leave indexed hashes unchanged. Decode, validation, I/O and
@@ -936,15 +963,14 @@ Dirty-refresh skip-status entries use the same path as the FTS row: the
 scanner's relative POSIX spelling. Client paths reach the writer already
 canonical (`./` and empty segments collapsed, `..` refused; #2605), so the
 exclude patterns match the canonical path whatever spelling the caller used.
-Missing-frontmatter skips retain the parsed bytes' hash;
-dirty YAML failures use an empty tracker hash to force a scan retry, because
-a later hash could describe repaired bytes. Partial registry writes refuse
-unreadable, malformed or unsupported-version state rather than replace it;
-status reads remain best effort. One strict membership snapshot per dirty
-batch avoids reading the full state for each ordinary successful path. When
-that snapshot cannot be read, the batch logs `skip_status_read_failed` at
-WARNING, still refreshes FTS, and leaves the registry untouched: skip status
-then lags the tombstones until the next full scan rewrites the state file.
+Missing-frontmatter skips retain the parsed bytes' hash. Partial registry
+writes refuse unreadable, malformed or unsupported-version state rather than
+replace it; status reads remain best effort. One strict membership snapshot
+per dirty batch avoids reading the full state for each ordinary successful
+path. When that snapshot cannot be read, the batch logs
+`skip_status_read_failed` at WARNING, still refreshes FTS, and leaves the
+registry untouched: skip status then lags the tombstones until the next full
+scan rewrites the state file.
 A per-path registry update that cannot read or save the state file (disk
 full, permissions, a read-only filesystem) is handled the same way (#2616):
 it logs `skip_status_update_failed` at WARNING, the path still counts as
@@ -996,7 +1022,12 @@ construction. Queries that reach `documents` through child tables (the FTS5
 MATCH join, `list_chunks`, `get_toc`, `get_backlinks`, `list_field_values`)
 are naturally safe because tombstones have no child rows.
 
-**Stale-row fix.** Before #1129, a file that *became* unparseable kept its
+`parse_error` has had no producer since #3225, which indexes a note whose
+frontmatter does not parse as text. The category stays legal because a state
+file or index an older release wrote can hold it; the first start after the
+upgrade rebuilds the index and re-reads those notes.
+
+**Stale-row fix.** Before #1129, a file that *became* unreadable kept its
 last-good FTS row on `reindex` (and on `process_dirty_paths`), serving stale
 content from search/read indefinitely. Tombstoning replaces that row, so the
 stale content stops being served while the path remains distinguishable from
@@ -1547,7 +1578,7 @@ boundary itself. `library_outcomes` raises each "change the request" and
 store could not read in full under a generated listing, #1442), whose
 message tells the model to retry later or tell the user. A
 `DocumentUnreadableError` caused by the note's content, frontmatter that does
-not parse, bytes that are not UTF-8 or a Git LFS pointer at a revision, becomes a `ToolError` at ERROR that
+not parse where the caller needs it, bytes that are not UTF-8 or a Git LFS pointer at a revision, becomes a `ToolError` at ERROR that
 names the problem and says that calling again will not help, and is logged as
 `document_unreadable` with the traceback (#3224). It is still the server
 failing: only the advice differs, because the content stays as it is until
@@ -1590,7 +1621,7 @@ operator learns why the note was left out.
 | `SummarizeTimeoutError` | `summarize()` | The summarization backend outran its per-request budget; the caller can ask for less. A subclass of `InvalidRequestError` and of `RuntimeError`, the type a timeout had before (#1608) |
 | `NoteTooLargeError` | `read()` | A whole-note read is over `max_note_read_bytes`; the caller can read by section. A subclass of `InvalidRequestError`, with its own type so `summarize()` can report the skip's reason (#1637) |
 | `None` return | `read()` | No file at the path: it escapes `source_dir`, does not exist, or is not a regular file |
-| `DocumentUnreadableError` | `read()`, revision reads | The file exists but cannot be read: a failed stat or read, invalid UTF-8, or frontmatter that does not parse. At a revision: invalid UTF-8, or a Git LFS pointer in place of the note, marked `lfs_pointer`. Any other cause is chained (#1608) |
+| `DocumentUnreadableError` | `read()`, revision reads | The file exists but cannot be read: a failed stat or read, or invalid UTF-8. A note whose frontmatter does not parse is read as text, with `frontmatter_error` (#3253, #3225). At a revision: invalid UTF-8, a Git LFS pointer in place of the note, marked `lfs_pointer`, or, for a section read, frontmatter that does not parse. Any other cause is chained (#1608) |
 | `IndexUnavailableError` | Queries and mutations that need the FTS index | The index was never built or its build failed (`reason` `never_built`, `build_failed`), or waiting for a build timed out (`timeout`). The tool layer adds `busy` and `broken` for SQLite errors |
 | `StoreIncompatibleError`, `StoreCorruptError` | `search()` (semantic/hybrid mode), `get_similar()` | The stored vectors were embedded with another provider, model, variant, text format or dimension, or are corrupt, and the vault was built with `owns_index_files=False` or handed the store (`vector_store=`), so they are left as they are instead of rebuilt; only the CLI `search` builds one so. The store's own open outcome, raised as it is (#1734, #1778). Not a `ValueError`: `get_context()` and the graph view catch `StoreOpenError` explicitly to leave their similar notes and semantic edges out instead of failing |
 
@@ -1869,9 +1900,9 @@ rejecting never leaves the writer undrained; a conflicting write is re-queued
 with a flush of its own. The store is checkpointed
 on every flush, so a failed checkpoint retries without paying the provider again.
 Store open and rebuild failures propagate, so the writer retains the snapshot.
-A note the refresh tombstoned (unparseable frontmatter, #1129) keeps its vectors
-on the flush, out of search, though its keyword row is replaced by the
-tombstone (#1505; § Embedding transitions and recovery).
+A note the refresh tombstoned (such as a missing required field, #1129) keeps
+its vectors on the flush, out of search, though its keyword row is replaced by
+the tombstone (#1505; § Embedding transitions and recovery).
 The boundary
 guarantees visibility of prior writes, not isolation from concurrent
 edits. Graph read tools keep their existing optional wait and stale metadata.
@@ -3139,6 +3170,7 @@ class GroupedResult:
     sections: list[SectionHit]        # up to chunks_per_file sections, sorted
                                       # by (score DESC, start_line ASC,
                                       # section_id ASC)
+    frontmatter_error: str | None = None  # why the block did not parse (#3258)
 
 @dataclass
 class SearchResult:
@@ -3177,6 +3209,7 @@ class NoteContent:
     frontmatter: dict[str, Any]
     modified_at: float
     etag: str                         # SHA256 hex of raw file bytes; use as if_match
+    frontmatter_error: str | None = None  # why the block did not parse (#3253)
 
 @dataclass
 class NoteInfo:
@@ -3335,7 +3368,8 @@ CREATE TABLE IF NOT EXISTS documents (
     modified_at REAL NOT NULL,        -- file mtime
     citations_derived INTEGER NOT NULL DEFAULT 0, -- producer semantics for citation rows
     skip_category TEXT,               -- NULL = live; else a SKIP_CATEGORIES value
-    skip_detail TEXT NOT NULL DEFAULT ''
+    skip_detail TEXT NOT NULL DEFAULT '',
+    frontmatter_error TEXT            -- why the block could not be read (#3257)
 );
 
 -- Reader view: every direct-documents reader goes through this, so
@@ -5438,16 +5472,19 @@ live under `stores/`.
     frontmatter read once from the store's bounded read by
     `inventory.read_frontmatter`, the classifier's own reader (no tombstone
     is read: the listing needs no retrieval state). Its
-    `state` says why search cannot return it: `malformed` (the
-    frontmatter block does not parse), `unreadable` (the store
-    cannot read it as UTF-8 text within the bound), or `not_indexed`
-    (readable, but the index holds no row for it, as for a note written
-    since the last scan or one the index skipped for another reason). Such a
-    note is titled as the index would title it (`TITLE_FIELD`, then `title`,
-    then the first H1 the bounded read holds, then the file stem), or by its
-    stem when `malformed` or `unreadable`, carries `content_chars` 0, takes
-    `modified_at` from the store and, when `not_indexed`, the frontmatter of
-    the bounded read. An indexed note is `searchable`.
+    `state` says why search cannot return it: `unreadable` (the store cannot
+    read it as UTF-8 text within the bound), or `not_indexed` (readable, its
+    frontmatter parsing or not, #3225, but the index holds no row for it, as
+    for a note written since the last scan or one the index skipped for
+    another reason). Such a note is titled as the index would title it
+    (`TITLE_FIELD`, then `title`, then the first H1 the bounded read holds,
+    then the file stem), or by its stem when `unreadable`, carries
+    `content_chars` 0, takes `modified_at` from the store and, when
+    `not_indexed`, the frontmatter of the bounded read. An indexed note is
+    `searchable`, unless its row says
+    why its frontmatter could not be read (`documents.frontmatter_error`,
+    #3257): then it is `malformed`, with the title and `content_chars` the
+    index holds.
   - A walk that was not `complete` leaves the notes the index holds and the
     walk did not reach `unavailable`, listed from their index rows when the
     store `serves` the path, instead of dropping them as absent (storage
@@ -5455,9 +5492,15 @@ live under `stores/`.
     empty"). A complete walk drops an index row whose file is gone.
   - Filters run over the frontmatter each entry carries, the OKF dimensions
     and `{"type": null}` included, so the untyped selector reaches notes
-    the index has not admitted yet (#1421). A `malformed` or `unreadable`
-    note matches no filter, as an attachment matches none: its frontmatter
-    is unknown, and empty frontmatter would match `{"type": null}`.
+    the index has not admitted yet (#1421). An `unreadable` note, and one
+    whose frontmatter does not parse whatever its state, matches no filter, as
+    an attachment matches none: its frontmatter is unknown, and empty
+    frontmatter would match `{"type": null}`. The same holds for `search` over
+    a row with a `frontmatter_error`, for that row listed as `unavailable`,
+    and for `okf_stats`, which counts it under no type, status, trust tier or
+    staleness. The results of `search`, `get_similar`, `get_context`,
+    `query_documents` and `search_paths` carry the reason as
+    `frontmatter_error`, and no `okf` annotation with it (#3258).
   - Attachments come from the same listing, so the templates folder's
     attachments are not listed either. Notes come first, then attachments,
     each in path order. The contract has no paging, as before.
@@ -5478,8 +5521,9 @@ live under `stores/`.
     excluded folder gets a pointer and, where designated or on an explicit
     call, a generated `index.md` of its own.
   - Every served non-reserved note of the folder is listed, concept or
-    untyped, `malformed` and `unreadable` ones included (titled by their
-    stem, without a description), as the listing always linked every note
+    untyped, and one whose frontmatter does not parse (titled by its first
+    heading) or that is `unreadable` (titled by its stem) included, both
+    without a description, as the listing always linked every note
     in the folder. Attachments are not listed, as before.
   - A note missing a `REQUIRED_FIELDS` key is listed like any member: the
     setting decides index admission only (account holder, #1610, 30
@@ -5510,11 +5554,11 @@ live under `stores/`.
   every note and attachment the store lists in scope, before any retrieval
   policy. The OKF north star: "An export is of the presented bundle", and
   export follows "OKF's own rules only". So:
-  - `INDEX_EXCLUDE` and `REQUIRED_FIELDS` narrow nothing, and a `malformed`
-    or `unreadable` note is exported too. The dot prefix
-    (`is_bundle_member_path`) is the only filter the export applies, and
-    `excluded` counts what it drops; the store does not list vault metadata,
-    so no configured name is judged (#2568).
+  - `INDEX_EXCLUDE` and `REQUIRED_FIELDS` narrow nothing, and a note that is
+    `unreadable` or whose frontmatter does not parse is exported too. The dot
+    prefix (`is_bundle_member_path`) is the only filter the export applies,
+    and `excluded` counts what it drops; the store does not list vault
+    metadata, so no configured name is judged (#2568).
   - A note the index holds a row for has its resolvable wikilinks rewritten
     from the resolved outlink graph (`graph.get_outlinks`); every other
     member is written byte for byte as stored, a byte order mark, line
@@ -5537,10 +5581,11 @@ live under `stores/`.
   - A folder with an `index.md` gets it as written (`source="authored"`,
     the whole file, frontmatter included, no `entries`), read through
     `ReaderFacet.read`, so `read`'s refusals apply: an `index.md` that
-    exists but cannot be read or whose frontmatter does not parse raises
-    `DocumentUnreadableError`, and one over `MAX_NOTE_READ_BYTES` raises
-    `NoteTooLargeError`, whose text points at section reads. Neither is
-    ever replaced by a listing.
+    exists but cannot be read raises `DocumentUnreadableError`. So does one
+    whose frontmatter does not parse, which `read` itself returns as text,
+    because `FolderNavigation` has no field to say so. One over
+    `MAX_NOTE_READ_BYTES` raises `NoteTooLargeError`, whose text points at
+    section reads. None of these is ever replaced by a listing.
   - A folder without one gets a listing synthesized from
     `SearchManager.list_served_notes` (`source="synthesized"`), by
     `okf_navigation.synthesize_navigation`. It names what a generated
@@ -6044,7 +6089,7 @@ re-tokens (signature equal, token moved or absent: the stored vectors are
 republished, no provider call), embeds (signature differs), or removes (a
 body-less document, or one the keyword index holds no rows for on a
 tombstone, an exclusion or a `SourceProbe` answering *absent*, #1785; from
-#1505 a tombstone for an unparseable note keeps its rows). Incremental
+#1505 a tombstone for a note that is still there keeps its rows). Incremental
 reconciliation can pack missing inputs across documents up to the configured batch
 size (#1496); after a shared failure it retries only each affected document's
 remaining inputs, preserving successful siblings. A provider exception or wrong
@@ -7936,7 +7981,7 @@ MCP Apps are browser-based views that MCP clients supporting the protocol can re
 | `_vault_graph_neighborhood` | Returns `{nodes, edges}` for a note's link neighborhood |
 | `_vault_graph_hubs` | Returns `{nodes, edges}` for the most-linked hub notes |
 | `_vault_list` | Returns `{folders, notes}` for a vault directory |
-| `_vault_read` | Returns note content, frontmatter, and metadata, plus the `okf` annotation on an active bundle |
+| `_vault_read` | Returns note content, the `body` to draw, frontmatter, and metadata, `unread_frontmatter` (`reason`, `source`) for a block that does not parse, plus the `okf` annotation on an active bundle |
 | `_vault_search` | Returns search results with snippets (default mode `hybrid`) |
 
 **View navigation behavior**: backlinks, outlinks, and similar-note items rendered inside the Context Card are clickable, and a click loads that note's context **in the same Context Card view** rather than switching the active view. A dedicated "Open in Browser" button (`ctx-browse-btn`) is the only path that calls `navigateTo('browse', {path})` to switch into the Vault Browser. This supersedes any earlier wording that suggested item clicks themselves perform cross-view navigation; keeping the click in-view preserves an exploration flow without losing scroll position or the surrounding dossier.

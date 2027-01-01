@@ -229,9 +229,11 @@ Not visible to the LLM.
 **Returns**
 
 Dict with path, title, frontmatter, content (the full raw file,
-including the frontmatter block), and `modified_at` (Unix timestamp),
-plus, on an active OKF bundle, the same 'okf' annotation as a
-whole-note 'read'; or null if the note is not found.
+including the frontmatter block), body (the text to draw, without
+that block), and `modified_at` (Unix timestamp); for a note whose
+frontmatter could not be read, `unread_frontmatter` with the reason
+and the block's source; and, on an active OKF bundle, the same 'okf'
+annotation as a whole-note 'read'. Null if the note is not found.
 
 <!-- DOMAIN-EXAMPLE-vault_read-START -->
 <!-- A worked example for this tool; kept across regeneration. -->

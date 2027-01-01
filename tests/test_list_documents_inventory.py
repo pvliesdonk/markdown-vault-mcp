@@ -134,7 +134,7 @@ def test_an_unmounted_store_lists_the_indexed_notes_as_unavailable(
             child.unlink()
     states = _states(vault.reader.list_documents())
     assert states == dict.fromkeys(
-        ("index.md", "log.md", "typed.md", "untyped.md"), "unavailable"
+        ("bad.md", "index.md", "log.md", "typed.md", "untyped.md"), "unavailable"
     )
     listed = vault.reader.list_documents(include_attachments=True)
     assert [row.kind for row in listed if row.kind != "note"] == []
@@ -167,7 +167,8 @@ def test_a_note_without_an_index_row_is_listed_with_its_state() -> None:
         for row in manager.list()
         if isinstance(row, ListedNote)
     ] == [
-        ("bad.md", "malformed", "bad", {}),
+        # Its block is text, so it waits for the index as any note does.
+        ("bad.md", "not_indexed", "Bad", {}),
         ("binary.md", "unreadable", "binary", {}),
         # Titled as the index would title it: its first H1 here.
         ("fresh.md", "not_indexed", "Fresh title", {"type": "Idea"}),
@@ -200,6 +201,17 @@ def test_filters_read_unindexed_notes_but_not_unread_frontmatter() -> None:
     assert matching(type="Idea") == ["fresh.md"]
     assert matching(type=None) == ["untyped.md"]
     assert matching(status="stable") == ["fresh.md", "typed.md", "untyped.md"]
+
+
+@pytest.mark.small
+def test_no_filter_matches_unread_frontmatter_that_lacks_a_required_field() -> None:
+    """#3225: it lists like a note without properties, but nobody knows that."""
+    listed = {"bad.md": "---\ntype: a: b\n---\n", "plain.md": "# Plain\n"}
+    manager = _manager(
+        {}, listed, okf_detector=stub_detector(), required_frontmatter=["type"]
+    )
+    assert _states(manager.list()) == dict.fromkeys(listed, "not_admitted")
+    assert [row.path for row in manager.list(filters={"type": None})] == ["plain.md"]
 
 
 @pytest.mark.small
@@ -352,7 +364,7 @@ def test_the_export_holds_every_served_note(tmp_path: Path) -> None:
 def test_the_link_converter_keeps_the_notes_the_index_holds(tmp_path: Path) -> None:
     col = _writable(tmp_path)
     try:
-        assert col.writer.okf_convert_links().notes_scanned == 3
+        assert col.writer.okf_convert_links().notes_scanned == 4
     finally:
         col.close()
 
@@ -363,8 +375,8 @@ def test_a_generated_listing_lists_the_served_notes(tmp_path: Path) -> None:
     try:
         assert col.writer.okf_generate_index(folder="").entries == 4
         body = (col.source_dir / "index.md").read_text(encoding="utf-8")
-        # A note whose frontmatter or text could not be read takes its stem.
-        for line in ("[A](/a.md)", "[B](/b.md)", "[bad](/bad.md)"):
+        # A note whose text could not be read takes its stem.
+        for line in ("[A](/a.md)", "[B](/b.md)", "[Bad](/bad.md)"):
             assert line in body
         assert "[binary](/binary.md)" in body
     finally:
@@ -394,12 +406,12 @@ def test_a_note_not_indexed_yet_missing_a_required_field_is_not_admitted(
     finally:
         col.close()
     assert unbuilt == {
-        "bad.md": "malformed",
+        "bad.md": "not_admitted",
         "plain.md": "not_admitted",
         "titled.md": "not_indexed",
     }
     assert built == {
-        "bad.md": "malformed",
+        "bad.md": "not_admitted",
         "late.md": "not_admitted",
         "late-titled.md": "not_indexed",
         "plain.md": "not_admitted",

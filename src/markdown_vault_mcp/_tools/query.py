@@ -61,6 +61,7 @@ class _Item(TypedDict):
     title: str
     folder: str
     frontmatter: dict[str, Any]
+    frontmatter_error: str | None
     modified_at: float
     score: float | None
     sections: NotRequired[list[_Section]]
@@ -200,7 +201,10 @@ def register(mcp: FastMCP) -> None:
         Returns:
             Exact total, items, offset, limit, truncation and index_stale. Metadata
             scope omits sections; body/all include bounded snippets. Active OKF
-            bundles annotate each item. index_stale mirrors response _meta.
+            bundles annotate each item. frontmatter_error says why an item's
+            frontmatter could not be read; it is null for any other note, and an
+            item with a reason has no annotation. index_stale mirrors response
+            _meta.
         """
         spec = _request(
             lambda: NoteQuery(

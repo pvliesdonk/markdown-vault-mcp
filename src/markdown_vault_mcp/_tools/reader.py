@@ -104,6 +104,9 @@ def register(mcp: FastMCP) -> None:
               hybrid); not comparable across modes.
             - search_type (str): `"keyword"`, `"semantic"`, or `"hybrid"`.
             - frontmatter (dict): Parsed YAML frontmatter of the document.
+            - frontmatter_error (str | None): Why the frontmatter could not be read,
+              as read gives it; frontmatter is then empty. Null for any other note.
+              Such a hit has no `okf` dict.
             - okf (dict, optional): OKF read annotation: present only when
               the vault is an active OKF bundle. Carries `type` (when
               declared), `status` (defaults to `"stable"`), `stale`
@@ -202,7 +205,11 @@ def register(mcp: FastMCP) -> None:
             given), frontmatter (dict:
             empty {} when section= is provided; call read(path) without
             section= to get the full document's frontmatter),
-            modified_at (Unix timestamp), etag (SHA-256 hex str or null).
+            modified_at (Unix timestamp), etag (SHA-256 hex str or null), and
+            frontmatter_error (str or null): why the note's frontmatter block
+            could not be read, such as `"line 2: mapping values are not allowed
+            in this context"`. content then still holds the whole file, block
+            included, frontmatter is empty, and there is no 'okf' dict.
             On an active OKF bundle, whole-document reads also carry
             an 'okf' dict (type, status, stale, trust_tier for recorded review
             metadata, freshness, review, review_applicability, recorded, the
@@ -246,9 +253,9 @@ def register(mcp: FastMCP) -> None:
                 refused rather than answered with the other note's content).
                 With `include_content=False`: if `section` or `revision` is
                 also given.
-            DocumentUnreadableError: If the file cannot be read or decoded, its
-                frontmatter does not parse, or it is stored in Git LFS at that
-                revision.
+            DocumentUnreadableError: If the file cannot be read or decoded, it
+                is stored in Git LFS at that revision, or section= is given
+                with revision= and the note's frontmatter there does not parse.
         """
         return await asyncio.to_thread(
             read_payload,
@@ -399,8 +406,9 @@ def register(mcp: FastMCP) -> None:
             content_chars (int): body length in characters, frontmatter
             excluded; 0 for a note indexed before the field existed or not
             indexed at all, and state: `"searchable"` when search can return
-            the note, otherwise why not: `"malformed"` (its frontmatter does
-            not parse), `"unreadable"` (not readable as text),
+            the note, `"malformed"` when it can but the note's frontmatter
+            does not parse, so its whole text is searched and it has no
+            properties, otherwise why not: `"unreadable"` (not readable as text),
             `"not_indexed"` (not taken into the index yet), `"not_admitted"`
             (missing a frontmatter field the vault requires for search) or
             `"unavailable"` (the vault's storage could not be read where the
@@ -408,8 +416,9 @@ def register(mcp: FastMCP) -> None:
             the index holds, and an `"unavailable"` one those it last held. A
             `"not_indexed"` or `"not_admitted"` note carries the frontmatter
             read from its file and the title search will give it, and filters
-            match it like any note. A `"malformed"` or `"unreadable"` note is titled
-            by its file name, has empty frontmatter and matches no filter.
+            match it like any note. A note whose frontmatter does not parse
+            has empty frontmatter and matches no filter, whatever its state.
+            The same holds for an `"unreadable"` note, titled by its file name.
             Attachments (when include_attachments=True): path, folder,
             mime_type, size_bytes, modified_at, kind=`"attachment"`.
             Body content is not included in either case.
@@ -712,6 +721,8 @@ def register(mcp: FastMCP) -> None:
               scores), 0.0-1.0; higher = more similar.
             - search_type (str): Always `"semantic"`.
             - frontmatter (dict): Parsed YAML frontmatter.
+            - frontmatter_error (str | None): Why the frontmatter could not be read,
+              as read gives it; frontmatter is then empty. Null for any other note.
             - sections (list[dict]): Up to chunks_per_file best-matching
               sections, each with:
 
@@ -934,6 +945,8 @@ def register(mcp: FastMCP) -> None:
             - title (str): Document title.
             - folder (str): Parent folder path.
             - frontmatter (dict): Parsed YAML frontmatter.
+            - frontmatter_error (str | None): Why the frontmatter could not be read,
+              as read gives it; frontmatter is then empty. Null for any other note.
             - modified_at (float): Unix timestamp of last modification.
             - backlinks (list): Documents linking to this note. List of dicts,
               each with:
@@ -965,6 +978,8 @@ def register(mcp: FastMCP) -> None:
                 of the best matching section.
               - search_type (str): Always `"semantic"`.
               - frontmatter (dict): Parsed YAML frontmatter.
+              - frontmatter_error (str | None): Why the frontmatter could not be read,
+                as read gives it; frontmatter is then empty. Null for any other note.
               - sections (list): Single best-matching section, each with
                 heading (str|null), content (str), score (float).
                 Call get_similar(path, chunks_per_file=N) for more sections.
@@ -982,7 +997,8 @@ def register(mcp: FastMCP) -> None:
               (type, status, stale, trust_tier for recorded review metadata,
               freshness, review, review_applicability, attribution,
               generation, sources_count, and superseded_by on a deprecated
-              note). Present only when the vault is an active OKF bundle.
+              note). Present only when the vault is an active OKF bundle and
+              frontmatter_error is null.
 
             Index freshness is reported out-of-band in the response's
             `_meta.index_stale` field: True when the IndexWriter had

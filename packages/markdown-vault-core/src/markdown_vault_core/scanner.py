@@ -69,7 +69,7 @@ from markdown_vault_core.utils.links import (
 from markdown_vault_core.utils.text import decode_utf8
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Mapping
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
     from pathlib import Path, PurePath
 
     from markdown_vault_core._vault_files import VaultFiles
@@ -907,7 +907,9 @@ def parse_frontmatter(text: str) -> frontmatter.Post:
     first, as OKF's own parser does (#2452). A
     YAML failure propagates as the ``yaml.YAMLError`` it already was; every
     other handler's failure — all of them ``ValueError`` subclasses — is
-    re-raised as :class:`MalformedFrontmatterError`, which is one.
+    re-raised as :class:`MalformedFrontmatterError`, which is one. So is the
+    ``AttributeError`` PyYAML raises for a value that does not fit its type
+    tag, such as a ``!!timestamp`` that is no timestamp (#3253).
 
     Args:
         text: Raw markdown text, frontmatter block included.
@@ -932,12 +934,43 @@ def parse_frontmatter(text: str) -> frontmatter.Post:
         # yaml.YAMLError is not a ValueError, so it is never caught here and
         # reaches the caller unchanged.
         raise MalformedFrontmatterError(str(exc)) from exc
+    except AttributeError as exc:
+        # PyYAML's own message names its internals, so it stays the cause.
+        raise MalformedFrontmatterError(
+            "a value does not fit its type tag, such as a !!timestamp that is no date"
+        ) from exc
     if not metadata:
         # frontmatter.parse drops a list or a sentence without a word (#3071).
         block = leading_block(text)
         if block is not None and block.kind == "text":
             return _without_frontmatter(text)
     return _post(content, metadata, handler)
+
+
+def frontmatter_error_reason(exc: yaml.YAMLError) -> str:
+    """Say on one line what :func:`parse_frontmatter` could not read (#3253).
+
+    Args:
+        exc: The error it raised.
+
+    Returns:
+        The parser's reason. For YAML it opens with the line of the file the
+        parser stopped at, and names the line where the value it was reading
+        began when that is an earlier one.
+    """
+    problem = getattr(exc, "problem", None)
+    mark = getattr(exc, "problem_mark", None)
+    if not problem or mark is None:
+        return " ".join(str(exc).split())
+    # A mark counts from 0. The text it counts in starts with the line break
+    # after the opening delimiter, so its lines are the file's lines.
+    reason = f"line {mark.line + 1}: {problem}"
+    if exc_context := getattr(exc, "context", None):
+        reason += f" {exc_context}"
+        start = getattr(exc, "context_mark", None)
+        if start is not None and start.line < mark.line:
+            reason += f" that starts on line {start.line + 1}"
+    return reason
 
 
 def _without_frontmatter(text: str) -> frontmatter.Post:
@@ -947,6 +980,22 @@ def _without_frontmatter(text: str) -> frontmatter.Post:
     after them (#2452).
     """
     return frontmatter.Post(text.replace("\r\n", "\n").strip())
+
+
+def _parse_as_indexed(text: str) -> tuple[frontmatter.Post, str | None]:
+    """Parse *text* as the index reads it: a block that does not parse is text.
+
+    Args:
+        text: Raw markdown text, after any byte order mark.
+
+    Returns:
+        The post, and why its block could not be read or ``None``. With a
+        reason, the post holds the whole text and no properties (#3225).
+    """
+    try:
+        return parse_frontmatter(text), None
+    except yaml.YAMLError as exc:
+        return _without_frontmatter(text), frontmatter_error_reason(exc)
 
 
 def _post(
@@ -1039,7 +1088,7 @@ def _restore_first_indent(text: str, stripped: str) -> str:
     return indent + stripped
 
 
-def note_body(text: str) -> str:
+def note_body(text: str, *, unread_as_text: bool = False) -> str:
     """Return a note's body as the index reads it (#2036).
 
     python-frontmatter strips the body at both ends, which also strips the
@@ -1051,18 +1100,21 @@ def note_body(text: str) -> str:
 
     Args:
         text: Raw markdown file text (frontmatter included).
+        unread_as_text: Take a frontmatter block that does not parse for part
+            of the body, as the index does (#3225), instead of raising.
 
     Returns:
         The body, frontmatter removed.
 
     Raises:
         yaml.YAMLError: The frontmatter block is present but unreadable (see
-            :func:`parse_frontmatter`).
+            :func:`parse_frontmatter`), and *unread_as_text* is not set.
     """
-    return _restore_first_indent(text, parse_frontmatter(text).content)
+    post = _parse_as_indexed(text)[0] if unread_as_text else parse_frontmatter(text)
+    return _restore_first_indent(text, post.content)
 
 
-def list_section_headings(text: str) -> list[str]:
+def list_section_headings(text: str, *, unread_as_text: bool = False) -> list[str]:
     """Return the document's ATX heading texts in document order.
 
     Frontmatter is stripped before scanning. Used to build "did you mean"
@@ -1070,15 +1122,18 @@ def list_section_headings(text: str) -> list[str]:
 
     Args:
         text: Raw markdown file text (frontmatter included).
+        unread_as_text: As :func:`note_body` takes it.
 
     Returns:
         Heading strings as written (whitespace not normalised), in order.
     """
-    body = note_body(text)
+    body = note_body(text, unread_as_text=unread_as_text)
     return [h for _, _, h in _scan_headings(body.splitlines(keepends=True))]
 
 
-def extract_section(text: str, heading: str) -> str | None:
+def extract_section(
+    text: str, heading: str, *, unread_as_text: bool = False
+) -> str | None:
     """Return the full body of the first section matching *heading*.
 
     The span runs from just after the matched heading line to the line before
@@ -1094,6 +1149,7 @@ def extract_section(text: str, heading: str) -> str | None:
     Args:
         text: Raw markdown file text (frontmatter included).
         heading: Heading to match (internal whitespace collapsed).
+        unread_as_text: As :func:`note_body` takes it.
 
     Returns:
         The section's body text, or ``None`` when no heading matches.
@@ -1101,7 +1157,7 @@ def extract_section(text: str, heading: str) -> str | None:
     norm_query = normalize_heading(heading)
     if not norm_query:
         return None
-    body = note_body(text)
+    body = note_body(text, unread_as_text=unread_as_text)
     lines = body.splitlines(keepends=True)
     headings = _scan_headings(lines)
     for i, (idx, level, htext) in enumerate(headings):
@@ -2226,6 +2282,10 @@ def parse_note_content(
     from the same snapshot. :func:`parse_note` reads a file and calls this;
     any other store can hand it a note's bytes the same way.
 
+    A note whose frontmatter does not parse is text as a whole, the block
+    included. It has no properties and no citations, which need declared
+    sources, and ``frontmatter_error`` says why (#3225).
+
     Args:
         raw_bytes: The note's content as stored, a byte-order mark included.
         rel_path: The note's vault-relative POSIX path, its identity.
@@ -2254,7 +2314,7 @@ def parse_note_content(
     text = decode_utf8(raw_bytes)
 
     # python-frontmatter strips the YAML block and returns the body separately.
-    post = parse_frontmatter(text)
+    post, frontmatter_error = _parse_as_indexed(text)
     metadata: dict[str, Any] = dict(post.metadata)
     # As note_body reads it: the first line keeps its indentation (#2036).
     body: str = _restore_first_indent(text, post.content)
@@ -2285,7 +2345,8 @@ def parse_note_content(
         links=links,
         content_chars=content_chars,
         headings=headings,
-        citations=citation_edges(text),
+        citations=citation_edges(text) if frontmatter_error is None else [],
+        frontmatter_error=frontmatter_error,
     )
     logger.debug(
         "parse_note path=%s title=%r chunks=%d links=%d",
@@ -2318,6 +2379,31 @@ class CategorizedSkip:
     content_hash: str | None = None
 
 
+def missing_fields_skip(
+    note: ParsedNote, required: Sequence[str] | None
+) -> SkippedFile | None:
+    """The skip of a note without the frontmatter fields the vault requires.
+
+    A note whose frontmatter could not be read has none of them, and the
+    detail then says why, so the reader can tell a typing error from an
+    absent field (#3225).
+
+    Args:
+        note: The parsed note.
+        required: The required frontmatter keys, if any.
+
+    Returns:
+        The ``missing_frontmatter`` skip, or ``None`` when no field is missing.
+    """
+    missing = [field for field in required or [] if field not in note.frontmatter]
+    if not missing:
+        return None
+    detail = f"missing: {missing}"
+    if note.frontmatter_error is not None:
+        detail += f"; frontmatter could not be read: {note.frontmatter_error}"
+    return SkippedFile(path=note.path, category="missing_frontmatter", detail=detail)
+
+
 def parse_note_categorized(
     abs_path: Path,
     source_dir: Path,
@@ -2334,7 +2420,7 @@ def parse_note_categorized(
 
     The single owner of the deterministic-skip policy shared by
     :func:`scan_directory` and ``IndexManager.reindex`` (#762): decode,
-    YAML, and unexpected parse failures surface as categorized
+    and unexpected parse failures surface as categorized
     :class:`CategorizedSkip` values, while a possibly-transient
     ``OSError`` returns ``None`` — callers must record nothing for it, so
     the file retries on the next scan (#775). A ``required_frontmatter``
@@ -2343,7 +2429,8 @@ def parse_note_categorized(
     bytes that were evaluated without a second (raceable) disk read.
 
     Exception arms are logged here, prefixed with *log_context* (WARNING
-    for decode/I/O/YAML; ERROR with traceback for unexpected failures).
+    for decode/I/O; ERROR with traceback for unexpected failures), and so is
+    a note taken as text because its frontmatter does not parse (WARNING).
     The missing-frontmatter case is **not** logged here — each caller
     reports it at its own level (scan: DEBUG per file plus an aggregate
     INFO; reindex: INFO per file).
@@ -2394,16 +2481,6 @@ def parse_note_categorized(
             exc,
         )
         return None
-    except yaml.YAMLError as exc:
-        logger.warning(
-            "scan_skip_file caller=%s path=%s reason=parse_error error=%s",
-            log_context,
-            rel_path,
-            exc,
-        )
-        return CategorizedSkip(
-            SkippedFile(path=rel_path, category="parse_error", detail=str(exc))
-        )
     except Exception as exc:
         logger.error(
             "scan_skip_file caller=%s path=%s reason=unexpected_error error=%s",
@@ -2416,17 +2493,16 @@ def parse_note_categorized(
             SkippedFile(path=rel_path, category="internal_error", detail=str(exc))
         )
 
-    if required_frontmatter:
-        missing = [f for f in required_frontmatter if f not in note.frontmatter]
-        if missing:
-            return CategorizedSkip(
-                SkippedFile(
-                    path=rel_path,
-                    category="missing_frontmatter",
-                    detail=f"missing: {missing}",
-                ),
-                content_hash=note.content_hash,
-            )
+    if note.frontmatter_error is not None:
+        logger.warning(
+            "note_frontmatter_unread caller=%s path=%s error=%s",
+            log_context,
+            rel_path,
+            note.frontmatter_error,
+        )
+    skip = missing_fields_skip(note, required_frontmatter)
+    if skip is not None:
+        return CategorizedSkip(skip, content_hash=note.content_hash)
     return note
 
 
@@ -2445,8 +2521,8 @@ def scan_directory(
     """Discover and parse all markdown files under ``source_dir``.
 
     Yields :class:`~markdown_vault_core.types.ParsedNote` objects. Fault-tolerant:
-    a single bad file (UTF-8 decode error, I/O error, YAML parse error) is
-    skipped and the scan continues, logged at ``WARNING`` — except a genuinely
+    a single bad file (UTF-8 decode error, I/O error) is skipped and the
+    scan continues, logged at ``WARNING`` — except a genuinely
     unexpected parse failure (surfaced as ``internal_error``), which is logged
     at ``ERROR`` with a traceback.
 
@@ -2466,8 +2542,8 @@ def scan_directory(
             Defaults to :class:`HeadingChunker`.
         on_skip: Optional callback invoked once per *surfaced* deterministic
             skip with a :class:`~markdown_vault_core.types.SkippedFile`
-            (categories ``"encoding_error"``, ``"parse_error"``,
-            ``"missing_frontmatter"``, or ``"internal_error"``). It is
+            (categories ``"encoding_error"``, ``"missing_frontmatter"``, or
+            ``"internal_error"``). It is
             **not** called for exclude-pattern matches (intentional) or
             transient ``OSError`` skips (self-healing). ``None`` (default)
             preserves the historical behaviour of silently skipping such

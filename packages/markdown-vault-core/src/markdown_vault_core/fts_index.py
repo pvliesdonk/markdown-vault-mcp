@@ -161,7 +161,8 @@ CREATE TABLE IF NOT EXISTS documents (
     content_chars INTEGER NOT NULL DEFAULT 0,
     citations_derived INTEGER NOT NULL DEFAULT 0,
     skip_category TEXT,
-    skip_detail TEXT NOT NULL DEFAULT ''
+    skip_detail TEXT NOT NULL DEFAULT '',
+    frontmatter_error TEXT
 );
 
 CREATE TABLE IF NOT EXISTS sections (
@@ -584,6 +585,10 @@ _META_SCHEMA_VERSION_KEY = "schema_version"
 #: between two ``---`` lines keeps it in its body, where it was dropped as
 #: frontmatter without keys. Still one bump: no tag contains the commit that
 #: set 14.
+#:
+#: Version 14 also covers #3225: a note whose frontmatter does not parse is
+#: indexed as text, block included, where it had only a ``parse_error``
+#: tombstone. Still one bump: no tag contains the commit that set 14.
 INDEX_SEMANTICS_VERSION = 14
 
 
@@ -863,6 +868,8 @@ class FTSIndex:
         # absence was already logged; see _has_heading_table.
         self._heading_table = False
         self._heading_table_warned = False
+        # Likewise for documents.frontmatter_error; see _error_column.
+        self._has_error_column = False
         # SearchConfig validates fts_weights keys, but direct FTSIndex/Vault
         # construction bypasses it; an unknown column is silently ignored by
         # _persist_rank_config (get(col, 1.0)). Warn so a typo'd column
@@ -883,6 +890,24 @@ class FTSIndex:
         self._registry.open_primary(
             self._check_schema_version if read_only else self._init_schema,
             self._probe_shared_cache,
+        )
+
+    def _error_column(self) -> str:
+        """The SQL that selects ``frontmatter_error`` from ``documents_live``.
+
+        A writable open has added the column. A read-only one cannot, and an
+        index an earlier version wrote holds no note with an error to report,
+        so it reads as ``NULL`` there until a writer has added it (#3257).
+        """
+        if not self._has_error_column:
+            columns = self._conn().execute("PRAGMA table_info(documents_live)")
+            self._has_error_column = any(
+                row["name"] == "frontmatter_error" for row in columns.fetchall()
+            )
+        return (
+            "frontmatter_error"
+            if self._has_error_column
+            else "NULL AS frontmatter_error"
         )
 
     def _check_schema_version(self, conn: sqlite3.Connection) -> None:
@@ -1034,13 +1059,15 @@ class FTSIndex:
     def _migrate_document_columns(
         self, conn: sqlite3.Connection, cols: set[str]
     ) -> None:
-        """Add derived-citation and skip-tombstone columns to older documents.
+        """Add the columns later versions gave ``documents`` to an older table.
 
         Additive migration following the ``chunk_count`` / ``content_chars``
         precedent: ``ALTER TABLE ADD COLUMN`` guarded by the PRAGMA column
         set, tolerating a duplicate-column race with a concurrent process.
         ``skip_category`` is ``NULL`` on every pre-existing row, so all
-        migrated rows read as live through ``documents_live``.
+        migrated rows read as live through ``documents_live``;
+        ``frontmatter_error`` is ``NULL`` on them too, which is true of them:
+        no version before it kept such a note's row (#3257).
 
         Args:
             conn: The primary connection (inside :meth:`_init_schema`).
@@ -1055,6 +1082,10 @@ class FTSIndex:
             (
                 "skip_detail",
                 "ALTER TABLE documents ADD COLUMN skip_detail TEXT NOT NULL DEFAULT ''",
+            ),
+            (
+                "frontmatter_error",
+                "ALTER TABLE documents ADD COLUMN frontmatter_error TEXT",
             ),
         ):
             if name in cols:
@@ -1315,8 +1346,9 @@ class FTSIndex:
             """
             INSERT INTO documents (path, title, folder, frontmatter_json,
                                    content_hash, modified_at, chunk_count,
-                                   content_chars, citations_derived)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                   content_chars, citations_derived,
+                                   frontmatter_error)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 note.path,
@@ -1328,6 +1360,7 @@ class FTSIndex:
                 len(note.chunks),
                 note.content_chars,
                 INDEX_SEMANTICS_VERSION,
+                note.frontmatter_error,
             ),
         )
         if cur.lastrowid is None:
@@ -2287,15 +2320,18 @@ class FTSIndex:
         Returns:
             A dict with keys ``path``, ``title``, ``folder``,
             ``frontmatter_json``, ``content_hash``, ``modified_at``,
-            ``content_chars``, or ``None`` if the document is not indexed.
+            ``content_chars``, ``frontmatter_error`` (``None`` unless the
+            note's block could not be read), or ``None`` if the document is
+            not indexed.
         """
         cur = self._conn().execute(
-            """
+            f"""
             SELECT path, title, folder, frontmatter_json,
-                   content_hash, modified_at, content_chars
+                   content_hash, modified_at, content_chars,
+                   {self._error_column()}
             FROM documents_live
             WHERE path = ?
-            """,
+            """,  # noqa: S608, RUF100 - Code-owned column; S608 is gate-only.
             (path,),
         )
         row = cur.fetchone()
@@ -2340,23 +2376,25 @@ class FTSIndex:
             # literal '%' and '_' characters are matched as-is.
             escaped = _escape_like(folder)
             cur = self._conn().execute(
-                """
+                f"""
                 SELECT path, title, folder, frontmatter_json,
-                       content_hash, modified_at, content_chars
+                       content_hash, modified_at, content_chars,
+                       {self._error_column()}
                 FROM documents_live
                 WHERE folder = ? OR folder LIKE ? ESCAPE '\\'
                 ORDER BY path
-                """,
+                """,  # noqa: S608, RUF100 - Code-owned column; S608 is gate-only.
                 (folder, escaped + "/%"),
             )
         else:
             cur = self._conn().execute(
-                """
+                f"""
                 SELECT path, title, folder, frontmatter_json,
-                       content_hash, modified_at, content_chars
+                       content_hash, modified_at, content_chars,
+                       {self._error_column()}
                 FROM documents_live
                 ORDER BY path
-                """
+                """  # noqa: S608, RUF100 - Code-owned column; S608 is gate-only.
             )
         return [dict(row) for row in cur.fetchall()]
 
