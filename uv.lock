@@ -5,10 +5,10 @@ resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy'",
     "python_full_version >= '3.15' and platform_python_implementation == 'PyPy'",
     "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
-    "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten'",
+    "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and sys_platform != 'emscripten'",
+    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.12.*' and sys_platform != 'emscripten'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12'",
     "python_full_version < '3.11.5'",
@@ -916,7 +916,7 @@ wheels = [
 
 [[package]]
 name = "diff-cover"
-version = "12.1.2"
+version = "12.1.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "chardet" },
@@ -924,9 +924,9 @@ dependencies = [
     { name = "pluggy" },
     { name = "pygments" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a9/68/d75c71210bd19ee9888762af62ded4c2e6404705c58c1dae6ed5124c08ac/diff_cover-12.1.2.tar.gz", hash = "sha256:a8488286c84a38f1bf7b3d9755475bb0e012faa883c190aeeb2cbc995c8f94c4", size = 115640, upload-time = "2026-12-30T19:25:28.075Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d0/f4/57d7759a9f98838593e685477d010e8bb4e856831e428449e82b697ef963/diff_cover-12.1.3.tar.gz", hash = "sha256:0d9a7c27e6dd7644cb9ef08fcb0d4869a74b83a7ba542f30cb5a1677a74d9169", size = 116740, upload-time = "2027-01-01T02:39:42.879Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2f/48/5b495250f1fc9e641da60eb9c8d2bdcb57f0edf2e04e5764ce2f37acbbb8/diff_cover-12.1.2-py3-none-any.whl", hash = "sha256:cdd568676f7405a4c18298ceb1f46ee1462541f8eabd81e56b9f70ec2ee7b4ac", size = 65427, upload-time = "2026-12-30T19:25:26.945Z" },
+    { url = "https://files.pythonhosted.org/packages/70/b2/15d74e1c5249ae8083dc55ca88d7f8cd56c68bc47359810acd8601d6e486/diff_cover-12.1.3-py3-none-any.whl", hash = "sha256:8b341a494e5adfc5c92612b48740f91df5384de1c9594c9bac3e62e1e77244a2", size = 65762, upload-time = "2027-01-01T02:39:41.824Z" },
 ]
 
 [[package]]
@@ -4107,10 +4107,10 @@ resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy'",
     "python_full_version >= '3.15' and platform_python_implementation == 'PyPy'",
     "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
-    "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten'",
+    "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and sys_platform != 'emscripten'",
+    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.12.*' and sys_platform != 'emscripten'",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/df/04/a77c9b884034402146cfca306ee4d350f2d42551f21a4b8a31a51755f740/rpds_py-2026.12.2.tar.gz", hash = "sha256:25ef24f80492d603a231817ccbbb31c89807cc871b4cc092f326eb16d2682f81", size = 75924, upload-time = "2026-12-24T20:38:42.023Z" }
