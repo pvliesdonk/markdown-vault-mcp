@@ -46,7 +46,7 @@ def built_vault() -> Iterator[BuiltVault]:
     vault.reader = Mock(spec=ReaderFacet)
     vault.reader.search.return_value = []
     vault.writer = Mock(spec=WriterFacet)
-    vault.okf.state.return_value.active = False
+    vault.okf_state.return_value.active = False
     instances = Mock(spec=VaultInstances)
     with patch.object(cli, "_build_vault", autospec=True) as build:
         build.return_value = cli._BuiltVault(vault, instances)

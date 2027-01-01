@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 _DECLARATION = '---\nokf_version: "0.3"\n---\n'
 _AUTO_UNDECLARED = OkfState(mode="auto", declared_version=None, active=False)
 _AUTO_GRANTED = OkfState(
-    mode="auto", declared_version=None, active=False, server_actions_active=True
+    mode="auto", declared_version=None, active=False, own_actions_active=True
 )
 _OFF = OkfState(mode="off", declared_version=None, active=False)
 
@@ -97,7 +97,7 @@ class TestGrantReasons:
 
     def test_declaration_never_appears_in_a_grant_reason(self) -> None:
         declared = OkfState(
-            mode="auto", declared_version="0.3", active=True, server_actions_active=True
+            mode="auto", declared_version="0.3", active=True, own_actions_active=True
         )
         report = capability_report(_grants(), declared)
         for name in ("stamp", "maintain_index", "maintain_log"):
@@ -137,7 +137,7 @@ class TestReadSemantics:
         vault = Vault(source_dir=tmp_path, settings=VaultSettings())
         try:
             index.unlink()
-            state = vault.okf.state()
+            state = vault.okf_state()
             assert state.declared_version is None
             assert vault.okf_capabilities(state)["read_semantics"] == {
                 "active": True,

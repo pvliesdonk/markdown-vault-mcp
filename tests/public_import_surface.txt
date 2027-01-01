@@ -394,6 +394,11 @@ OkfReviewResult
 OkfReviewResult.path: str
 OkfReviewResult.verified_count: int
 OkfReviewResult.verifier: str
+OkfState
+OkfState.active: bool
+OkfState.declared_version: str | None
+OkfState.mode: str
+OkfState.own_actions_active: bool = False
 OllamaProvider(EmbeddingProvider)
 OllamaProvider.__init__(host: str, model: str, *, cpu_only: bool = False, timeout: float = 30.0) -> None
 OllamaProvider.context_length: int | None
@@ -625,6 +630,7 @@ Vault.last_synchronized: datetime | None
 Vault.list_convention_folders() -> list[str]
 Vault.mark_index_reconciled(head: str | None) -> None
 Vault.okf_capabilities(state: OkfState | None = None) -> dict[str, Any]
+Vault.okf_state() -> OkfState
 Vault.okf_stats_report() -> dict[str, Any]
 Vault.okf_write_state(*, active: bool) -> tuple[bool, bool]
 Vault.pause_writes() -> Iterator[None]
@@ -741,3 +747,4 @@ get_embedding_provider(settings: EmbeddingProviderSettings | None = None) -> Emb
 get_summarizer(settings: SummarizerSettings) -> Summarizer
 import_embeddings(source: EmbeddingSource, *, source_dir: Path, settings: VaultSettings, embedding_provider: EmbeddingProvider | None, chunk_strategy: str | ChunkStrategy = 'heading', dry_run: bool = False) -> EmbeddingImportReport
 is_note(path: str) -> bool
+okf_annotation(path: str, frontmatter: dict[str, Any], *, frontmatter_error: str | None = None, include_sources: bool = False) -> dict[str, Any] | None

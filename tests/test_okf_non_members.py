@@ -12,16 +12,18 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from markdown_vault_core import NoteContext, okf_annotation
 from markdown_vault_core.exceptions import DocumentNotFoundError
-from markdown_vault_core.okf import derive_annotation, matches_okf_filters
+from markdown_vault_core.okf import matches_okf_filters
 from markdown_vault_core.vault import Vault, VaultSettings
 from markdown_vault_mcp._cli_read import _context_annotations, read_payload
 from markdown_vault_mcp._read_payloads import annotate_hits
-from markdown_vault_mcp._tools._common import attach_okf
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+    from tests.fixtures.stub_tools import StubTools
 
 _NOTE = "---\ntype: Note\nstatus: stable\n---\n# Note\n\nshared words\n"
 
@@ -51,25 +53,42 @@ def test_a_non_member_matches_no_okf_filter() -> None:
 
 
 @pytest.mark.small
-def test_hits_outside_the_bundle_get_no_annotation() -> None:
-    hits = [
-        {"path": "a.md", "frontmatter": {"type": "Note"}},
-        {"path": ".d/a.md", "frontmatter": {"type": "Note"}},
-    ]
-    annotate_hits(hits, derive_annotation)
-    assert "okf" in hits[0]
-    assert "okf" not in hits[1]
+@pytest.mark.parametrize(
+    ("path", "error"),
+    [(".d/a.md", None), ("d/.a.md", None), ("a.md", "line 2: bad")],
+    ids=["hidden folder", "hidden note", "unread frontmatter"],
+)
+def test_okf_says_nothing_about_the_note(path: str, error: str | None) -> None:
+    """#3258: an annotation would call unread frontmatter stable and not stale."""
+    assert okf_annotation(path, {"type": "Note"}, frontmatter_error=error) is None
 
 
 @pytest.mark.small
-def test_a_hit_with_unread_frontmatter_gets_no_annotation() -> None:
-    """#3258: the annotation would call it stable and not stale."""
+def test_a_member_is_annotated_with_its_sources_on_request() -> None:
+    frontmatter = {"type": "Note", "sources": [{"resource": "https://e.org"}]}
+    brief = okf_annotation("d/a.md", frontmatter)
+    full = okf_annotation("d/a.md", frontmatter, include_sources=True)
+    assert brief is not None
+    assert full is not None
+    assert (brief["type"], brief["sources_count"]) == ("Note", 1)
+    assert full["sources"] == frontmatter["sources"]
+
+
+@pytest.mark.small
+def test_only_hits_okf_says_something_about_are_annotated() -> None:
     hits: list[dict[str, Any]] = [
-        {"path": "a.md", "frontmatter": {}, "frontmatter_error": "line 2: bad"},
-        {"path": "b.md", "frontmatter": {}, "frontmatter_error": None},
+        {"path": "a.md", "frontmatter": {}},
+        {"path": ".d/a.md", "frontmatter": {}},
+        {"path": "b.md", "frontmatter": {}, "frontmatter_error": "line 2: bad"},
     ]
-    annotate_hits(hits, derive_annotation)
-    assert ["okf" in hit for hit in hits] == [False, True]
+    annotate_hits(hits, active=True)
+    assert ["okf" in hit for hit in hits] == [True, False, False]
+
+
+@pytest.mark.small
+def test_hits_of_a_vault_that_is_no_bundle_stay_as_they_are() -> None:
+    hits: list[dict[str, Any]] = [{"path": "a.md", "frontmatter": {}}]
+    assert annotate_hits(hits, active=False) == [{"path": "a.md", "frontmatter": {}}]
 
 
 @pytest.mark.small
@@ -77,7 +96,7 @@ def test_cli_context_with_unread_frontmatter_gets_no_annotation() -> None:
     """#3258: a reader command on a local vault follows the same rule."""
     vault: Any = SimpleNamespace(
         get_conventions=lambda _path: [],
-        okf=SimpleNamespace(state=lambda: SimpleNamespace(active=True)),
+        okf_state=lambda: SimpleNamespace(active=True),
     )
     unread: dict[str, Any] = {"frontmatter": {}, "frontmatter_error": "line 2: bad"}
     plain: dict[str, Any] = {"frontmatter": {}, "frontmatter_error": None}
@@ -96,14 +115,31 @@ def test_read_annotates_members_only(bundle: Vault) -> None:
             read_payload(bundle, path, max_attachment_size_mb=1.0)
 
 
-@pytest.mark.medium
-async def test_attach_okf_reads_the_payload_path(bundle: Vault) -> None:
-    member = await attach_okf(bundle, {"path": "member.md"}, {"type": "Note"})
-    hidden = await attach_okf(bundle, {"path": ".drafts/x.md"}, {"type": "Note"})
-    assert "okf" in member
-    assert "okf" not in hidden
-    unread = {"path": "member.md", "frontmatter_error": "line 2: bad"}
-    assert "okf" not in await attach_okf(bundle, unread, {})
+@pytest.mark.small
+@pytest.mark.parametrize(
+    ("error", "annotated"),
+    [(None, True), ("line 2: bad", False)],
+    ids=["annotated", "nothing to say"],
+)
+async def test_the_context_of_a_note_has_an_annotation_if_any(
+    stub_tools: StubTools, error: str | None, annotated: bool
+) -> None:
+    stub_tools.vault.okf_state.return_value.active = True
+    stub_tools.vault.reader.get_context.return_value = NoteContext(
+        path="a.md",
+        title="A",
+        folder="",
+        frontmatter={"type": "Note"},
+        modified_at=1.5,
+        backlinks=[],
+        outlinks=[],
+        similar=[],
+        folder_notes=[],
+        tags={},
+        frontmatter_error=error,
+    )
+    told = (await stub_tools.call("get_context", path="a.md")).structured_content
+    assert ("okf" in told) is annotated
 
 
 @pytest.mark.medium

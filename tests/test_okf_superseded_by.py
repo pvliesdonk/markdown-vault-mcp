@@ -72,7 +72,7 @@ def test_hits_carry_the_resolved_replacement() -> None:
             "frontmatter": {"status": "deprecated", "superseded_by": "new.md"},
         }
     ]
-    annotate_hits(hits, derive_annotation)
+    annotate_hits(hits, active=True)
     assert hits[0]["okf"]["superseded_by"] == "metrics/new.md"
 
 

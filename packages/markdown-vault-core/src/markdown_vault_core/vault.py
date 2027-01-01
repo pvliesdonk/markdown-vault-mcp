@@ -1041,10 +1041,18 @@ class Vault:
         """
         return self._conventions.list_folders()
 
-    @property
-    def okf(self) -> OkfDetector:
-        """OKF detection probe (disk-read, index-independent)."""
-        return self._okf
+    def okf_state(self) -> OkfState:
+        """Return whether the vault is read as an OKF bundle, as of now.
+
+        This reads the start of the root ``index.md`` from disk, so it answers
+        before the index is built. Ask once for a piece of work and keep the
+        answer, so that all of it goes by the same state.
+
+        Returns:
+            The state. Its ``active`` says whether :func:`okf_annotation
+            <markdown_vault_core.okf_annotation>` applies to the notes.
+        """
+        return self._okf.state()
 
     def okf_write_state(self, *, active: bool) -> tuple[bool, bool]:
         """Return configured and effective OKF provenance-stamping state.
@@ -1054,8 +1062,9 @@ class Vault:
         upkeep. ``OKF_WRITE`` grants stamping only (#2380).
 
         Args:
-            active: Whether the server's own OKF actions are on
-                (:attr:`~markdown_vault_core.okf.OkfState.server_actions_active`);
+            active: Whether the vault's own OKF actions are on
+                (:attr:`OkfState.own_actions_active
+                <markdown_vault_core.OkfState.own_actions_active>`);
                 stamping is effective only when this is true as well.
 
         Returns:
@@ -1076,9 +1085,9 @@ class Vault:
         ``not_declared`` or ``okf_mode_off`` as the reason.
 
         Args:
-            state: The detection snapshot to report on; probed when ``None``.
-                Pass the snapshot a caller already holds so its other fields
-                and the report agree.
+            state: What :meth:`okf_state` returned; asked again when ``None``.
+                Pass the one you already hold, so that its other fields and
+                the report agree.
 
         Returns:
             The JSON-ready report.

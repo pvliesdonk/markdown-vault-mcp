@@ -87,7 +87,7 @@ class TestEachGrantAlone:
         self, granted: tuple[str, Vault]
     ) -> None:
         name, vault = granted
-        assert vault.okf.state().server_actions_active is True
+        assert vault.okf_state().own_actions_active is True
         _write_concept(vault)
         folder = vault.source_dir / "guides"
         done = {

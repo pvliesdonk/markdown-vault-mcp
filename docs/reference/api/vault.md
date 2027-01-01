@@ -153,6 +153,31 @@ for entry in vault.get_conventions("projects/atlas.md"):
 
 The entries run from the vault root down to the note's folder, and each one adds to those before it. The note doesn't have to exist. `list_convention_folders()` names every folder that has a conventions file of its own. Both read the disk, so they answer before the index is built. `VaultSettings.conventions_file` changes the file's name, and `None` turns conventions off.
 
+## Reading OKF records
+
+A vault can be an [OKF bundle](../../use/okf.md), whose notes record their status, sources and reviews in their frontmatter. `okf_state()` says whether to read this vault as one, and `okf_annotation()` says what a note's records amount to:
+
+```python { .fragment }
+from markdown_vault_core import okf_annotation
+
+hits = vault.reader.search("retention policy")
+if vault.okf_state().active:
+    for hit in hits:
+        okf = okf_annotation(
+            hit.path, hit.frontmatter, frontmatter_error=hit.frontmatter_error
+        )
+        if okf is not None:
+            print(hit.path, okf["status"], okf["trust_tier"])
+```
+
+The annotation repeats what the note claims; the library doesn't check it.
+
+<!-- vale off -->
+::: markdown_vault_core.okf_annotation
+
+::: markdown_vault_core.OkfState
+<!-- vale on -->
+
 ## Exporting an OKF bundle
 
 `build_okf_bundle()` packs the vault, or one folder of it, into a zip archive in the Open Knowledge Format. It changes nothing in the vault:
@@ -217,5 +242,5 @@ Link conversion, index generation, rename with `update_links=True`, and folder m
 
 ::: markdown_vault_core.Vault
     options:
-      filters: ["!^_[^_]", "!^okf$"]
+      filters: ["!^_[^_]"]
 <!-- vale on -->

@@ -11,8 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from markdown_vault_core import Vault
-    from markdown_vault_core.okf import OkfState
+    from markdown_vault_core import OkfState, Vault
     from markdown_vault_mcp.config import ProjectConfig
 
 
@@ -24,7 +23,7 @@ def capabilities_payload(
     Args:
         vault: Vault whose capabilities to report.
         config: The server's configuration.
-        state: The detection snapshot to report on.
+        state: The vault's OKF state to report on.
 
     Returns:
         The report ``config://vault`` carries as ``okf_capabilities``.

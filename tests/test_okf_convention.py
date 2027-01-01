@@ -48,7 +48,7 @@ class _FakeDetector:
         self._active = active
 
     def state(self) -> Any:
-        return type("S", (), {"server_actions_active": self._active})()
+        return type("S", (), {"own_actions_active": self._active})()
 
 
 class _FakeMigrate:

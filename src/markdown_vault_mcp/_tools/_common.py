@@ -8,8 +8,7 @@ from typing import Annotated, Any, TypeVar
 
 from fastmcp.tools import ToolResult
 
-from markdown_vault_core import Vault
-from markdown_vault_core.okf import derive_annotation, is_bundle_member_path
+from markdown_vault_core import Vault, okf_annotation
 
 logger = logging.getLogger(__name__)
 
@@ -132,12 +131,12 @@ async def okf_active(vault: Vault) -> bool:
     runs off the event loop like every other per-request disk touch.
 
     Args:
-        vault: The vault whose OKF detector to consult.
+        vault: The vault whose OKF state to ask for.
 
     Returns:
         ``True`` when OKF annotations should be attached.
     """
-    return (await asyncio.to_thread(vault.okf.state)).active
+    return (await asyncio.to_thread(vault.okf_state)).active
 
 
 async def attach_okf(
@@ -159,23 +158,27 @@ async def attach_okf(
     (#3258). Mirrors :func:`attach_conventions`.
 
     Args:
-        vault: The vault whose OKF detector to consult.
+        vault: The vault whose OKF state to ask for.
         data: The tool result dict to enrich (mutated and returned).
         metadata: The note's frontmatter dict; ``None`` is treated as
             empty.
         include_sources: Forwarded to
-            :func:`~markdown_vault_core.okf.derive_annotation` — full
+            :func:`~markdown_vault_core.okf_annotation` — full
             ``sources`` on read payloads, ``sources_count`` on hits.
 
     Returns:
         *data*, with the ``okf`` key added when active.
     """
-    path = str(data.get("path", ""))
-    judged = data.get("frontmatter_error") is None
-    if judged and await okf_active(vault) and is_bundle_member_path(path):
-        data["okf"] = derive_annotation(
-            metadata or {}, path=path, include_sources=include_sources
-        )
+    if not await okf_active(vault):
+        return data
+    annotation = okf_annotation(
+        str(data.get("path", "")),
+        metadata or {},
+        frontmatter_error=data.get("frontmatter_error"),
+        include_sources=include_sources,
+    )
+    if annotation is not None:
+        data["okf"] = annotation
     return data
 
 
@@ -190,7 +193,7 @@ async def attach_okf_to_results(
     ``sources_count`` rather than the full ``sources`` list.
 
     Args:
-        vault: The vault whose OKF detector to consult.
+        vault: The vault whose OKF state to ask for.
         results: Search-hit dicts carrying a ``frontmatter`` key (mutated
             and returned).
 
@@ -199,9 +202,7 @@ async def attach_okf_to_results(
     """
     from markdown_vault_mcp._read_payloads import annotate_hits
 
-    return annotate_hits(
-        results, derive_annotation if await okf_active(vault) else None
-    )
+    return annotate_hits(results, active=await okf_active(vault))
 
 
 def _resolve_drain_timeout() -> float:

@@ -219,7 +219,7 @@ declaration, for the life of the process. A later probe that finds the
 declaration removed or unparseable leaves it on, so a mid-edit root
 `index.md` does not make the bundle flap; noticing the removal takes a
 restart. `declared_version` reports what the current probe read, so the two
-can disagree after a removal. `server_actions_active` gates the stamp and
+can disagree after a removal. `own_actions_active` gates the stamp and
 the reserved-file maintainer: under any mode but `off`, it is on when read
 semantics are, or when the operator grants an action (any of `OKF_WRITE`,
 `OKF_MAINTAIN_INDEX` and `OKF_MAINTAIN_LOG`, passed to the detector as

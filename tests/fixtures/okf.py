@@ -45,7 +45,7 @@ def stub_detector(*, active: bool = True, server_actions: bool = True) -> OkfDet
         mode="auto",
         declared_version=None,
         active=active and server_actions,
-        server_actions_active=server_actions,
+        own_actions_active=server_actions,
     )
     return detector
 

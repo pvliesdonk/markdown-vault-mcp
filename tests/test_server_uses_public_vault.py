@@ -9,7 +9,7 @@ hands out. It knows a vault by its name: ``vault``, a name that ends in
 escapes it.
 
 The other reports each import from the library that is not a supported name
-taken from the package itself, and each use of a member the library does not
+taken from the package itself, and each keyword argument the library does not
 support. ``NOT_YET_SUPPORTED`` lists what the server still uses; nothing may be
 added to it.
 """
@@ -107,7 +107,6 @@ _LIBRARY = markdown_vault_core.__name__
 NOT_YET_SUPPORTED = frozenset(
     [
         "GitWriteSettings.engines",
-        "Vault.okf",
         "markdown_vault_core._identity.Principal",
         "markdown_vault_core._okf_write.OkfWriteIntent",
         "markdown_vault_core._okf_write.okf_write_intent",
@@ -118,9 +117,6 @@ NOT_YET_SUPPORTED = frozenset(
         "markdown_vault_core._scheduler.Debouncer",
         "markdown_vault_core.git._engines.engine_builder",
         "markdown_vault_core.git.interfaces.VersionedStore",
-        "markdown_vault_core.okf.OkfState",
-        "markdown_vault_core.okf.derive_annotation",
-        "markdown_vault_core.okf.is_bundle_member_path",
         "markdown_vault_core.providers.EmbeddingProvider",
         "markdown_vault_core.scanner.leading_block",
         "markdown_vault_core.scanner.parse_frontmatter",
@@ -150,8 +146,6 @@ def _unsupported_uses(source: str) -> set[str]:
             found |= {alias.name for alias in node.names if _in_library(alias.name)}
         elif isinstance(node, ast.Constant) and _names_a_module(node.value):
             found.add(str(node.value))
-        elif isinstance(node, ast.Attribute) and _comes_from_a_vault(node.value):
-            found |= {f"Vault.{node.attr}"} & UNSUPPORTED_MEMBERS.keys()
         elif isinstance(node, ast.Call):
             called = ast.unparse(node.func).rpartition(".")[2]
             found |= {f"{called}.{given.arg}" for given in node.keywords} & (
@@ -193,7 +187,6 @@ def test_the_server_uses_only_supported_names_of_the_library() -> None:
         ("from markdown_vault_core import *", "markdown_vault_core.*"),
         ("import markdown_vault_core.okf as okf", "markdown_vault_core.okf"),
         ("import_module('markdown_vault_core.okf')", "markdown_vault_core.okf"),
-        ("vault.okf.state()", "Vault.okf"),
         ("GitWriteSettings(engines=e)", "GitWriteSettings.engines"),
     ],
 )

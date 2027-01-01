@@ -59,7 +59,7 @@ def _vault() -> Mock:
     """A vault that is no bundle and whose reader is a stub."""
     vault = Mock(spec=Vault)
     vault.reader = Mock(spec=ReaderFacet)
-    vault.okf.state.return_value.active = False
+    vault.okf_state.return_value.active = False
     return vault
 
 
@@ -92,7 +92,7 @@ class TestReadPayload:
     def test_a_note_without_readable_frontmatter_has_no_annotation(self) -> None:
         """#3253: an annotation would report its records as missing."""
         vault = _vault()
-        vault.okf.state.return_value.active = True
+        vault.okf_state.return_value.active = True
         note = NoteContent("a.md", "A", "", "text", {}, 1.0, frontmatter_error="bad")
         vault.reader.read.return_value = note
         payload = read_payload(vault, "a.md", max_attachment_size_mb=1.0)
@@ -107,7 +107,7 @@ class TestReadPayload:
 
     def test_a_revision_has_no_etag_and_no_annotation(self) -> None:
         vault = _vault()
-        vault.okf.state.return_value.active = True
+        vault.okf_state.return_value.active = True
         revision = RevisionContent("a.md", "old.md", "abc", "# Old")
         vault.reader.read_revision.return_value = revision
         assert read_payload(
