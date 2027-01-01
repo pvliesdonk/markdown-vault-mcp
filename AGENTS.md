@@ -114,6 +114,8 @@ Carry one issue or feature pull request at a time: start the next only when the 
 
 Before you open a pull request to `main`, count the open pull requests to `main` that you built yourself, in this session or in one you continue. `gh pr list --base main --state open --author @me --limit 100` lists the candidates opened under your account. No other pull request counts: not one that a subagent or another agent session built, also under the same account, and not one from a `renovate/` or `knope/` head or from a contributor. If one counts, open yours in two cases only: the two are in one stack, or one of the two is an integration branch's final pull request (an `integration/...` head into `main`). Otherwise run your work on an integration branch of its own. Build a stack planned at more than three pull requests on an integration branch too (`docs/contribute/integration-branches.md`): each merge to `main` sends every other open pull request to `main` back for an update and a full CI run.
 
+State under "Choices" in the PR body each choice the account holder might reasonably have made differently, with its reason, in every PR.
+
 Request Claude on a pull request or issue with an explicit `@claude` mention.
 Write `@claude` in an issue title or body, a comment or a review only to request a run: every such post under the owner's account starts one on the owner's Claude subscription.
 Claude reviews a pull request of the owner's account once, when that account opens it ready or marks it ready (`.github/workflows/claude-code-review.yml`); a later push starts no review. The review is never a required check: deterministic CI remains the merge gate.

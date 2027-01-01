@@ -21,13 +21,21 @@ direction, not by how far the code still is from the end state.
    | Shows that a big idea may itself be wrong | Stop. |
 
    Fixing something that is due to disappear makes no difference; extending
-   it moves away.
-3. Name the big idea in the pull request, and say in one line how the change
-   relates to it.
+   it moves away. The later steps are in `docs/design/roadmap.md` and the
+   epics the registry lists under the north star.
+3. In the pull request, name the big idea the change touches and say in one
+   line how the change relates to it. When it touches none, name the north
+   star and say so.
 
-When you stop, write on the issue which idea is at stake and why. The
-account holder chooses: change the plan, accept a detour and record what
-will undo it, or reopen the north star (the `writing-a-north-star` skill).
+When the change moves away and another plan reaches the same outcome without
+doing so, take that plan, say so in the pull request, and continue. In every
+other case where you stop, write on the issue which idea is at stake and why,
+and recommend one of these to the account holder, who chooses:
+
+- change the outcome the issue asks for;
+- accept a detour, and record on the issue what will undo it;
+- reopen the north star (the `writing-a-north-star` skill).
 
 A north star does not settle details. Take those from the issue,
-`docs/decisions/` and `docs/design/design.md`, or decide them yourself.
+`docs/decisions/` and `docs/design/design.md`, or decide them yourself and
+state the debatable ones under "Choices" in the pull request.

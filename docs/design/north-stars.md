@@ -19,7 +19,7 @@ says how to write, revise or reopen a north star.
 ### OKF
 
 - **North star:** [okf-north-star.md](okf-north-star.md), adopted on
-  11 September 2026 ([#1441](https://github.com/pvliesdonk/markdown-vault-mcp/pull/1441))
+  11 September 2026 ([#1450](https://github.com/pvliesdonk/markdown-vault-mcp/pull/1450))
   and again on 25 November 2026
   ([#2476](https://github.com/pvliesdonk/markdown-vault-mcp/pull/2476)), after it was
   reopened ([#2459](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2459)).
@@ -47,7 +47,7 @@ says how to write, revise or reopen a north star.
 
 ### Version control
 
-- **North star:** [version-control-north-star.md](version-control-north-star.md), adopted on 25 November 2026 by merging [#2501](https://github.com/pvliesdonk/markdown-vault-mcp/pull/2501), after spike [#2462](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2462). Amended on 7 December 2026 after research [#2728](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2728): the other writers are in other copies, and a shared checkout carries no guarantee.
+- **North star:** [version-control-north-star.md](version-control-north-star.md), adopted on 25 November 2026 by merging [#2501](https://github.com/pvliesdonk/markdown-vault-mcp/pull/2501), after spike [#2462](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2462). Amended on 7 December 2026 by [#2731](https://github.com/pvliesdonk/markdown-vault-mcp/pull/2731), after research [#2728](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2728): the other writers are in other copies, and a shared checkout carries no guarantee.
 - **Under it:** epic [#1313](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1313) (the libgit2 engine) and the roadmap's "Reliable Git integration" and "Vaults with git submodules" sections sequence the work.
 - **Governs these modules** in `src/markdown_vault_mcp/`: the `git/` package, `managers/git_query.py`, `_tools/git.py`, `write_callback.py`, `_commit_scope.py`, `_server_commit_scope.py` and `_webhooks.py`.
 - **Governs version-control behaviour anywhere else:**

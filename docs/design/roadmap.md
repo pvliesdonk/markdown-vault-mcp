@@ -280,10 +280,10 @@ its north star: "F4 likely never" (owner, 25 November 2026, refining
 `derived` — The rule reaches a clone through three features, none of which
 blocks a merge: the always-loaded instructions say which subsystems are
 governed and carry a registry of each north star and what it governs
-([#2493][2493]); a skill says how to work against a north star and how to
-reopen one, the way [#2459][2459] did ([#2494][2494]); and review asks each
-change to name its north star, and flags a choice the north star rules out or
-a choice it is silent on that the change does not state ([#2495][2495]). The registry comes first because the other two need
+([#2493][2493]); two skills say how to work under a north star and how to
+write, revise or reopen one ([#2494][2494], [#3299][3299]); and review reports
+a change that steers away from the end state ([#2495][2495],
+[#3299][3299]). The registry comes first because the other two need
 it to tell whether a change is governed. A deterministic CI gate was
 considered and is not planned: it can check that a north star is named, not
 that the change fits it. Known unknown: how precisely the registry must name
@@ -306,15 +306,24 @@ road ahead"; asked what an agent does where the north star is silent, the
 owner chose "Implementation detail" (owner, 25 November 2026, while designing
 [#2494][2494]).
 
+`stated` — On what a north star is for: "there are certain *big* ideas behind
+the roadmap, that cover multiple milestones and releases before coming to
+fruition"; "small PR-level ideas an contributions often steer away from the
+big picture. So we have to write down the intended end state or vision, which
+is our north star". On whether it covers the road there: "In principle not.
+But it can be convenient to also commit to that line of thinking" (owner,
+1 January 2027, recorded on [#3299][3299]).
+
 `derived` — This narrows how the frozen **Done when** of [#2460][2460] is read
-without editing it: a decision the north star "does not support" is one it
-rules out, or one that leaves the road ahead unclear. Where the north star is
-silent, the change decides the question, states the choice, and review checks
-it. A north star sets the destination and the major road, in as much detail
-as that needs; it is not a design that settles every decision, so treating
-silence as a stop would reopen it for questions it was never meant to answer.
-The baseline run for [#2494][2494] showed the cost: given the earlier wording,
-two of three agents stopped on a gap.
+without editing it: a decision the north star "does not support" is one that
+steers away from the intended end state, or that shows one of its big ideas
+may be wrong. Everything else continues, and being far from the end state is
+normal. A north star is not a plan, a specification or a record of decisions,
+and it mentions the route only where the route is part of the idea. The first
+form of the rule had agents classify each decision as settled, silent or
+ruled out. That produced about 310 statements of silence in 133 pull requests
+and never asked about direction. [#3292][3292] rewrites the five adopted north
+stars to this definition.
 
 `derived` — The OKF north star came first because 025 was built against it
 without it being consulted, and it was demonstrably out of date: it named OKF
@@ -2503,3 +2512,5 @@ imported today, so it opens the integration branch.
 [3194]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3194
 [3198]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3198
 [3199]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3199
+[3292]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3292
+[3299]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3299

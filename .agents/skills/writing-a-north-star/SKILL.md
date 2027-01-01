@@ -55,8 +55,9 @@ state? If not, it goes elsewhere:
   which is which. If it gets any of these wrong, rewrite.
 - Ask the account holder: is this what you meant, and what is missing?
 
-Propose it in a draft pull request that also updates the registry. The
-account holder adopts it by merging.
+Propose it in a draft pull request. The account holder adopts it by merging.
+Once the pull request has a number, add it to the registry in the same pull
+request, as "adopted by merging #N": its merge date is the adoption date.
 
 ## Changing an adopted north star
 

@@ -13,9 +13,11 @@ One or two sentences, in observation terms: what changed, and why.
 
 Name the big idea this change touches, from the north star in
 `docs/design/north-stars.md` that governs it, and say in one line whether the
-change moves toward it or makes no difference. Write "none" when the change
-touches no governed subsystem. A change that moves away from it waits for
-the account holder (the `working-under-a-north-star` skill).
+change moves toward it, makes no difference, or is a detour the account
+holder accepted on the issue. When it touches none of the big ideas, name the
+north star and say so. Write "none" when the change touches no governed
+subsystem. What to do with a change that moves away: the
+`working-under-a-north-star` skill.
 
 ## Choices
 

@@ -38,16 +38,17 @@ read its north star and judge the diff's direction as the
 - a change that moves away from the end state, or shows that one of its big
   ideas may be wrong: a blocker, unless the issue records that the account
   holder accepted the detour;
-- a pull request whose "Governing north star" section does not name the big
-  idea the change touches.
+- a pull request whose "Governing north star" section does not name the north
+  star, or leaves out a big idea the change touches.
 
 Code that is still far from the end state is not a finding.
 
 ## Choices
 
 Report a choice that the account holder might reasonably have made
-differently and that the pull request's "Choices" section does not state.
-For a stated choice, check that its reason holds.
+differently and that the pull request's "Choices" section does not state,
+unless it only shows inside the code. For a stated choice, check that its
+reason holds.
 
 ## Tests
 
