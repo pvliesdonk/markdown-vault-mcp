@@ -225,7 +225,7 @@ comes next, on `main`: a server without private access to the vault
 split ([#2019][2019]), the declared surface ([#1436][1436]), the consumer
 documentation ([#2021][2021]) and the install checks ([#2022][2022]) are then
 built on an integration branch and reach `main` together, so the library is
-never published without its promise and its guide
+never published without its promise and its quick start
 (§ Revisions, 30 December 2026).
 The client distribution ([#2000][2000]) follows in a later package
 (§ Revisions, 30 December 2026).
@@ -241,6 +241,18 @@ compatibility policy and consumer validation. A public-name inventory alone does
 not complete this outcome. Establishing that contract before broader capability
 work exposes which assumptions belong to the vault and which belong to its MCP
 integration, reducing uncertainty for later OKF and other consumers.
+
+`stated` — "what we need for library docs is a minimal quick start and a
+thorough API reference. And that API reference should be generated from the
+sources" (1 January 2027). This narrows the paragraph above: there are no
+separate guide pages. `029` ships the quick start with the reference as it is;
+the complete, generated reference is [epic #3293][3293], a package of its own
+(`043`).
+
+`derived` — [Epic #3293][3293] follows `029`, because the supported list
+([#1436][1436]) decides what the reference has to cover. Nothing else waits for
+it. What to do with the hand-written explanations on today's reference pages,
+which are nowhere in the source, is open; refinement [#3294][3294] resolves it.
 
 ### Subsystems governed by an adopted north star
 
@@ -991,6 +1003,10 @@ is one higher, so that OKF v0.3 conformance takes `025` (§ Revisions).
   (major): [#1447][1447], [#2058][2058] and [#1446][1446].
 - **[042 okf-editorial-history](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/33)**
   (minor): [#1416][1416], [#1418][1418] and [#2381][2381].
+- **[043 library-reference](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/46)**:
+  epic [#3293][3293], refinement [#3294][3294] first. Documentation commits cut
+  no release on their own, so it ships with the release that follows it
+  (§ First-class library).
 
 `derived` — The OKF packages follow the order in which the contributed pull
 requests are built, not the candidate cuts of § Follow-up slices (§ Revisions,
@@ -2173,6 +2189,22 @@ order. One preparation step cannot go to `main` first: taking the server's
 configuration out of the library ([#3198][3198]) removes names that can be
 imported today, so it opens the integration branch.
 
+### 1 January 2027 — the library reference gets its own package
+
+`stated` — The owner decided what the library's documentation is (1 January
+2027, recorded on [#2021][2021]): a section of its own on the site, with a
+quick start and a reference generated from the source. On the reference: "We
+want a fully documented public interface via docstrings according to best
+practices", the backend interfaces included, and "it does sound like an
+additional milestone".
+
+`stated` — There is no guide for moving from 8.x: "I don't think there is
+actually an audience for it, because the library was never an official
+independent release" (1 January 2027, recorded on [#2021][2021]).
+
+`derived` — [#2021][2021] therefore delivers the section and the quick start,
+and `043 library-reference` holds the rest under [epic #3293][3293].
+
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859
 [1198]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/1198
@@ -2503,3 +2535,5 @@ imported today, so it opens the integration branch.
 [3194]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3194
 [3198]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3198
 [3199]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3199
+[3293]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3293
+[3294]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3294
