@@ -190,11 +190,12 @@ class VaultTransferSink:
             if kind == "download":
                 return await asyncio.to_thread(vault.reader.check_file, ref)
             ref = await asyncio.to_thread(vault.writer.check_target, ref, "ref")
+            protected = self._config.write_protect_existing and (
+                await asyncio.to_thread(_file_exists, vault, ref)
+            )
         except InvalidRequestError as exc:
             raise _refused(exc, _VAULT_PATH_HINT) from None
-        if self._config.write_protect_existing and await asyncio.to_thread(
-            _file_exists, vault, ref
-        ):
+        if protected:
             logger.info(
                 "transfer_upload_refused_protected ref=%s setting=%s",
                 ref,

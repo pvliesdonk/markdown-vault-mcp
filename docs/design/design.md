@@ -2603,7 +2603,7 @@ The `fetch` tool asks it before downloading and the transfer sink before
 issuing an upload link (#3199). `ReaderFacet.check_file` and `check_folder` are
 its counterparts for a read: they answer whether a file or folder is there, and
 the transfer sink asks them before issuing a download link (#2020). So no route
-outside the facets judges a path itself. Server upkeep (the
+outside the facets judges a client's path itself. Server upkeep (the
 OKF convention maintainer, migrations) calls the managers directly and is not
 subject to it.
 
@@ -7897,8 +7897,9 @@ spellings.
   extension at all — a file named `NOTE.MD` really does reach it.
 - *Resolution.* Some callers take the extension from the raw caller string
   (before the traversal guard), others from the resolved path (after), as the
-  checks made before a transfer link do. Symlinks make those differ, so nothing in `content_kind` resolves; each caller passes
-  the object whose extension it means.
+  checks made before a transfer link do. Symlinks make those differ, so nothing
+  in `content_kind` resolves; each caller passes the object whose extension it
+  means.
 
 `is_attachment()` is **not** the routing test: the tool layer routes on
 `not is_note(path)` alone, so a non-allowlisted file still reaches the
