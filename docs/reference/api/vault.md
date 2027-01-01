@@ -55,7 +55,7 @@ vault.close()
 
 ## A vault without a store
 
-Leave `git_strategy` out and the vault keeps no history. It builds its own store for that, the one a served vault has with `MARKDOWN_VAULT_MCP_VERSION_CONTROL=none`, and `close()` closes it. The store looks for no repository and runs no git command, even when the folder is inside one. Such a vault answers as that served vault does:
+Leave `git_strategy` out and the vault keeps no history. It builds its own store for that, the one `GitWriteSettings(version_control="none")` describes, and `close()` closes it. The store looks for no repository and runs no git command, even when the folder is inside one. Such a vault answers as follows:
 
 - `reader.get_history()` and `reader.get_diff()` check their arguments, then return nothing. A bad date, a bad revision, a path outside the vault, or both or neither of the diff bases raises `InvalidRequestError`.
 - `reader.read_revision()` checks its arguments, then raises `InvalidRequestError`, because there is no revision to read.

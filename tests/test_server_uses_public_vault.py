@@ -106,8 +106,6 @@ _LIBRARY = markdown_vault_core.__name__
 #: entry leaves when the server stops using it or the library supports it.
 NOT_YET_SUPPORTED = frozenset(
     [
-        "GitWriteSettings.engines",
-        "markdown_vault_core.git._engines.engine_builder",
         "markdown_vault_core.git.interfaces.VersionedStore",
         "markdown_vault_core.providers.EmbeddingProvider",
         "markdown_vault_core.summarizer.Summarizer",

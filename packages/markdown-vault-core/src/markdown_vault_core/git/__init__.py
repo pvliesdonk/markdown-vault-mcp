@@ -120,6 +120,7 @@ from markdown_vault_core.git.types import (
     PushOutcome,
     PushResult,
     RevisionQuery,
+    VersionControl,
 )
 
 __all__ = [
@@ -160,6 +161,7 @@ __all__ = [
     "SyncHealthTracker",
     "SyncTimeReporter",
     "Syncer",
+    "VersionControl",
     "VersionedStore",
     "Versioner",
 ]

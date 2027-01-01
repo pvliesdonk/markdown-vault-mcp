@@ -77,6 +77,7 @@ if TYPE_CHECKING:
         PushOutcome,
         PushResult,
         SyncHealth,
+        VersionControl,
     )
     from markdown_vault_core.indexing.head_reconciler import (
         ReconcileOutcome,
@@ -345,6 +346,7 @@ __all__ = [
     "VaultSettings",
     "VaultStats",
     "VaultUnavailableError",
+    "VersionControl",
     "VoyageProvider",
     "WriteCallback",
     "WriteOperation",
@@ -501,6 +503,7 @@ _DEFINED_IN = {
     "VaultSettings": "vault_settings",
     "VaultStats": "types",
     "VaultUnavailableError": "exceptions",
+    "VersionControl": "git",
     "VoyageProvider": "providers",
     "WriteCallback": "types",
     "WriteOperation": "types",

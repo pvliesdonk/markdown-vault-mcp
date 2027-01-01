@@ -16,8 +16,9 @@ a vault without history has an answer of its own, they ask the engine
 :meth:`~markdown_vault_core.git._engine.Engine.keeps_history`.  What still
 reads the missing root itself is listed in ``docs/design/design.md``.
 
-An operator setting names the builder (#2516): :func:`engine_builder` maps
-each value of ``MARKDOWN_VAULT_MCP_VERSION_CONTROL`` to one.
+A setting names the builder (#2516): :func:`engine_builder` maps each value of
+:attr:`GitWriteSettings.version_control
+<markdown_vault_core.GitWriteSettings>` to one.
 :data:`GIT_COMMAND_LINE` is the default, and :data:`NO_VERSION_CONTROL`
 keeps no history even for a folder inside a repository.
 :data:`GIT_COMMAND_LINE` is the only name outside
@@ -39,6 +40,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from markdown_vault_core.git._engine import Engine
+    from markdown_vault_core.git.types import VersionControl
 
 __all__ = [
     "GIT_COMMAND_LINE",
@@ -197,29 +199,24 @@ class NoVersionControl:
         return "none"
 
 
-#: The builder a vault has unless an operator setting selects another.
+#: The builder a vault has unless its settings select another.
 GIT_COMMAND_LINE: EngineBuilder = GitCommandLine()
 
-#: The builder of a vault whose operator turned version control off.
+#: The builder of a vault with version control off.
 NO_VERSION_CONTROL: EngineBuilder = NoVersionControl()
 
-#: Each value of ``MARKDOWN_VAULT_MCP_VERSION_CONTROL`` and the builder it
-#: names.  ``config_sections.git.VERSION_CONTROL_VALUES`` lists the same
-#: values for validation, which cannot import this package.
-_BUILDERS: dict[str, EngineBuilder] = {
+#: Each value of :data:`~markdown_vault_core.git.types.VersionControl` and the
+#: builder it names.
+_BUILDERS: dict[VersionControl, EngineBuilder] = {
     "git": GIT_COMMAND_LINE,
     "none": NO_VERSION_CONTROL,
 }
 
 
-def engine_builder(version_control: str) -> EngineBuilder:
+def engine_builder(version_control: VersionControl) -> EngineBuilder:
     """Return the builder the version-control setting's value names.
 
     Args:
-        version_control: A value of ``MARKDOWN_VAULT_MCP_VERSION_CONTROL``.
-
-    Raises:
-        KeyError: If no builder has that name; configuration validation
-            refuses such a value before this is asked.
+        version_control: The value; ``GitWriteSettings`` refuses any other.
     """
     return _BUILDERS[version_control]

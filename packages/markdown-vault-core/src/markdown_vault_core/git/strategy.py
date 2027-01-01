@@ -23,7 +23,7 @@ import re
 import subprocess
 import threading
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, get_args
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -52,7 +52,7 @@ if TYPE_CHECKING:
 
 from markdown_vault_core._clock import SYSTEM_CLOCK
 from markdown_vault_core._commit_scope import current_folder_move
-from markdown_vault_core.exceptions import NoHistoryError
+from markdown_vault_core.exceptions import ConfigurationError, NoHistoryError
 from markdown_vault_core.git import conflict, query
 from markdown_vault_core.git._engine import (
     EngineCommandError,
@@ -62,7 +62,7 @@ from markdown_vault_core.git._engine import (
     Signatory,
     UnrelatedHistory,
 )
-from markdown_vault_core.git._engines import GIT_COMMAND_LINE
+from markdown_vault_core.git._engines import GIT_COMMAND_LINE, engine_builder
 from markdown_vault_core.git._run import (
     cleanup_git_env,
     git_env,
@@ -101,6 +101,7 @@ from markdown_vault_core.git.types import (
     PullOutcome,
     PullResult,
     PushResult,
+    VersionControl,
 )
 
 logger = logging.getLogger(__name__)
@@ -248,6 +249,10 @@ class GitWriteSettings:
     ``clock``.
 
     Attributes:
+        version_control: What keeps the vault's history.  ``"git"`` is the
+            repository the vault's folder is in, if there is one.
+            ``"none"`` keeps no history and runs no git command, even for a
+            folder inside a repository.
         token: PAT for HTTPS push via ``GIT_ASKPASS``.  ``None`` uses SSH or
             pre-configured credentials.
         username: Username used with token auth (GitHub-compatible default).
@@ -266,15 +271,16 @@ class GitWriteSettings:
             pointers are resolved before the first write is committed.
             Requires ``git-lfs`` on ``PATH``; a failure is logged at ERROR
             and never propagated.
-        engines: What builds the vault's engine, in place before the store
-            asks its first question about the repository (#2516).  The
-            default runs the git command line;
-            :func:`~markdown_vault_core.git._engines.engine_builder` maps the
-            operator's version-control setting to one.
+        engines: An engine builder to use instead of the one
+            ``version_control`` names.
         clock: The clock the wait before another look at the working tree is
             measured on.
+
+    Raises:
+        ConfigurationError: If ``version_control`` is not one of its values.
     """
 
+    version_control: VersionControl = "git"
     token: str | None = field(default=None, repr=False)
     username: str = "x-access-token"
     repo_url: str | None = None
@@ -285,8 +291,17 @@ class GitWriteSettings:
     commit_name: str | None = None
     commit_email: str | None = None
     git_lfs: bool = True
-    engines: EngineBuilder = field(default=GIT_COMMAND_LINE, repr=False)
+    engines: EngineBuilder | None = field(default=None, repr=False)
     clock: Clock = field(default=SYSTEM_CLOCK, repr=False)
+
+    def __post_init__(self) -> None:
+        """Refuse a version control that does not exist."""
+        allowed = get_args(VersionControl)
+        if self.version_control not in allowed:
+            raise ConfigurationError(
+                f"version_control must be one of {', '.join(allowed)}; "
+                f"got {self.version_control!r}."
+            )
 
 
 class GitWriteStrategy:
@@ -390,7 +405,11 @@ class GitWriteStrategy:
             token=resolved.token,
             username=resolved.username,
             repo_url=resolved.repo_url,
-            engines=resolved.engines,
+            engines=(
+                engine_builder(resolved.version_control)
+                if resolved.engines is None
+                else resolved.engines
+            ),
         )
         # Sync health is tracked outside the strategy-wide lock (#1287): the
         # lock is held across a whole fetch + merge, and the MCP write path

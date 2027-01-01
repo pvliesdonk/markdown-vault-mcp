@@ -33,6 +33,7 @@ if TYPE_CHECKING:
         EmbeddingProviderSettings,
         EmbedInput,
         SummarizerSettings,
+        VersionControl,
         WriteCallback,
     )
     from markdown_vault_core.git.interfaces import VersionedStore
@@ -176,11 +177,12 @@ def _build_git_strategy(
     # Imported here rather than at module scope, to keep
     # `import markdown_vault_mcp.config` cheap.
     from markdown_vault_core import GitWriteSettings, GitWriteStrategy
-    from markdown_vault_core.git._engines import engine_builder
 
     git = config.git
     return GitWriteStrategy(
         settings=GitWriteSettings(
+            # GitConfig refused any other value when it was built.
+            version_control=cast("VersionControl", git.version_control),
             token=token,
             repo_url=repo_url,
             managed=managed,
@@ -191,7 +193,6 @@ def _build_git_strategy(
             commit_name=git.commit_name,
             commit_email=git.commit_email,
             git_lfs=git.lfs,
-            engines=engine_builder(git.version_control),
         ),
         repo_path=config.source_dir,
     )
