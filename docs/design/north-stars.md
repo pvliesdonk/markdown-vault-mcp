@@ -73,7 +73,7 @@ says how to write, revise or reopen a north star.
 
 ### The library and its public surfaces
 
-- **North star:** [library-north-star.md](library-north-star.md), adopted on 30 December 2026 by merging [#3187](https://github.com/pvliesdonk/markdown-vault-mcp/pull/3187), after spike [#2464](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2464) ([#2540](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2540)).
+- **North star:** [library-north-star.md](library-north-star.md), adopted on 30 December 2026 by merging [#3187](https://github.com/pvliesdonk/markdown-vault-mcp/pull/3187), after spike [#2464](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2464) ([#2540](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2540)). Rewritten as an end state, adopted by merging [#3301](https://github.com/pvliesdonk/markdown-vault-mcp/pull/3301) ([#3292](https://github.com/pvliesdonk/markdown-vault-mcp/issues/3292)).
 - **Under it:** epics [#1471](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1471) (the first-class library) and [#2011](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2011) (custom backends), and the roadmap's "First-class library" and "Hosted terminal discovery" sections.
 - **Governs these modules** in `src/markdown_vault_mcp/`: `vault.py`, the `facets/` package, `types.py`, `query_types.py`, `exceptions.py`, `cli.py` and the `_cli_*.py` modules.
 - **Governs the public surfaces anywhere else:**

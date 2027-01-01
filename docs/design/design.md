@@ -5047,10 +5047,12 @@ properties of the caller. `_subject.resolve_mcp_principal()` performs the single
 request-context read (`get_subject()` + `get_claims()`) and hands the result to
 `_identity.principal_from_claims()`, which classifies the caller and applies the
 claim keys registered at startup via `configure_identity_claims()`. The split
-follows the [library north star](library-north-star.md): `_identity.py` is
-library code and never imports the server or its framework, not even inside a
-function, and `tests/test_library_imports.py` checks that for every module the
-library reaches (#2018). The write tools bind the result on a
+follows from a rule of this design: library code never imports the server or
+its framework, not even inside a function, and `tests/test_library_imports.py`
+checks that for every module the library reaches (#2018). The rule serves the
+[library north star](library-north-star.md), a library that brings in neither
+the server nor MCP. `_identity.py` is library code.
+The write tools bind the result on a
 contextvar (`write_identity_scope()` in `_tools/writer.py`) around
 their `asyncio.to_thread` call, together with the OKF write intent whose
 actor derives from the **same** Principal. OKF uses the subject classification;
@@ -9916,8 +9918,11 @@ marked `small` or `medium` fails collection (#2796).
 ### Interfaces
 
 - The package's export surface is strict: it is guarded by
-  `tests/public_import_surface.txt`, and the
-  [library north star](library-north-star.md) says what belongs in it.
+  `tests/public_import_surface.txt`. A name belongs in it when the library
+  promises it to callers; being importable is not a promise (the
+  [library north star](library-north-star.md)). #1436 declares the list; until
+  it does, the definition of the public library interface in `AGENTS.md`
+  applies.
 - Internal units are tested too, including modules with a leading
   underscore. Each unit is tested through the interface it offers its
   callers, never through another unit's internals, and never by patching

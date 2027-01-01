@@ -209,10 +209,11 @@ version drops it, leaving shared protocol definitions ([#2015][2015]).
 
 `derived` — So the package splits into separate distributions in one repository:
 a library free of FastMCP, `markdown-vault-mcp` as the server, and a remote
-client, all at one version with exact pins. The
-[library north star](library-north-star.md) holds that destination. It needs
-release support for several distributions ([#3186][3186]), import independence
-(including [#2016][2016]) and a CLI whose local and remote paths are separate.
+client, all at one version with exact pins ([#2540][2540] records the names).
+This serves the end state in the [library north star](library-north-star.md).
+It needs release support for several distributions ([#3186][3186]), import
+independence (including [#2016][2016]) and a CLI whose local and remote paths
+are separate.
 [Refinement #1472][1472] turned that into features under
 [epic #1471][1471]; GitHub holds them and their dependencies.
 
@@ -2198,6 +2199,12 @@ five adopted north stars follow in the same stack ([#3292][3292]), each
 talked through with the owner before it is drafted. The documentation north
 star ([#2557][2557]) waits for the rules, so that it does not copy the old
 shape.
+
+`derived` — The rewritten library north star no longer states the library's
+name and package, the end of the old imports, the declared list, the pins
+between distributions or the MCP surface's rule, as the earlier entries say it
+does. [#2540][2540] records those decisions, and `AGENTS.md` holds the rule for
+the MCP surface.
 
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859

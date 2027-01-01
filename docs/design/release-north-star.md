@@ -5,7 +5,7 @@
 - **Relates to:**
   - release support for several distributions ([#3186](https://github.com/pvliesdonk/markdown-vault-mcp/issues/3186));
   - the inherited checks and generators ([#2273](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2273));
-  - the [library north star](library-north-star.md), which owns which distributions there are.
+  - the [library north star](library-north-star.md), which says what the library, the server and the client are each for.
 
 **A release is one reviewed pull request that publishes a set of distributions together, at one version.** The account holder's framing, 28 November 2026: "We are pretty happy with what it is now, but it is *purely* intended for an mcp server in various shapes. If we grow with a library, a cli, and maybe other options, the release system should accommodate." So this document keeps the model that was built and generalizes what it releases.
 
@@ -24,7 +24,7 @@ The set is written down once: the distributions, how they depend on each other, 
 ## What a release is
 
 - **The release is a pull request.** Someone starts it on purpose, and merging it is the decision to release. Merging a feature releases nothing.
-- **The version is computed inside that pull request,** from the conventional commits since the previous release, and reviewed there. An explicit version is the exception, never the default. A breaking change is judged by the promise of each surface, which the library north star states.
+- **The version is computed inside that pull request,** from the conventional commits since the previous release, and reviewed there. An explicit version is the exception, never the default. A breaking change is judged by the promise of each surface, as `AGENTS.md` defines it.
 - **The channel shows in the version.** Whether it is a release candidate or a stable release is visible in the reviewed change, and everything after the merge follows from it.
 - **A stable release has the source of its last candidate.** When a stable release follows a candidate, only release stamps and release notes may differ between the two. This is checked for the whole set. Any other change needs a new candidate.
 - **A tag is never moved or reused.** A refusal therefore comes before the tag exists.
@@ -92,5 +92,5 @@ The machinery serves this repository. It is general in the set it releases, not 
 
 ## Where other north stars meet this one
 
-- **The library and its public surfaces** owns which distributions there are, what each depends on, and what counts as breaking. This document owns how they are released together.
+- **The library and its public surfaces** says what the library, the server and the client are each for. Which distributions there are and what each depends on is recorded on [#2540](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2540) and [#1473](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1473), and `AGENTS.md` defines what counts as breaking. This document owns how they are released together.
 - **OKF, version control and storage** own what a release contains. None of them decides how it is released.
