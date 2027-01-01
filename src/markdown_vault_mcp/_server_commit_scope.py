@@ -25,7 +25,7 @@ class CommitScopeMiddleware(Middleware):
     tool does not wait for it, and records it on the failure path too: a tool
     that raises after writing still commits what it wrote. A tool that writes
     nothing leaves nothing to record
-    (:meth:`~markdown_vault_core.vault.Vault.group_writes`).
+    (:meth:`~markdown_vault_core.Vault.group_writes`).
     """
 
     async def on_call_tool(

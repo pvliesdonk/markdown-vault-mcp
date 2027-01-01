@@ -256,7 +256,7 @@ def read_payload(
         revision: Optional historical note revision.
         include_content: ``False`` returns only the whole file's path, size,
             mtime and etag, with no read cap, through
-            :meth:`~markdown_vault_core.facets.reader.ReaderFacet.read_etag`.
+            :meth:`~markdown_vault_core.ReaderFacet.read_etag`.
 
     Returns:
         Native structured payload, with live whole-note OKF sources when active.

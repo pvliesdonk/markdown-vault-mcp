@@ -243,7 +243,7 @@ def _build_vault(
             so a read never bootstraps or synchronizes the server's checkout.
 
     Returns:
-        The constructed :class:`~markdown_vault_core.vault.Vault` (index not
+        The constructed :class:`~markdown_vault_core.Vault` (index not
         built) with the collaborators built for it; call ``close()`` on the
         pair when done.
     """

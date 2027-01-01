@@ -125,7 +125,7 @@ def _bundle_scope(ref: str) -> str | None:
 class VaultTransferSink:
     """:class:`TransferSink` + validator backed by the vault.
 
-    The live :class:`~markdown_vault_core.vault.Vault` is resolved per request
+    The live :class:`~markdown_vault_core.Vault` is resolved per request
     (it is created by the server lifespan), so a single sink instance can be
     wired at server-build time. The opaque ``sink_handle`` is simply the
     vault-relative path; :meth:`read` / :meth:`write` re-derive note-vs-attachment

@@ -2,7 +2,7 @@
 
 The template-owned ``_server_deps`` scaffold constructs a domain :class:`Service`
 (``start``/``stop``) and yields it to the request context. MVM's ``Service`` builds
-the :class:`~markdown_vault_core.vault.Vault`, submits the boot index/reindex/embeddings
+the :class:`~markdown_vault_core.Vault`, submits the boot index/reindex/embeddings
 jobs, and runs the file watcher — the lifecycle that used to live inline in
 ``_server_deps.make_vault_lifespan`` (#902, epic #898). ``get_vault`` / ``get_config``
 resolve the running service's vault/config for ``Depends``-injected handlers, and the
@@ -96,7 +96,7 @@ def set_vault_singleton(vault: Vault | None, *, unavailable: str | None = None) 
         vault: The live :class:`Vault`, or ``None`` to clear.
         unavailable: With ``vault=None``, why the lifespan built no vault;
             :func:`get_vault_singleton` then raises
-            :class:`~markdown_vault_core.exceptions.ConfigurationError` with it
+            :class:`~markdown_vault_core.ConfigurationError` with it
             instead of the not-started ``RuntimeError``.
     """
     global _vault_singleton, _vault_unavailable

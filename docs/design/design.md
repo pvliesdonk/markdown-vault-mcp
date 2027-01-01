@@ -4576,8 +4576,9 @@ What stays off the list:
 
 - the backend protocols, and types that only those protocols exchange, such as
   `ParsedNote` (#2011). `EmbeddingProvider` and `Summarizer` are on the list as
-  names only, with no member promised, because `get_embedding_provider` and
-  `get_summarizer` return them and a typed caller has to name what it holds
+  names only: that each is a class is recorded, and no member is promised. They
+  are there because `get_embedding_provider` and `get_summarizer` return them
+  and a typed caller has to name what it holds
   (the account holder, 1 January 2027, on #2020). `ONLY_MEMBERS` in
   `tests/fixtures/library_surface.py` records it;
 - the members that hand out or take an internal object, such as
