@@ -21,8 +21,6 @@ from fastmcp.dependencies import CurrentContext
 from fastmcp.server.context import Context
 
 from markdown_vault_core import ConfigurationError, StoreBusyError, Vault
-from markdown_vault_core._path_policy import closed_patterns
-from markdown_vault_core.utils.fs import ClosedPattern
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections._assembly import (
     source_dir_problem,
@@ -439,13 +437,7 @@ class Service:
                 config.source_dir,
                 _on_file_change,
                 debounce_s=config.sync.file_watcher_debounce_s,
-                # The index's own exclusion, so the watcher ignores what the
-                # index leaves out; what the server does not serve is not
-                # watched (#2602).
-                exclude_patterns=[
-                    *(vault.exclude_patterns or []),
-                    *map(ClosedPattern, closed_patterns(settings.no_access_patterns)),
-                ],
+                leaves_out=vault.index.leaves_out_folder,
                 root_floor=config.sync.file_watcher_root_floor,
                 internal_dirs=internal_dirs,
             )

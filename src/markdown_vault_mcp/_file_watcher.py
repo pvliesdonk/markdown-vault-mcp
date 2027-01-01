@@ -24,13 +24,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from markdown_vault_core._path_policy import closed_patterns
-from markdown_vault_core.utils.fs import (
-    ClosedPattern,
-    _dir_prune_rules,
-    _should_prune_dir,
-    closed_by,
-)
 from markdown_vault_mcp._debounce import Debouncer
 
 if TYPE_CHECKING:
@@ -221,36 +214,6 @@ def _contains_internal_dir(child: Path, internal_dirs: frozenset[Path]) -> bool:
     )
 
 
-def _is_closed_root(
-    child: Path, source_dir: Path, exclude_patterns: Sequence[str] | None
-) -> bool:
-    """Whether a top-level *child* is a folder the server does not serve (#2602).
-
-    Judged by the :class:`~markdown_vault_core.utils.fs.ClosedPattern` entries
-    among *exclude_patterns*, or by the default closed patterns (every dot
-    path, always ``.git``) when there are none, at the child's name and at
-    its resolved location inside the vault, so a plain-named link into a
-    closed folder is not watched either.
-
-    Args:
-        child: An immediate child directory of *source_dir*.
-        source_dir: The resolved vault root.
-        exclude_patterns: The watcher's exclude patterns.
-
-    Returns:
-        ``True`` when the child, or where it leads, is not served.
-    """
-    closed = [p for p in exclude_patterns or () if isinstance(p, ClosedPattern)]
-    if not closed:
-        closed = [ClosedPattern(p) for p in closed_patterns()]
-    if closed_by(child.name, closed):
-        return True
-    resolved = _resolve_or_original(child)
-    if not resolved.is_relative_to(source_dir):
-        return False
-    return closed_by(resolved.relative_to(source_dir).as_posix(), closed)
-
-
 def _resolve_or_original(path: Path) -> Path:
     """Resolve *path* to its realpath, falling back to *path* on ``OSError`` /
     ``RuntimeError``.
@@ -287,18 +250,17 @@ def _resolve_or_original(path: Path) -> Path:
 
 def _derive_watch_roots(
     source_dir: Path,
-    exclude_patterns: Sequence[str] | None,
+    leaves_out: Callable[[str], bool] | None,
     *,
     root_floor: bool = True,
     internal_dirs: Sequence[Path] = (),
 ) -> list[_WatchRoot]:
     """Compute the set of watch roots to schedule for *source_dir*.
 
-    Each immediate child directory of ``source_dir`` that the exclude patterns
-    do not fully prune becomes a recursive watch root. A folder the server
-    does not serve (by default a dot folder), or a plain-named link into one,
-    never does, since it is not indexed (#2602): see :func:`_is_closed_root`.
-    A dot folder the operator serves, such as ``.claude/``, is watched (#828). A
+    Each immediate child directory of ``source_dir`` that *leaves_out* does not
+    name becomes a recursive watch root. The index leaves out a folder that is
+    excluded as a whole, one the server does not serve (by default a dot
+    folder) and a plain-named link into one (#2602). A dot folder the operator serves, such as ``.claude/``, is watched (#828). A
     child that is, or contains, one of ``internal_dirs`` (the
     vault's own state / index / embeddings dir or ``.git``) is skipped so the
     watcher does not observe the writes ``reindex`` makes into them, which would
@@ -327,17 +289,13 @@ def _derive_watch_roots(
     dropped. Scheduling and filtering on the resolved root keeps the two in
     agreement on every platform: inotify and ReadDirectoryChangesW deliver
     events prefixed with the path as scheduled, which is then the resolved
-    path too. Prune rules still match the child's name *inside* ``source_dir``
-    (the vault-visible name), not its resolved target's basename.
-
-    Reuses :func:`~markdown_vault_core.utils.fs._dir_prune_rules` and
-    :func:`~markdown_vault_core.utils.fs._should_prune_dir` as the single source
-    of truth for prune rules, matching ``iter_markdown_files``.
+    path too. *leaves_out* is asked about the child's name *inside*
+    ``source_dir`` (the vault-visible name), not its resolved target's basename.
 
     Args:
         source_dir: Root directory of the vault.
-        exclude_patterns: Exclude glob patterns; used only to derive directory
-            prune rules. ``None`` or empty prunes nothing.
+        leaves_out: Whether the index leaves out everything below a top-level
+            folder, asked by its name. ``None`` leaves out nothing.
         root_floor: Whether to append the non-recursive ``source_dir`` floor
             watch. ``False`` omits it on every path, including the fallback.
         internal_dirs: Vault-internal directories (state / index / embeddings
@@ -352,7 +310,6 @@ def _derive_watch_roots(
         ``source_dir`` root when ``root_floor`` is True, or ``[]`` when it is
         False.
     """
-    anchored, anydepth = _dir_prune_rules(exclude_patterns or ())
     protected = frozenset(_resolve_internal_dirs(internal_dirs))
     source_dir = _resolve_or_original(source_dir)
     roots: list[_WatchRoot] = []
@@ -375,9 +332,7 @@ def _derive_watch_roots(
         # watched, and the indexing walk logs it as unreadable (#835, #1625).
         if not child.is_dir():
             continue
-        if _is_closed_root(child, source_dir, exclude_patterns):
-            continue  # not served, so not indexed and not watched (#2602)
-        if _should_prune_dir(child.name, anchored, anydepth):
+        if leaves_out is not None and leaves_out(child.name):
             continue
         if _contains_internal_dir(child, protected):
             continue
@@ -464,8 +419,8 @@ class VaultFileWatcher:
     The vault's own internal write dirs (state / index / embeddings dir and
     ``.git``, passed as ``internal_dirs``) are never watched, so git operations
     and the state-file write ``reindex`` makes on every run do not trigger a
-    self-feedback reindex loop.  A folder the server does not serve, by
-    default every dot folder, is not watched either (#2602).
+    self-feedback reindex loop.  A folder the index leaves out, such as one the
+    server does not serve, is not watched either (#2602).
 
     The debounce is a :class:`~markdown_vault_mcp._debounce.Debouncer`
     (#2890): once ``stop()`` has begun, watchdog events delivered during it
@@ -479,9 +434,9 @@ class VaultFileWatcher:
         on_change: Zero-argument callable invoked after the debounce window.
         debounce_s: Seconds of quiet after the last event before calling
             *on_change*.  Default 2 seconds.
-        exclude_patterns: Exclude glob patterns used to skip scheduling watches
-            on fully-excluded top-level directories.  ``None`` watches every
-            top-level directory recursively.
+        leaves_out: Whether the index leaves out everything below a top-level
+            folder, asked by its name; such a folder is not watched.  ``None``
+            watches every top-level directory recursively.
         root_floor: Whether to schedule the non-recursive ``source_dir`` floor
             watch (default ``True``).  ``False`` omits it, so no watch is rooted
             at ``source_dir`` and root-level files rely on scans (see
@@ -497,13 +452,13 @@ class VaultFileWatcher:
         source_dir: Path,
         on_change: Callable[[], None],
         debounce_s: float = 2.0,
-        exclude_patterns: Sequence[str] | None = None,
+        leaves_out: Callable[[str], bool] | None = None,
         root_floor: bool = True,
         internal_dirs: Sequence[Path] = (),
     ) -> None:
         self._source_dir = source_dir
         self._debounce_s = debounce_s
-        self._exclude_patterns = exclude_patterns
+        self._leaves_out = leaves_out
         self._root_floor = root_floor
         self._internal_dirs = tuple(internal_dirs)
         self._observer: Any = None
@@ -529,7 +484,7 @@ class VaultFileWatcher:
 
         roots = _derive_watch_roots(
             self._source_dir,
-            self._exclude_patterns,
+            self._leaves_out,
             root_floor=self._root_floor,
             internal_dirs=self._internal_dirs,
         )

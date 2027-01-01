@@ -69,6 +69,12 @@ def test_the_index_manager_answers_for_the_index_contents(method: str) -> None:
     assert getattr(facet, method)() is getattr(index, method).return_value
 
 
+def test_the_index_manager_says_which_folder_is_left_out() -> None:
+    facet, _coordinator, index = _facet()
+    assert facet.leaves_out_folder("drafts") is index.leaves_out_folder.return_value
+    index.leaves_out_folder.assert_called_once_with("drafts")
+
+
 def test_the_status_joins_the_build_state_and_the_skipped_files() -> None:
     facet, coordinator, index = _facet()
     coordinator.get_index_status.return_value = {"status": "queryable"}

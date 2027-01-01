@@ -221,6 +221,20 @@ paths.
 Index build / reindex / embeddings (sync + async), readiness, and writer
 status.
 
+The vault doesn't watch its files. A program that does can skip the folders the
+index leaves out, where a change makes no difference to what the vault finds:
+
+```python { .fragment }
+watched = [
+    folder
+    for folder in vault.source_dir.iterdir()
+    if folder.is_dir() and not vault.index.leaves_out_folder(folder.name)
+]
+```
+
+After a change, call `vault.index.reindex()`. It writes the index files, so don't
+watch a folder that holds those.
+
 <!-- vale off -->
 ::: markdown_vault_core.IndexFacet
 <!-- vale on -->

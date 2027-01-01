@@ -19,7 +19,11 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from markdown_vault_core._clock import SYSTEM_CLOCK
-from markdown_vault_core._path_policy import is_canonical_vault_path, real_vault_path
+from markdown_vault_core._path_policy import (
+    canonical_vault_path,
+    is_canonical_vault_path,
+    real_vault_path,
+)
 from markdown_vault_core.embed_text import EmbedTextBuilder
 from markdown_vault_core.fts_index import (
     INDEX_SEMANTICS_VERSION,
@@ -55,6 +59,8 @@ from markdown_vault_core.utils import (
     is_path_excluded,
 )
 from markdown_vault_core.utils.fs import (
+    _dir_prune_rules,
+    _should_prune_dir,
     closed_by,
     could_be_regular_file,
     is_regular_file,
@@ -273,6 +279,32 @@ class IndexManager:
             ``self._exclude_patterns``.
         """
         return is_path_excluded(path, self._exclude_patterns)
+
+    def leaves_out_folder(self, folder: str) -> bool:
+        """Whether the index leaves out everything below *folder*.
+
+        A folder the vault does not serve, or a link into one, is left out by
+        its name or its real location. An exclude pattern is matched against
+        the folder's own name only, as the walk matches it.
+
+        Args:
+            folder: Vault-relative folder; it does not have to exist.
+
+        Returns:
+            ``True`` when no note below *folder* is indexed. ``False`` for the
+            vault root, and for a folder whose notes are left out by patterns
+            of another shape than ``folder/**`` and ``**/name/**``.
+
+        Raises:
+            InvalidRequestError: If *folder* has a ``..`` segment.
+        """
+        folder = canonical_vault_path(folder).strip("/")
+        excluded = self._exclude_patterns or []
+        return (
+            closed_by(folder, excluded)
+            or self._closed_by_location(folder)
+            or _should_prune_dir(folder, *_dir_prune_rules(excluded))
+        )
 
     def _is_vector_excluded(self, path: str) -> bool:
         """Whether a path's vectors go once it has no keyword rows.

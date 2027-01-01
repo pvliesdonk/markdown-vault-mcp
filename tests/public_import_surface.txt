@@ -203,6 +203,7 @@ IndexFacet.embeddings_status() -> dict[str, Any]
 IndexFacet.get_index_status() -> dict[str, Any]
 IndexFacet.is_drained() -> bool
 IndexFacet.is_queryable() -> bool
+IndexFacet.leaves_out_folder(folder: str) -> bool
 IndexFacet.reindex() -> ReindexResult
 IndexFacet.reindex_async() -> Future[ReindexResult]
 IndexFacet.should_use_background_build() -> bool

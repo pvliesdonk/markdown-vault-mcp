@@ -14,8 +14,12 @@ from unittest.mock import MagicMock
 import pytest
 
 from markdown_vault_core import scanner as scanner_module
+from markdown_vault_core._path_policy import closed_patterns
 from markdown_vault_core.embed_text import EmbedTextBuilder
-from markdown_vault_core.exceptions import EmbeddingsNotPublishedError
+from markdown_vault_core.exceptions import (
+    EmbeddingsNotPublishedError,
+    InvalidRequestError,
+)
 from markdown_vault_core.fts_index import (
     INDEX_SEMANTICS_VERSION,
     ChunkingMeta,
@@ -26,6 +30,7 @@ from markdown_vault_core.scanner import HeadingChunker
 from markdown_vault_core.stores.numpy_sidecar import NumpySidecarBackend
 from markdown_vault_core.tracker import ChangeTracker
 from markdown_vault_core.types import EmbeddingIdentity
+from markdown_vault_core.utils.fs import ClosedPattern
 from tests.fixtures.clock import FakeClock
 from tests.fixtures.embedding_provider import CountingProvider
 from tests.fixtures.index_manager import make_index_manager
@@ -811,3 +816,62 @@ def test_a_build_records_the_settings_it_derived_the_rows_from(
     )
     mgr.build_index()
     assert fts.get_chunking_meta() == mgr.chunking_meta
+
+
+def _closed(*no_access: str) -> list[str]:
+    """The patterns the vault adds for what it does not serve."""
+    return [ClosedPattern(p) for p in closed_patterns(no_access or None)]
+
+
+@pytest.mark.medium  # looks up where the folder really lies
+@pytest.mark.parametrize(
+    ("patterns", "folder", "left_out"),
+    [
+        pytest.param(None, "notes", False, id="nothing-excluded"),
+        pytest.param(["go/**"], "go", True, id="excluded-as-a-whole"),
+        pytest.param(["go/**"], "/go/src/", True, id="below-an-excluded-one"),
+        pytest.param(["go/**"], "google", False, id="a-longer-name"),
+        pytest.param(["go/**"], "", False, id="the-root"),
+        pytest.param(["go/*.md"], "go", False, id="only-some-files"),
+        # `**/x/**` needs a folder above x, so a top-level x is indexed.
+        pytest.param(["**/node_modules/**"], "node_modules", False, id="top-level"),
+        pytest.param(["**/node_modules/**"], "a/node_modules", True, id="any-depth"),
+        pytest.param(_closed(), ".claude", True, id="a-dot-folder"),
+        pytest.param(_closed("Private/**"), ".claude", False, id="an-open-one"),
+        pytest.param(_closed("Private/**"), "PRIVATE", True, id="in-any-case"),
+        pytest.param(_closed("Private/**"), ".GIT", True, id="always-git"),
+    ],
+)
+def test_a_folder_is_left_out_as_a_whole(
+    tmp_path: Path, patterns: list[str] | None, folder: str, left_out: bool
+) -> None:
+    mgr, fts, _ = make_index_manager(tmp_path, tmp_path, exclude_patterns=patterns)
+    assert mgr.leaves_out_folder(folder) is left_out
+    fts.close()
+
+
+@pytest.mark.medium
+def test_a_linked_folder_is_left_out_by_where_it_leads(tmp_path: Path) -> None:
+    """A link into a closed folder is; one into an excluded folder is not."""
+    vault = tmp_path / "vault"
+    for name in (".claude", "go"):
+        (vault / name).mkdir(parents=True)
+    (tmp_path / ".outside").mkdir()
+    (vault / "closed").symlink_to(vault / ".claude", target_is_directory=True)
+    (vault / "excluded").symlink_to(vault / "go", target_is_directory=True)
+    (vault / "outside").symlink_to(tmp_path / ".outside", target_is_directory=True)
+    (vault / "loop").symlink_to(vault / "loop")
+    mgr, fts, _ = make_index_manager(
+        vault, tmp_path, exclude_patterns=["go/**", *_closed()]
+    )
+    links = ("closed", "excluded", "outside", "loop")
+    assert [name for name in links if mgr.leaves_out_folder(name)] == ["closed"]
+    fts.close()
+
+
+@pytest.mark.medium
+def test_a_folder_outside_the_vault_is_refused(tmp_path: Path) -> None:
+    mgr, fts, _ = make_index_manager(tmp_path, tmp_path)
+    with pytest.raises(InvalidRequestError, match=r"'\.\.' segment"):
+        mgr.leaves_out_folder("../notes")
+    fts.close()
