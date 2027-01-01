@@ -1063,8 +1063,25 @@ class TestParseFrontmatter:
                 "---\na: !!timestamp b\n---\n",
                 "a value does not fit its type tag, such as a !!timestamp that is no date",
             ),
+            (
+                "---\na: !!float ''\n---\n",
+                "a value does not fit its type tag, such as a !!timestamp that is no date",
+            ),
+            (
+                '{\n"a": ' + "[" * 100_000 + "]" * 100_000 + "\n}\n",
+                "the block is nested too deeply",
+            ),
         ],
-        ids=["mark", "context", "same line", "no mark", "json", "timestamp"],
+        ids=[
+            "mark",
+            "context",
+            "same line",
+            "no mark",
+            "json",
+            "timestamp",
+            "empty float",
+            "deep json",
+        ],
     )
     def test_the_reason_is_one_line_that_says_where(
         self, block: str, reason: str
