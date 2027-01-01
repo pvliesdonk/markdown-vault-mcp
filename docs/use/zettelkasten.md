@@ -116,19 +116,6 @@ markdown-vault-mcp serve &
 # Then in Claude, call: create_from_template(template_name='fleeting')
 ```
 
-Or programmatically:
-
-```python { .fragment }
-from markdown_vault_core import Vault
-
-vault = Vault(source_dir="/path/to/vault")
-vault.writer.write(
-    "Inbox/quick-idea.md",
-    content="Distributed systems are hard.",
-    frontmatter={"type": "fleeting", "tags": ["systems"]}
-)
-```
-
 **Goals for this stage:**
 - Capture the idea without judgment
 - Don't polish or structure

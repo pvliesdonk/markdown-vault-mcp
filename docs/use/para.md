@@ -251,19 +251,6 @@ Capture doesn't have to be something you type. If your MCP client exposes chat-h
 Use the create_from_template prompt with template_name="inbox"
 ```
 
-**Programmatically (scripting escape hatch):**
-
-```python { .fragment }
-from markdown_vault_core import Vault
-
-vault = Vault(source_dir="/path/to/vault")
-vault.writer.write(
-    "0-Inbox/migrate-postgres.md",
-    content="We should look into migrating to Postgres 16.",
-    frontmatter={"tags": [], "created": "2026-04-19"},
-)
-```
-
 **Goals for this stage:**
 
 - Capture without deciding type or folder
@@ -359,31 +346,6 @@ The prompt presents all findings before asking for any action. It never archives
 Archiving is a two-step operation: flip the `status` to `archived` (and set `archived_at`), then move the file to `4-Archive/`. The order matters. The `status` field is what matters for queries; the folder is for browsing.
 
 The easiest path is to use `para-weekly-review` Step 7, which handles the full lifecycle (surface candidates, flip status, move) with user confirmation. You can also invoke archiving ad-hoc outside the review cadence: "Claude, list everything with `status=completed` in `1-Projects/` and archive them." Claude runs `list_documents(folder='1-Projects')`, filters client-side on the frontmatter, and proposes each move for your confirmation (or batch confirmation if you prefer).
-
-For scripting outside the prompt:
-
-```python { .fragment }
-from datetime import date
-from markdown_vault_core import Vault
-
-vault = Vault(source_dir="/path/to/vault")
-
-today = date.today().isoformat()
-
-# Flip status and add archived_at. One targeted replacement each.
-vault.writer.edit(
-    "1-Projects/ship-v2.md",
-    old_text="status: active",
-    new_text=f"status: archived\narchived_at: {today}",
-)
-
-# Move to the archive folder, preserving backlinks.
-vault.writer.rename(
-    "1-Projects/ship-v2.md",
-    "4-Archive/ship-v2.md",
-    update_links=True,
-)
-```
 
 After this sequence, `search(filters={"type": "project", "status": "archived"})` surfaces the note, and `search(filters={"type": "project", "status": "active"})` excludes it, regardless of what folder it physically lives in.
 

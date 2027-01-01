@@ -238,21 +238,6 @@ A vault whose store exchanges revisions with a remote does so on request too:
 - `synchronizes` says whether the vault pulls or pushes at all. `last_synchronized` is the UTC time when it last held everything its other copies had published, or `None` until it has synchronized since it was opened. The time stands still while the remote cannot be reached.
 - `current_revision()` returns `None` when nothing is recorded yet and when the revision cannot be read. Pass `strict=True` to get the error in the second case.
 
-## Migrating from 4.x
-
-The 31 configuration keywords on `Vault` have been removed. Move each value to the same-named field on `VaultSettings`. Replace `Vault(source_dir=root, read_only=False, index_path=index)` with:
-
-```python { .fragment }
-vault = Vault(
-    source_dir=root,
-    settings=VaultSettings(read_only=False, index_path=index),
-)
-```
-
-Old keywords now raise `TypeError`, including when their values match the defaults or when `settings` is also supplied. `source_dir` and the five collaborator keywords remain on `Vault`.
-
-Omitting `settings` (or passing `None`) uses `VaultSettings()`. Library defaults are unchanged: read-only, no chunk overlap, and no overwrite protection once writes are enabled. Server configuration continues to use its own defaults through [configuration assembly](config.md).
-
 ## Build completion
 
 Synchronous, asynchronous, and legacy background builds use one build lifecycle. The Future from `vault.index.build_index_async()` completes after the scan, completion-marker write, and readiness update. Marker-write failures raise through this Future. Pending builds can be cancelled; running builds finish normally. The legacy `start_background_build_index()` method schedules work once on the same writer.

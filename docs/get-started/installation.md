@@ -123,7 +123,7 @@ A Python program that works with a vault itself needs no server. It installs the
 pip install "markdown-vault-core"
 ```
 
-The plain package indexes, searches by keyword, reads, writes and commits to git. Its extras `embeddings`, `embeddings-api`, `summarize`, `postgres` and `all` add what the extras of the same name add to the server; `all` leaves out the file watcher, which belongs to the server. Start with [Vault](../reference/api/vault.md); a program written for 8.x starts with [Moving from 8.x](../reference/api/moving-from-8.md).
+The plain package indexes, searches by keyword, reads, writes and commits to git. Its extras `embeddings`, `embeddings-api`, `summarize`, `postgres` and `all` add what the extras of the same name add to the server; `all` leaves out the file watcher, which belongs to the server. The library and the server are released together at one version, and the server requires the library at exactly its own version. Upgrade the library with `pip install --upgrade "markdown-vault-core"`. Start with [Vault](../reference/api/vault.md).
 
 ### Goose Desktop: local vault
 
