@@ -120,9 +120,7 @@ async def test_a_tool_without_a_description_gets_no_note_limit() -> None:
 def backend(monkeypatch: pytest.MonkeyPatch) -> Mock:
     """The model behind a whole server, which takes none from outside."""
     stub = stub_summarizer("LATE")
-    monkeypatch.setattr(
-        "markdown_vault_core.summarizer.get_summarizer", lambda _config: stub
-    )
+    monkeypatch.setattr("markdown_vault_core.get_summarizer", lambda _config: stub)
     return stub
 
 

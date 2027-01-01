@@ -8,8 +8,8 @@ from typing import Annotated, Any, TypeVar
 
 from fastmcp.tools import ToolResult
 
+from markdown_vault_core import Vault
 from markdown_vault_core.okf import derive_annotation, is_bundle_member_path
-from markdown_vault_core.vault import Vault
 
 logger = logging.getLogger(__name__)
 

@@ -20,10 +20,9 @@ from typing import TYPE_CHECKING
 from fastmcp.dependencies import CurrentContext
 from fastmcp.server.context import Context
 
+from markdown_vault_core import ConfigurationError, StoreBusyError, Vault
 from markdown_vault_core._path_policy import closed_patterns
-from markdown_vault_core.exceptions import ConfigurationError, StoreBusyError
 from markdown_vault_core.utils.fs import ClosedPattern
-from markdown_vault_core.vault import Vault
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections._assembly import (
     source_dir_problem,
@@ -32,7 +31,7 @@ from markdown_vault_mcp.config_sections._assembly import (
 )
 
 if TYPE_CHECKING:
-    from markdown_vault_core.vault_settings import VaultSettings
+    from markdown_vault_core import VaultSettings
     from markdown_vault_mcp._file_watcher import VaultFileWatcher
     from markdown_vault_mcp.config_sections._assembly import VaultInstances
 
@@ -386,7 +385,7 @@ class Service:
         config = self._config
         # File watcher — only when git pull and webhook are both inactive so the
         # watcher and git checkout don't race to trigger reindex (#558).
-        from markdown_vault_core.exceptions import IndexUnavailableError
+        from markdown_vault_core import IndexUnavailableError
         from markdown_vault_mcp._file_watcher import (
             VaultFileWatcher,
             should_start_file_watcher,

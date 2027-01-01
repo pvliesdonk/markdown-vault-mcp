@@ -9027,6 +9027,10 @@ with nothing recorded and for a revision that cannot be read; `sync_now` passes
 repository as an empty one. `tests/test_server_uses_public_vault.py` fails when
 server code reads a private attribute of the vault. It knows a vault by the
 name of the variable, so one bound to another name escapes it.
+The same test fails when the server imports anything from the library but a
+supported name, taken from `markdown_vault_core` itself, or uses a member the
+library does not support (#2020). Its `NOT_YET_SUPPORTED` list holds what the
+server still uses; entries only leave it.
 
 For private repos, HTTPS token auth uses:
 

@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any
 from fastmcp.exceptions import ToolError
 from mcp.types import Icon, ToolAnnotations
 
-from markdown_vault_core.exceptions import ConfigurationError
+from markdown_vault_core import ConfigurationError
 from markdown_vault_mcp._instructions_builder import InstructionRole, instructions_for
 from markdown_vault_mcp._tool_boundary import tool_boundary
 from markdown_vault_mcp._transfer_routes import make_transfer_handler

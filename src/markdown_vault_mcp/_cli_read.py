@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from markdown_vault_mcp._cli_remote import RemoteReply, run_read
 
 if TYPE_CHECKING:
-    from markdown_vault_core.vault import Vault
+    from markdown_vault_core import Vault
     from markdown_vault_mcp.cli import _BuiltVault
     from markdown_vault_mcp.config import ProjectConfig
 
@@ -105,8 +105,7 @@ def _build_reader_vault(
     from dataclasses import replace
     from pathlib import Path
 
-    from markdown_vault_core.exceptions import ConfigurationError
-    from markdown_vault_core.vault import Vault
+    from markdown_vault_core import ConfigurationError, Vault
     from markdown_vault_mcp.cli import _BuiltVault, _vectors_kept
     from markdown_vault_mcp.config_sections._assembly import (
         source_dir_problem,
@@ -206,8 +205,8 @@ def _plain(value: Any) -> Any:
 
 
 def _path_payload(vault: Vault, arguments: dict[str, Any]) -> dict[str, Any]:
+    from markdown_vault_core import PathQuery
     from markdown_vault_core.okf import derive_annotation
-    from markdown_vault_core.query_types import PathQuery
     from markdown_vault_mcp._read_payloads import ReadPayloadError, annotate_hits
 
     try:
@@ -269,7 +268,7 @@ def read_payload(
     """
     from dataclasses import asdict
 
-    from markdown_vault_core.exceptions import DocumentNotFoundError
+    from markdown_vault_core import DocumentNotFoundError
     from markdown_vault_core.okf import derive_annotation, is_bundle_member_path
     from markdown_vault_core.utils import is_note
 
@@ -299,7 +298,7 @@ def _etag_payload(
     """Return a whole file's etag without its body, refusing a partial read."""
     from dataclasses import asdict
 
-    from markdown_vault_core.exceptions import InvalidRequestError
+    from markdown_vault_core import InvalidRequestError
 
     if revision is not None:
         raise InvalidRequestError(
@@ -321,7 +320,7 @@ def _etag_payload(
 def _attachment_payload(vault: Vault, path: str, cap_mb: float) -> dict[str, Any]:
     from dataclasses import asdict
 
-    from markdown_vault_core.exceptions import InvalidRequestError
+    from markdown_vault_core import InvalidRequestError
 
     if cap_mb > 0:
         size = vault.reader.attachment_size(path)

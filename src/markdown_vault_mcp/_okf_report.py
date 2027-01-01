@@ -11,8 +11,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from markdown_vault_core import Vault
     from markdown_vault_core.okf import OkfState
-    from markdown_vault_core.vault import Vault
     from markdown_vault_mcp.config import ProjectConfig
 
 

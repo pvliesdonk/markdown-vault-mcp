@@ -222,12 +222,8 @@ def test_a_stored_index_is_read_without_a_model_and_left_as_it_is(
     }.items():
         monkeypatch.setenv(f"MARKDOWN_VAULT_MCP_{name}", str(value))
     with (
-        patch(
-            "markdown_vault_core.providers.get_embedding_provider", autospec=True
-        ) as get_model,
-        patch(
-            "markdown_vault_core.summarizer.get_summarizer", autospec=True
-        ) as get_summarizer,
+        patch("markdown_vault_core.get_embedding_provider", autospec=True) as get_model,
+        patch("markdown_vault_core.get_summarizer", autospec=True) as get_summarizer,
         patch.object(IndexFacet, "build_index", autospec=True) as build,
     ):
         result = CliRunner().invoke(

@@ -5,8 +5,8 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
+from markdown_vault_core import ConfigurationError
 from markdown_vault_core.embed_text import check_embed_input
-from markdown_vault_core.exceptions import ConfigurationError
 from markdown_vault_mcp._env import parse_bool
 
 logger = logging.getLogger(__name__)

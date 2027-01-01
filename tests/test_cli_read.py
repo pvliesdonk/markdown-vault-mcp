@@ -369,7 +369,7 @@ class TestTheIndex:
     ) -> None:
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER", "fastembed")
         with patch(
-            "markdown_vault_core.providers.get_embedding_provider", autospec=True
+            "markdown_vault_core.get_embedding_provider", autospec=True
         ) as get_model:
             assert local_read("list_folders", {}, None) == [""]
         get_model.assert_not_called()

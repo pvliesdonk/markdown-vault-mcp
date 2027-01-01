@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 import typer
 
-from markdown_vault_core.exceptions import ConfigurationError, MarkdownMCPError
+from markdown_vault_core import ConfigurationError, MarkdownMCPError
 from markdown_vault_mcp._cli_client import ClientError, ClientOptions, resolve_settings
 from markdown_vault_mcp._cli_options import (
     Agent,

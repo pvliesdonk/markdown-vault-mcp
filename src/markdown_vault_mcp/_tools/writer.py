@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from markdown_vault_core.types import EditResult, WriteResult
+    from markdown_vault_core import EditResult, WriteResult
 
 import httpx
 from fastmcp import Context, FastMCP
@@ -33,7 +33,17 @@ from mcp.types import (
 )
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
-from markdown_vault_core import ReplaceRequest, StalePlanError, change_author
+from markdown_vault_core import (
+    ConcurrentModificationError,
+    DocumentNotFoundError,
+    EditConflictError,
+    FolderMoveInterruptedError,
+    InvalidRequestError,
+    ReplaceRequest,
+    StalePlanError,
+    Vault,
+    change_author,
+)
 from markdown_vault_core._okf_write import (
     OkfWriteIntent,
     okf_write_intent,
@@ -41,16 +51,8 @@ from markdown_vault_core._okf_write import (
     resolve_human_subject,
     resolve_verify_subject,
 )
-from markdown_vault_core.exceptions import (
-    ConcurrentModificationError,
-    DocumentNotFoundError,
-    EditConflictError,
-    FolderMoveInterruptedError,
-    InvalidRequestError,
-)
 from markdown_vault_core.utils import is_note
 from markdown_vault_core.utils.text import decode_utf8
-from markdown_vault_core.vault import Vault
 from markdown_vault_mcp._fetch import fetch_url
 from markdown_vault_mcp._tool_boundary import tool_boundary
 from markdown_vault_mcp._tools._outcomes import library_outcomes

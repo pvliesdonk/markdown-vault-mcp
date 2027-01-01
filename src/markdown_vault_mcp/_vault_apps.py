@@ -25,7 +25,7 @@ from fastmcp.apps import AppConfig, ResourceCSP
 from markdown_vault_mcp.config import _ENV_PREFIX
 
 if TYPE_CHECKING:
-    from markdown_vault_core.types import GraphView
+    from markdown_vault_core import GraphView
 
 logger = logging.getLogger(__name__)
 

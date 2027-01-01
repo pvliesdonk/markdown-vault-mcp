@@ -57,7 +57,7 @@ def assembly(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Assembly]:
                 MockEmbeddingProvider(), Mock(), Mock(), Mock(), 0
             ),
         ) as resolve,
-        patch("markdown_vault_core.vault.Vault", autospec=True) as construct,
+        patch("markdown_vault_core.Vault", autospec=True) as construct,
     ):
         yield _Assembly(resolve, construct)
 

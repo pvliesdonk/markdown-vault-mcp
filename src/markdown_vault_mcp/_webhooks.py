@@ -52,7 +52,7 @@ from typing import TYPE_CHECKING, Any
 from starlette.background import BackgroundTask
 from starlette.responses import JSONResponse
 
-from markdown_vault_core.exceptions import ConfigurationError
+from markdown_vault_core import ConfigurationError
 from markdown_vault_core.git.types import (
     PULL_OUTCOME_NO_HISTORY,
     PULL_OUTCOME_PULL_DISABLED,
