@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import logging
 import re
+from contextlib import nullcontext
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 import pytest
-from fastmcp import Client
+from fastmcp import Client, FastMCP
 
 from markdown_vault_core import InvalidRequestError
 from markdown_vault_mcp import prompts
@@ -103,6 +105,21 @@ async def test_the_templates_are_listed(stub_tools: StubTools) -> None:
     text = await _text(stub_tools)
     assert _listed(text) == ["_templates/daily.md", "_templates/people/contact.md"]
     assert "line.md" not in text  # _listed does not see a name cut in two.
+
+
+@pytest.mark.medium  # A server of its own lists the folder in a worker thread.
+@pytest.mark.parametrize("folder", ["./_t", "_t//", "."])
+async def test_any_spelling_of_the_folder_checks_the_whole_name(
+    stub_tools: StubTools, folder: str
+) -> None:
+    """The vault spells each path in its shortest form, whatever the setting says."""
+    server = FastMCP(
+        "one folder", lifespan=lambda _: nullcontext({"service": stub_tools.service})
+    )
+    prompts.register_domain_prompts(server, folder, None)
+    tick = (PurePosixPath(folder) / "`tick.md").as_posix()
+    stub_tools.vault.list_templates.return_value = [tick, "_t/daily.md"]
+    assert _listed(await _text(stub_tools._replace(server=server))) == ["_t/daily.md"]
 
 
 @pytest.mark.small

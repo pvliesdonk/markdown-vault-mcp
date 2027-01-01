@@ -477,8 +477,12 @@ def _list_templates(vault: Vault, templates_folder: str | None) -> list[str] | N
         if found is None:
             return None
         # The folder's own name is the operator's, so only what is below counts.
-        start = len(templates_folder or "")
-        return [path for path in found if _fits_code_span(path[start:])]
+        folder = PurePosixPath(templates_folder or "")
+        return [
+            path
+            for path in found
+            if _fits_code_span(str(PurePosixPath(path).relative_to(folder)))
+        ]
     return None
 
 
