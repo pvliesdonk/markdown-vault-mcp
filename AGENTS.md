@@ -6,7 +6,7 @@ Generic markdown vault MCP with hybrid search
 <!-- DOMAIN-START -->
 [`docs/design/design.md`](docs/design/design.md) is the specification of the system as built. Make every implementation change conform to it, or change it in the same pull request; when in doubt about what is built, it wins.
 
-Before changing a subsystem listed in [`docs/design/north-stars.md`](docs/design/north-stars.md), read its north star, the intended end state, in full. Use the `working-under-a-north-star` skill to judge whether the change moves toward that end state or away from it. When it moves away, or shows that a big idea in the north star may be wrong, stop and bring it to the account holder, never settling it in the session or the pull request.
+Before changing a subsystem listed in [`docs/design/north-stars.md`](docs/design/north-stars.md), read its north star, the intended end state, in full. Use the `working-under-a-north-star` skill to judge whether the change moves toward that end state or away from it. When it moves away and no other plan reaches the same outcome, or when it shows that a big idea in the north star may be wrong, stop and bring it to the account holder, never settling it in the session or the pull request.
 <!-- DOMAIN-END -->
 
 ## Project Structure

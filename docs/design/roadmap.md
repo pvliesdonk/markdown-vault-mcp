@@ -940,7 +940,10 @@ is one higher, so that OKF v0.3 conformance takes `025` (§ Revisions).
   for the other subsystems ([#2462][2462] to [#2467][2467]), and writing the
   storage, library, release and documentation north stars that followed
   ([#2538][2538], [#2540][2540], [#2547][2547], [#2557][2557]), and the
-  template-artifact removal ([#2558][2558]). Docs and process, which cut no
+  template-artifact removal ([#2558][2558]). The rules then move from
+  settling decisions to judging direction ([#3299][3299]), and the adopted
+  north stars are rewritten to match ([#3292][3292]), before the
+  documentation north star is written. Docs and process, which cut no
   release on their own, like `010 template-detach`: the reopening's code
   departures went to the OKF packages below. The milestone carries no ordinal,
   so a stable cut never closes it; it is closed by hand.
@@ -2181,6 +2184,20 @@ recorded on [#1471][1471] and its issues):
 order. One preparation step cannot go to `main` first: taking the server's
 configuration out of the library ([#3198][3198]) removes names that can be
 imported today, so it opens the integration branch.
+
+### 1 January 2027 — north stars describe an end state again
+
+`stated` — "later north star documents tried to *imitate* older ones instead
+of thinking about that issues at hand. There are shaped like something
+between a design spec and an ADR"; of rewriting them, "We will fix that in
+one PR stack" (owner, 1 January 2027, recorded on [#3299][3299]).
+
+`derived` — The rules change first ([#3299][3299]), because they asked for
+decisions and citable passages, which is the shape the documents took. The
+five adopted north stars follow in the same stack ([#3292][3292]), each
+talked through with the owner before it is drafted. The documentation north
+star ([#2557][2557]) waits for the rules, so that it does not copy the old
+shape.
 
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859

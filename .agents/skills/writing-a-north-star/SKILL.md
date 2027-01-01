@@ -42,7 +42,7 @@ state? If not, it goes elsewhere:
 
 | Content | Home |
 |---|---|
-| Status, adoption date, pull request | The registry, `docs/design/north-stars.md` |
+| Status, adoption | The registry, `docs/design/north-stars.md` |
 | Order of work, transition steps | `docs/design/roadmap.md` |
 | What is built today | `docs/design/design.md` |
 | Detailed decisions, and who said what | The issue, or `docs/decisions/` when costly to reverse |

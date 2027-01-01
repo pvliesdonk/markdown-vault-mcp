@@ -17,7 +17,7 @@ direction, not by how far the code still is from the end state.
    | The change | Do |
    |---|---|
    | Moves closer, or makes no difference | Continue. |
-   | Moves away: it contradicts a big idea, extends something the end state has no place for, or makes a later step harder | Stop. |
+   | Moves away: it contradicts a big idea, extends something the end state has no place for, or makes a later step harder | Take another plan that reaches the same outcome without moving away; stop when there is none. |
    | Shows that a big idea may itself be wrong | Stop. |
 
    Fixing something that is due to disappear makes no difference; extending
@@ -27,10 +27,9 @@ direction, not by how far the code still is from the end state.
    line how the change relates to it. When it touches none, name the north
    star and say so.
 
-When the change moves away and another plan reaches the same outcome without
-doing so, take that plan, say so in the pull request, and continue. In every
-other case where you stop, write on the issue which idea is at stake and why,
-and recommend one of these to the account holder, who chooses:
+When you take another plan, say so in the pull request. When you stop, write
+on the issue which idea is at stake and why, and recommend one of these to
+the account holder, who chooses:
 
 - change the outcome the issue asks for;
 - accept a detour, and record on the issue what will undo it;
