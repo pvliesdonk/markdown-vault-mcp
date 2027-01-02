@@ -73,6 +73,69 @@ assembled call graph.
 Design spec: `docs/superpowers/specs/2026-04-20-fastmcp-core-and-copier-template-design.md`.
 Adoption plan: `docs/superpowers/plans/2026-04-20-fastmcp-pvl-core-extraction.md`.
 
+## Layers
+
+The architecture is strictly layered, which is also called a closed layer
+architecture: each layer uses only the one directly below it. From top to
+bottom:
+
+| Layer | What it is | What it decides |
+|-|-|-|
+| Ways in | The server, the operator's command line and the client | What one kind of caller sees: its tools or commands, their wording and their limits |
+| Library | The public operations a Python program calls | What a caller can ask of a vault, and what it is promised |
+| Vault | Notes, links, search and OKF, with the embedding models and summarizers they use | What the content means |
+| Store and index | Two parts side by side. The store gives access to the vault's data and metadata. The index holds what is derived from them: keywords, vectors and links | How each is represented to the vault |
+| Engines | The code that does the keeping with one technology, such as the file system, Git, SQLite or PostgreSQL | How something is done |
+
+**The store and the index are separate.** The vault uses both: it reads notes
+from the store and puts what it derives from them in the index. Neither knows
+of the other. Each runs on one or more engines. The data can be in files and Git
+with the vectors in SQLite, and the model would equally allow everything in
+PostgreSQL, which holds only vectors today. It allows any combination, and that
+does not mean that we have to offer them all. Elsewhere this document also
+calls the keyword index and the vector database "stores"; in this model they
+belong to the index.
+
+**Nothing reaches past a layer.** The server never calls the store or the
+index: it goes through the library, as any other program does. The client runs
+on another machine, so it reaches the library through a server there. When the
+layer below lacks an operation that any of its callers could want, that layer
+gets it, for all of them. What only one caller needs stays with that caller.
+
+**Nothing reaches up.** A layer knows nothing of the layers above it. An
+engine does not know what a note is for, and the library does not know that
+MCP exists.
+
+**Every rule belongs to one layer**, and no other layer repeats it or works
+around it. OKF's rules say what the vault presents, so they belong to the vault
+and say nothing about files on a disk. The name of the file in which a folder's
+conventions are kept is the opposite case: only a store that keeps them in
+files has such a name, so the name belongs to that store.
+
+History shows the layers at work. Git, an engine, determines how a revision is
+recorded and found. The store represents the revisions as the vault's history,
+in the same terms whichever engine recorded them. The vault works with that
+history, the library offers it to a program, and the server makes a tool of it.
+
+**Nothing crosses a layer.** What a layer hands up, errors included, is part of
+its own interface. An error from a store's engine may be a special case of one
+of the store's errors, because the vault then still sees a store error. The
+same goes for the index. The exceptions of Python's `sqlite3` module are
+neither, so the engine must restate them. A caller that chooses and configures
+the engines when it opens a vault crosses nothing either: the library offers
+that choice.
+
+Embedding models and summarizers are functions, not data. They work in the
+vault layer, as search does. Indexing calls the model for the notes and puts
+their vectors in the index, and search calls it for the query.
+
+Which modules make up each layer: [`module-map.md`](module-map.md).
+
+This section is the rule, not a claim that all code already keeps to it. Code
+that reaches past a layer or up, or lets something cross one, is decay: file it
+with the Decay form, and never take it as an example. Where another section
+describes such code, it records what is built, and is no example either.
+
 ## Architecture
 
 Two packages, one dependency edge (eventual):
@@ -1534,11 +1597,11 @@ so a server with no embedding provider still raises
 
 ### Error Handling
 
-Two-layer model:
+Errors have two sides:
 
-- **Library layer** (`Vault`, `FTSIndex`, the embedding store, etc.): raises
+- **Below the server** (`Vault`, `FTSIndex`, the embedding store, etc.): raises
   specific exceptions. Callers catch and handle.
-- **MCP tool layer**: every tool call ends in one of the four outcomes
+- **In the server's tools**: every tool call ends in one of the four outcomes
   defined by the template's `designing-tool-outcomes` skill
   (fastmcp-server-template#676), and the skill's rules apply unchanged.
   The skill's evidence is in the `mcp-tool-outcomes-and-errors` and
@@ -10162,3 +10225,4 @@ Later decisions (2026-10-22, #1505):
 | 38 | Outline source | The outline (`get_toc`, `toc://vault/{path}`, folder mode included) reads `note_headings`, filled at index time by `parse_note` with the same heading scan `read(path, section=...)` uses, never the chunk table; `INDEX_SEMANTICS_VERSION` 11 fills it on existing vaults. A read-only open of an index without the table (built by an older version) falls back to chunk headings and logs WARNING `toc_heading_table_missing` once. `schema_version` stays 1: the table is additive and an older version reads an index that has it (#2033). | `get_toc` read `sections` from its start (#97), so every heading the chunker gives no chunk was missing: all of a note of 30 lines or fewer, H3+ inside a section within budget, a heading with no body, and a parent re-split at its sub-headings with no text between. Outline and search chunks answer different questions, and tying one to the other let a chunker change silently change the outline. Storing the headings keeps folder mode one query over up to 200 notes. **Rejected:** parsing headings from disk per call, as `read(section=)` does (#741): no schema change, but folder mode would read up to 200 files per call. **Rejected:** making the chunker keep every heading: chunk boundaries serve search, and a row per heading would change ranking and embeddings. **Rejected:** bumping `schema_version`: an older version would then refuse an index it can read. |
 | 39 | Text replacement across notes | One literal or regex replacement covers note bodies only; a preview returns a plan token, per-note counts and bounded diffs and writes nothing; the token seals the arguments and holds a path tag and a path-and-etag tag per changed note; an apply refuses the whole call when the seal does not match its arguments, and otherwise writes each planned note still at its previewed etag through `edit`'s write path and upkeep, reporting it applied, skipped (changed since the preview, or not in it) or refused (#2592); fixed bounds refuse rather than truncate; a regex runs in an isolated process with a 3 s deadline; folder walks skip dot and excluded paths, named paths reach what `edit` reaches; the `replace_text` tool defaults to `dry_run=true` and writes only with a dry run's `plan` (#2031). | The account holder chose body-only matching and per-note outcomes on #2031. The plan digest, the isolated regex process and the refusing bounds come from the contributed #2187. The plan is stateless: the account holder selected "Go, lean rebuild (Recommended)" on [#2031](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2031#issuecomment-7241060214), then "Per-note skip, follow-up PR" on [#2031](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2031#issuecomment-7243916494), which needs the per-note entries the token now carries; 16 bytes a note keeps the echo to 4,292 characters at the 200-note bound. **Rejected:** a cache of previewed plans, which makes an apply depend on server state; an all-or-nothing apply, which #2582 built and #2592 replaced; one `log.md` entry per apply (#2381's editorial event); a token carrying each note's path, which names a deleted note but more than doubles the echo; writing a note that newly matches, whose diff nobody saw; diffing with `difflib`, whose cost grows with how far apart the matches are. |
 | 40 | Test shape | Tests are sized by the resources they use, using Google's definitions strictly; each condition is tested once at the lowest level that can observe it; MCP- and CLI-level tests check only that layer; units are tested through their own interface, with the export surface kept strict; I/O is replaced by shared fakes that pass the real implementations' contract suites; each bug fix adds a regression test; coverage is a floor, with the total measured over the whole suite and patch coverage measured from small tests once a subsystem is migrated; the policy follows the OpenSSF Best Practices test criteria (#2778) | Agents turned small tests into integration-scale tests against live data: MCP-client and CLI tests were 9% of tests and half the run time, and repeated conditions already checked lower down |
+| 41 | Strict layering | Engines, store and index, vault, library and the ways in; a layer uses only the one directly below it, and a missing operation is added to that layer instead of being reached for behind it (2 January 2027, #3292). See "Layers". | Each shortcut works only for the engine or the caller its author had in mind, and gives a second answer to a question another layer already answers. Violations are decay issues, not a list in this document: the account holder on #3292, "tracked as decay issues, not churned through a design file". |

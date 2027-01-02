@@ -6,6 +6,8 @@ Generic markdown vault MCP with hybrid search
 <!-- DOMAIN-START -->
 [`docs/design/design.md`](docs/design/design.md) is the specification of the system as built. Make every implementation change conform to it, or change it in the same pull request; when in doubt about what is built, it wins.
 
+The architecture is strictly layered: engines, store and index, vault, library, and the ways in (server, command line, client). Use only the layer directly below yours. If it lacks what you need, extend it; never reach past it. Existing code that breaks this is decay, not an example. What each layer is, and which one a rule belongs to: `docs/design/design.md`, "Layers".
+
 Before changing a subsystem listed in [`docs/design/north-stars.md`](docs/design/north-stars.md), read its north star, the intended end state, in full. Use the `working-under-a-north-star` skill to judge whether the change moves toward that end state or away from it. When it moves away and no other plan reaches the same outcome, or when it shows that a big idea in the north star may be wrong, stop and bring it to the account holder, never settling it in the session or the pull request.
 <!-- DOMAIN-END -->
 
