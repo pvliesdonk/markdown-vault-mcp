@@ -73,6 +73,49 @@ assembled call graph.
 Design spec: `docs/superpowers/specs/2026-04-20-fastmcp-core-and-copier-template-design.md`.
 Adoption plan: `docs/superpowers/plans/2026-04-20-fastmcp-pvl-core-extraction.md`.
 
+## Layers
+
+The architecture is strictly layered, which is also called a closed layer
+architecture: each layer uses only the one directly below it. From top to
+bottom:
+
+| Layer | What it is | What it decides |
+|-|-|-|
+| Ways in | The server, the operator's command line and the client | What one kind of caller sees: its tools or commands, their wording and their limits |
+| Library | The public operations a Python program calls | What a caller can ask of a vault, and what it is promised |
+| Vault | Notes, links, search and OKF | What the content means |
+| Store | Access to the vault's data and metadata, and to the indexes made from them | What there is, and how it is represented to the layers above |
+| Engines | What does the keeping, such as the file system, Git, SQLite or PostgreSQL | How something is done |
+
+**Nothing reaches past a layer.** The server never calls the store: it goes
+through the library, as any other program does. When the layer below lacks an
+operation, that layer gets it, for everyone who uses the layer.
+
+**Nothing reaches up.** A layer knows nothing of the layers above it. An
+engine does not know what a note is for, and the library does not know that
+MCP exists.
+
+**Every rule belongs to one layer**, and no other layer repeats it or works
+around it. OKF's rules say what the vault presents, so they belong to the vault
+and say nothing about files on a disk. The name of the file in which a folder's
+conventions are kept is the opposite case: only a store that keeps them in
+files has such a name.
+
+History shows the layers at work. Git, an engine, determines how a revision is
+recorded and found. The store represents the revisions as the history of a
+note, in the same terms whichever engine recorded them. The vault works with
+that history, the library offers it to a program, and the server makes a tool
+of it.
+
+Two things cross the layers without reaching past one. Plain values and
+exceptions are shared by all of them. And a caller chooses and configures the
+engines when it opens a vault, which is not the same as using them: after
+that, it works with the vault.
+
+This section is the rule, not a claim that all code already keeps to it. Code
+that reaches past a layer, or up, is decay: file it with the Decay form, and
+never take it as an example.
+
 ## Architecture
 
 Two packages, one dependency edge (eventual):
@@ -10162,3 +10205,4 @@ Later decisions (2026-10-22, #1505):
 | 38 | Outline source | The outline (`get_toc`, `toc://vault/{path}`, folder mode included) reads `note_headings`, filled at index time by `parse_note` with the same heading scan `read(path, section=...)` uses, never the chunk table; `INDEX_SEMANTICS_VERSION` 11 fills it on existing vaults. A read-only open of an index without the table (built by an older version) falls back to chunk headings and logs WARNING `toc_heading_table_missing` once. `schema_version` stays 1: the table is additive and an older version reads an index that has it (#2033). | `get_toc` read `sections` from its start (#97), so every heading the chunker gives no chunk was missing: all of a note of 30 lines or fewer, H3+ inside a section within budget, a heading with no body, and a parent re-split at its sub-headings with no text between. Outline and search chunks answer different questions, and tying one to the other let a chunker change silently change the outline. Storing the headings keeps folder mode one query over up to 200 notes. **Rejected:** parsing headings from disk per call, as `read(section=)` does (#741): no schema change, but folder mode would read up to 200 files per call. **Rejected:** making the chunker keep every heading: chunk boundaries serve search, and a row per heading would change ranking and embeddings. **Rejected:** bumping `schema_version`: an older version would then refuse an index it can read. |
 | 39 | Text replacement across notes | One literal or regex replacement covers note bodies only; a preview returns a plan token, per-note counts and bounded diffs and writes nothing; the token seals the arguments and holds a path tag and a path-and-etag tag per changed note; an apply refuses the whole call when the seal does not match its arguments, and otherwise writes each planned note still at its previewed etag through `edit`'s write path and upkeep, reporting it applied, skipped (changed since the preview, or not in it) or refused (#2592); fixed bounds refuse rather than truncate; a regex runs in an isolated process with a 3 s deadline; folder walks skip dot and excluded paths, named paths reach what `edit` reaches; the `replace_text` tool defaults to `dry_run=true` and writes only with a dry run's `plan` (#2031). | The account holder chose body-only matching and per-note outcomes on #2031. The plan digest, the isolated regex process and the refusing bounds come from the contributed #2187. The plan is stateless: the account holder selected "Go, lean rebuild (Recommended)" on [#2031](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2031#issuecomment-7241060214), then "Per-note skip, follow-up PR" on [#2031](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2031#issuecomment-7243916494), which needs the per-note entries the token now carries; 16 bytes a note keeps the echo to 4,292 characters at the 200-note bound. **Rejected:** a cache of previewed plans, which makes an apply depend on server state; an all-or-nothing apply, which #2582 built and #2592 replaced; one `log.md` entry per apply (#2381's editorial event); a token carrying each note's path, which names a deleted note but more than doubles the echo; writing a note that newly matches, whose diff nobody saw; diffing with `difflib`, whose cost grows with how far apart the matches are. |
 | 40 | Test shape | Tests are sized by the resources they use, using Google's definitions strictly; each condition is tested once at the lowest level that can observe it; MCP- and CLI-level tests check only that layer; units are tested through their own interface, with the export surface kept strict; I/O is replaced by shared fakes that pass the real implementations' contract suites; each bug fix adds a regression test; coverage is a floor, with the total measured over the whole suite and patch coverage measured from small tests once a subsystem is migrated; the policy follows the OpenSSF Best Practices test criteria (#2778) | Agents turned small tests into integration-scale tests against live data: MCP-client and CLI tests were 9% of tests and half the run time, and repeated conditions already checked lower down |
+| 41 | Strict layering | Engines, store, vault, library and the ways in; a layer uses only the one directly below it, and a missing operation is added to that layer instead of being reached for behind it (2 January 2027, #3292). See "Layers". | Each shortcut works only for the engine or the caller its author had in mind, and gives a second answer to a question another layer already answers. Violations are decay issues, not a list in this document: the account holder on #3292, "tracked as decay issues, not churned through a design file". |
