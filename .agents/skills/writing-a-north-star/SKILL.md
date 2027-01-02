@@ -27,6 +27,9 @@ the list.
 Work from that list. Do not use another north star as a template.
 
 - Open with the end state in one or two sentences.
+- Define things as they are in the end state, never as a difference from today
+  or from where the project began. Code that breaks an idea today is a fault to
+  remove, not an example to explain the idea with.
 - For each idea, write what is true, why it matters, and what would steer
   away from it.
 - Name what is deliberately left open.

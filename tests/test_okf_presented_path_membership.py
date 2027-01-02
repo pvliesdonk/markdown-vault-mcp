@@ -1,9 +1,9 @@
 """OKF bundle membership judges the path the server presents (#2683).
 
 A plain-named link into a re-served dot folder presents the file behind it
-under a plain name, and OKF's rules apply to presented paths only: "Search,
-OKF and the tools work on what the server presents, not on how it is
-stored" (storage north star). The dot-named spelling stays out.
+under a plain name, and OKF's rules apply to presented paths only: "The bundle
+the server presents is OKF's rules applied to what the server sees" (OKF north
+star). The dot-named spelling stays out.
 """
 
 from __future__ import annotations

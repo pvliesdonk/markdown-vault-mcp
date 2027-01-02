@@ -56,20 +56,20 @@ says how to write, revise or reopen a north star.
   - refusals of writes into nested repositories;
   - the user guide's git pages.
 
-### Storage and search
+### Storage
 
-- **North star:** [storage-north-star.md](storage-north-star.md), adopted on 29 November 2026 by merging [#2637](https://github.com/pvliesdonk/markdown-vault-mcp/pull/2637), after spike [#2463](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2463) ([#2538](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2538)).
+- **North star:** [storage-north-star.md](storage-north-star.md), adopted on 29 November 2026 by merging [#2637](https://github.com/pvliesdonk/markdown-vault-mcp/pull/2637), after spike [#2463](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2463) ([#2538](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2538)). PRNUM
 - **Under it:**
-  - epic [#1499](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1499) (embedding storage) and the content side of epic [#1474](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1474) (database-owned vaults);
+  - epic [#1499](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1499) (embedding storage) and the storage side of epic [#1474](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1474) (database-owned vaults);
   - the roadmap's "Sustainable embedding storage and search" and "Versioned vaults without Git" sections;
   - [operating-envelope.md](operating-envelope.md), which records the measured capacity.
-- **Governs these modules** in `src/markdown_vault_mcp/`: the `stores/` and `indexing/` packages, `fts_index.py`, `_fts_connection.py`, `_fts_queries.py`, `_path_search.py`, `interfaces.py`, `source_probe.py`, `scanner.py`, `tracker.py`, `embed_text.py`, `managers/index.py`, `managers/search.py`, `managers/_ranking.py`, `managers/embeddings.py`, `managers/_vector_slot.py` and `managers/embedding_import.py`. `indexing/head_reconciler.py` is where it meets version control: version control says when the vault moved, and this north star decides what the index does about it.
-- **Governs storage and search behaviour anywhere else:**
-  - what the server sees: the setting that bounds it, and path admission (`_path_policy.py`) where it applies that bound;
-  - the exclude settings, as retrieval policy;
+- **Governs these modules** in `src/markdown_vault_mcp/`: the `stores/` and `indexing/` packages, `fts_index.py`, `_fts_connection.py`, `_fts_queries.py`, `interfaces.py`, `source_probe.py`, `scanner.py`, `tracker.py`, `managers/index.py`, `managers/embeddings.py`, `managers/_vector_slot.py` and `managers/embedding_import.py`. `indexing/head_reconciler.py` is where it meets version control: version control says when the vault moved, and this north star decides what the index does about it.
+- **Governs storage behaviour anywhere else:**
+  - what the vault holds: the setting that bounds it, and path admission (`_path_policy.py`) where it applies that bound;
+  - any code that reads or writes the vault without going through the store, or that uses the search index to find out what exists;
   - the embedding providers, where they meet the stores (`providers.py`);
-  - how metadata (conventions, templates, history) is kept apart from the vault's content;
-  - the user guide's storage and search pages (`docs/use/storage.md`, `embeddings.md`, `embedding-stores.md`, `embedding-state.md`, `postgresql.md`).
+  - how metadata (conventions, templates, history) is offered apart from the data;
+  - the user guide's storage pages (`docs/use/storage.md`, `embedding-stores.md`, `embedding-state.md`, `postgresql.md`).
 
 ### The library and its public surfaces
 
@@ -115,6 +115,17 @@ A subsystem moves into the governed list in the change that adopts its north
 star.
 
 ## Deliberately ungoverned
+
+### Search
+
+How search fuses, ranks, groups and trims its results, how notes are cut into
+chunks, and what the exclude settings keep out of it have no north star. In the
+account holder's words, 2 January 2027: "I'm happy with the current hybrid
+search and there is no 'big idea ' that is not already implemented"
+([#3292](https://github.com/pvliesdonk/markdown-vault-mcp/issues/3292)). A
+change is judged against [design.md](design.md), "Hybrid Search: Reciprocal
+Rank Fusion" and the sections after it. A north star is written if a new big
+idea comes up. The indexes and vector stores that search reads are storage's.
 
 ### Vault views
 

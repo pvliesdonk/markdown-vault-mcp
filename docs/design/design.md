@@ -424,6 +424,14 @@ Domain-specific filtering (by cluster, topic, tag) happens via the
 
 ### Hybrid Search: Reciprocal Rank Fusion
 
+Search has no north star ([registry](north-stars.md)), so this section and the
+ones after it are its specification. Two rules hold for every change to it:
+
+- Semantic search is exact. An approximation is only ever an option, with
+  measured and documented limits (#1499).
+- A ranking signal from another subsystem, such as OKF's lifecycle weights, is
+  defined by that subsystem. Search decides only how it enters the ranking.
+
 BM25 scores (0-20+) and cosine similarity (0-1) are on incompatible scales.
 Raw comparison is a latent bug carried from ifcraftcorpus.
 
@@ -2638,12 +2646,10 @@ also splits on backslashes, because the OKF folder tools fold `\` to `/`
 after admission (`normalize_folder`) and would otherwise turn `sub\..` back
 into `sub/..`. Writing `z.md` as `z.md` is unchanged.
 
-A path the server does not serve is closed to clients (#2602). What exists
-is decided once, at the bottom, and every layer above can only narrow it
-(account holder, recorded on #2602: "if the (storage) backend decided
-something didn't exist. Then it cannot exist for higher layers"): clients,
-the index, the watcher, the history views and OKF all work on the served
-set. `PathPolicy.closes(path)` is true when the canonical spelling, or the
+A path the server does not serve is closed to clients (#2602). Which paths
+exist is decided in one place, and nothing above goes around that decision:
+clients, the index, the watcher, the history views and OKF all work on the
+served set. `PathPolicy.closes(path)` is true when the canonical spelling, or the
 path's real location relative to the real vault root (`os.path.realpath`),
 matches one of `_path_policy.closed_patterns()`: the operator's
 `MARKDOWN_VAULT_MCP_NO_ACCESS` (`VaultSettings.no_access_patterns`), which
@@ -4582,11 +4588,10 @@ small test hands it the in-memory double in `tests/fixtures/vault_files.py`
 instead; both pass one contract suite. The scanner's note read (`parse_note`,
 and `parse_note_categorized` through it) is the first such seam; the
 attachment store (`ArtifactStore`) makes every read and write through the
-layer (#2865). A refused check is an error and never "absent" (#1625), which
-keeps the storage north star's rule that an unreadable store is unavailable,
-never empty. The layer is the file store's own encoding, below
-the store model: a database store would not implement it (storage north star,
-"Content stores"). The directory walk and path admission stay on `pathlib`,
+layer (#2865). A refused check is an error and never "absent" (#1625), as the
+storage contract requires: a store that cannot be read is unavailable, never
+empty. The layer is the file store's own encoding, below the store model: a
+database store would not implement it. The directory walk and path admission stay on `pathlib`,
 because their symlink and real-location rules are filesystem behaviour.
 
 #### Atomic file permissions
@@ -5327,7 +5332,9 @@ live under `stores/`.
   file-backed one); a `PublicationOutcome` is `published` or `conflict`;
   `SourceProbe.probe(path)` answers `SourceState`: present with a token,
   absent, or unavailable. The embedding reconciler (#1768) consumes them;
-  #1474 supplies the database-backed probe.
+  #1474 supplies the database-backed probe. An unreadable or unmounted store
+  is unavailable, never empty: only "absent" lets derived data be deleted
+  (#1508).
 - **Content listing (#1442)**: the store's other answer, which content it
   serves. A `ContentListing` holds every `ContentEntry` (vault-relative
   path, `note` or `attachment`, size, and on request the content version
@@ -5421,9 +5428,8 @@ live under `stores/`.
     index holds.
   - A walk that was not `complete` leaves the notes the index holds and the
     walk did not reach `unavailable`, listed from their index rows when the
-    store `serves` the path, instead of dropping them as absent (storage
-    north star: "An unreadable or unmounted store is unavailable, never
-    empty"). A complete walk drops an index row whose file is gone.
+    store `serves` the path, instead of dropping them as absent (the storage
+    contract: unavailable, never empty). A complete walk drops an index row whose file is gone.
   - Filters run over the frontmatter each entry carries, the OKF dimensions
     and `{"type": null}` included, so the untyped selector reaches notes
     the index has not admitted yet (#1421). An `unreadable` note, and one
@@ -5474,8 +5480,8 @@ live under `stores/`.
     `okf_generate_index` raises `VaultUnavailableError` before its first
     write (a WARNING tool outcome: the request was fine, retry later), and
     the upkeep logs `okf_convention_skipped reason=store_unavailable` at
-    WARNING and leaves the listing as it is (storage north star: "An
-    unreadable or unmounted store is unavailable, never empty"). Completeness
+    WARNING and leaves the listing as it is (the storage contract:
+    unavailable, never empty). Completeness
     is one flag per walk, so an unreadable folder anywhere in a subtree holds
     back every listing above it until it can be read again. An empty vault
     folder reads as an incomplete walk too (#1791); with an empty index as
@@ -7505,9 +7511,9 @@ admits and so returned nothing for an excluded templates folder.
 This is an interim. The account holder ruled templates vault metadata ("Yes,
 they are metadata too … we will *eventually* get there, not that we are
 immediately changing everything", on #1610) and, for this bug, "small fix
-now. Review after north star" (#2608). Templates are expected to get a channel
-of their own through the storage north star (#2538); this listing is reviewed
-once that north star is written.
+now. Review after north star" (#2608). In the
+[storage north star](storage-north-star.md) templates are metadata that the
+store gives access to. This listing stays until the store does.
 
 **User-defined prompts**: when ``MARKDOWN_VAULT_MCP_PROMPTS_FOLDER`` is set,
 ``register_domain_prompts()`` scans the directory for ``.md`` files at startup

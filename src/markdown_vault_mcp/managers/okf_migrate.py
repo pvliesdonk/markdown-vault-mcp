@@ -239,8 +239,8 @@ class OkfMigrationManager:
             DocumentUnreadableError: If the folder's ``index.md`` exists but
                 cannot be read; it is left untouched (#1608).
             VaultUnavailableError: If the store could not read all of
-                *folder*'s subtree; nothing is written (storage north star:
-                "unavailable, never empty").
+                *folder*'s subtree; nothing is written (the storage
+                contract: unavailable, never empty).
             IndexUnavailableError: If the index is not built.
             TimeoutError: If the queued index refresh exceeds its wait budget.
         """
