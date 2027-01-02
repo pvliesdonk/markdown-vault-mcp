@@ -84,12 +84,14 @@ bottom:
 | Ways in | The server, the operator's command line and the client | What one kind of caller sees: its tools or commands, their wording and their limits |
 | Library | The public operations a Python program calls | What a caller can ask of a vault, and what it is promised |
 | Vault | Notes, links, search and OKF | What the content means |
-| Store | Access to the vault's data and metadata, and to the indexes made from them | What there is, and how it is represented to the layers above |
+| Store | Access to the vault's data and metadata, and to the indexes made from them | How the data, the metadata and the indexes are represented to the layers above |
 | Engines | What does the keeping, such as the file system, Git, SQLite or PostgreSQL | How something is done |
 
 **Nothing reaches past a layer.** The server never calls the store: it goes
-through the library, as any other program does. When the layer below lacks an
-operation, that layer gets it, for everyone who uses the layer.
+through the library, as any other program does. The client runs on another
+machine, so it reaches the library through a server there. When the layer below
+lacks an operation that any of its callers could want, that layer gets it, for
+all of them. What only one caller needs stays with that caller.
 
 **Nothing reaches up.** A layer knows nothing of the layers above it. An
 engine does not know what a note is for, and the library does not know that
@@ -99,22 +101,23 @@ MCP exists.
 around it. OKF's rules say what the vault presents, so they belong to the vault
 and say nothing about files on a disk. The name of the file in which a folder's
 conventions are kept is the opposite case: only a store that keeps them in
-files has such a name.
+files has such a name, so the name belongs to that store.
 
 History shows the layers at work. Git, an engine, determines how a revision is
-recorded and found. The store represents the revisions as the history of a
-note, in the same terms whichever engine recorded them. The vault works with
-that history, the library offers it to a program, and the server makes a tool
-of it.
+recorded and found. The store represents the revisions as the vault's history,
+in the same terms whichever engine recorded them. The vault works with that
+history, the library offers it to a program, and the server makes a tool of it.
 
-Two things cross the layers without reaching past one. Plain values and
-exceptions are shared by all of them. And a caller chooses and configures the
-engines when it opens a vault, which is not the same as using them: after
-that, it works with the vault.
+Two things cross the layers without reaching past one. The project's own value
+types and exceptions are defined once, and every layer may use them; an
+engine's own errors and types stop at the store, which restates them. And a
+caller chooses and configures the engines when it opens a vault, which is not
+the same as using them: after that, it works through the library.
 
 This section is the rule, not a claim that all code already keeps to it. Code
 that reaches past a layer, or up, is decay: file it with the Decay form, and
-never take it as an example.
+never take it as an example. Where another section describes such code, it
+records what is built, and is no example either.
 
 ## Architecture
 
@@ -1577,11 +1580,11 @@ so a server with no embedding provider still raises
 
 ### Error Handling
 
-Two-layer model:
+Errors have two sides:
 
-- **Library layer** (`Vault`, `FTSIndex`, the embedding store, etc.): raises
+- **Below the server** (`Vault`, `FTSIndex`, the embedding store, etc.): raises
   specific exceptions. Callers catch and handle.
-- **MCP tool layer**: every tool call ends in one of the four outcomes
+- **In the server's tools**: every tool call ends in one of the four outcomes
   defined by the template's `designing-tool-outcomes` skill
   (fastmcp-server-template#676), and the skill's rules apply unchanged.
   The skill's evidence is in the `mcp-tool-outcomes-and-errors` and
