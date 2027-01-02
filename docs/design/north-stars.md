@@ -58,7 +58,7 @@ says how to write, revise or reopen a north star.
 
 ### Storage
 
-- **North star:** [storage-north-star.md](storage-north-star.md), adopted on 29 November 2026 by merging [#2637](https://github.com/pvliesdonk/markdown-vault-mcp/pull/2637), after spike [#2463](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2463) ([#2538](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2538)).
+- **North star:** [storage-north-star.md](storage-north-star.md), adopted on 29 November 2026 by merging [#2637](https://github.com/pvliesdonk/markdown-vault-mcp/pull/2637), after spike [#2463](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2463) ([#2538](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2538)). Rewritten as an end state, adopted by merging [#3304](https://github.com/pvliesdonk/markdown-vault-mcp/pull/3304) ([#3292](https://github.com/pvliesdonk/markdown-vault-mcp/issues/3292)).
 - **Under it:**
   - epic [#1499](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1499) (embedding storage) and the storage side of epic [#1474](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1474) (database-owned vaults);
   - the roadmap's "Sustainable embedding storage and search" and "Versioned vaults without Git" sections;
