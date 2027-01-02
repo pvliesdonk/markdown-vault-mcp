@@ -6,8 +6,7 @@ store, and so it works the same on a folder of files, on a database, or on
 anything else that can hold a vault.
 
 The store is an abstraction and no more than that. What a note means, and
-whether a search should find it, is decided elsewhere. What a version is and
-how two versions are merged is up to version control.
+whether a search should find it, is decided elsewhere.
 
 ## Data and metadata
 
@@ -22,9 +21,14 @@ follow from the data.
 
 The store offers each of them as what it is. A caller who asks for notes gets
 notes, and a caller who asks for the history gets the history. Where and how
-each is kept is known only to the store. A store need not have every kind of
-metadata: a vault without history is still a vault, and the store says that it
-has none.
+each is kept is known only to the store.
+
+The store does not do the keeping itself. Engines below it do, such as Git for
+the history. An engine determines how something is done, and the store
+determines how it is represented to everything above.
+
+A store need not have every kind of metadata: a vault without history is still
+a vault, and the store says that it has none.
 
 Someone who searches for a subject wants what the vault says about it, not the
 rules for writing in that vault. And a caller who has to tell metadata from
