@@ -164,8 +164,8 @@ Two write paths depend on it: the bulk re-token
 
 `derived` — Many writers to one store ([#1812][1812]) sits under #1499 with
 no package. It needs an orderable source revision, which the [#1508][1508]
-contract's equality-only token does not provide, so it waits on the storage
-north star ([#2538][2538]).
+contract's equality-only token does not provide. The
+[storage north star](storage-north-star.md) leaves it open.
 
 ### First-class library
 
@@ -256,11 +256,10 @@ touches existing code" (owner, 22 November 2026).
 subsystem is always made against its adopted north star, a decision the north
 star does not support reopens it instead of being settled in one session or
 pull request, and any contributor or agent working from a clone meets that
-rule in the repository. OKF, version control, and storage and search have
-adopted north stars, and so have the library and the release system. The
-documentation system has an issue for writing its own, and vault views has none
-by the owner's choice
-([registry](north-stars.md)). [Refinement #2461][2461] decides
+rule in the repository. OKF, version control and storage have adopted north
+stars, and so have the library and the release system. The documentation system
+has an issue for writing its own, and vault views and search have none by the
+owner's choice ([registry](north-stars.md)). [Refinement #2461][2461] decides
 which subsystems need one, in what order, and how the rule is enforced. Each
 candidate gets a review first: OKF ([#2459][2459], which reopens the existing
 one), git integration ([#2462][2462], which led to the version-control north
@@ -2205,6 +2204,21 @@ name and package, the end of the old imports, the declared list, the pins
 between distributions or the MCP surface's rule, as the earlier entries say it
 does. [#2540][2540] records those decisions, and `AGENTS.md` holds the rule for
 the MCP surface.
+
+### 2 January 2027 — search leaves the storage north star
+
+`stated` — "I'm happy with the current hybrid search and there is no 'big idea
+' that is not already implemented" (owner, 2 January 2027, recorded on
+[#3292][3292]). On the storage north star: "the north star is not a diff on the
+current. It is an end state".
+
+`derived` — The rewritten [storage north star](storage-north-star.md) covers
+the vault's data and metadata and the store that gives access to them. Search
+is deliberately ungoverned, with `design.md` as its specification. The layered
+model that the 29 and 30 November entries place in the storage north star is no
+longer in it. The owner corrected its rule that every layer above the store can
+only narrow what the store decides: the store is an abstraction layer, and other
+subsystems should not go around it ([#3292][3292]).
 
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859

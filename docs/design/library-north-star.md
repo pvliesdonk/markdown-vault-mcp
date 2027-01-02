@@ -5,10 +5,6 @@ way to reach it: the MCP server for models, the operator's command line for
 whoever runs a vault, and the client for someone at a terminal whose vault is
 on another machine.
 
-It began the other way round, as the inside of an MCP server, and the pull is
-still in that direction: the server is the caller at hand, so whatever serves
-it looks finished. Five ideas hold the other course.
-
 ## A product in its own right
 
 Developers choose the library for their own programs, which may never have
@@ -39,7 +35,7 @@ public library, nobody else's program can.
 It steers away when a tool reaches for a private method because the server can
 be trusted, or when the library gains an operation shaped around one tool or
 one MCP request. Each such shortcut is small, and together they make the
-library the inside of a server again.
+library the inside of a server.
 
 ## Choose the engine, then work with a vault
 
@@ -91,6 +87,5 @@ is defined by the name and shape of an MCP tool.
 
 Some questions are deliberately undecided, and a change that depends on an
 answer needs the account holder's decision first. Will the library also get an
-asynchronous form? May the client write, or only read? The client talks to a
-hosted vault over MCP today because MCP is there, and something else may
-replace it.
+asynchronous form? May the client write, or only read? How the client talks to
+a hosted vault is open too; it need not be MCP.

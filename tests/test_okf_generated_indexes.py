@@ -260,8 +260,8 @@ class TestDesignationFollowsTheResolvedFolder:
 class TestIncompleteWalkKeepsTheListing:
     """A folder the store could not read in full is never regenerated (#1442).
 
-    Storage north star: "An unreadable or unmounted store is unavailable,
-    never empty."
+    The storage contract (``docs/design/design.md``): "An unreadable or
+    unmounted store is unavailable, never empty".
     """
 
     @pytest.mark.skipif(os.geteuid() == 0, reason="root reads any folder")

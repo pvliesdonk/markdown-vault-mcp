@@ -1760,7 +1760,7 @@ class SearchManager:
         if complete:
             return notes
         # The walk missed part of the store: what the index last saw there is
-        # unavailable, not absent (storage north star, #1442).
+        # unavailable, not absent (the storage contract, #1442).
         notes.extend(
             _listed(row, "unavailable")
             for path, row in rows.items()

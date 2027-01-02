@@ -496,8 +496,8 @@ during migration it is a progress meter:
   `.` is not part of the bundle (OKF 0.3 §3.2 rule 4), so it is skipped
   before any rule. The predicate judges the presented path, never where a
   link leads on disk, so a plain-named link into a dot folder presents a
-  member (#2683; storage north star: "Search, OKF and the tools work on
-  what the server presents"). The same predicate (`okf.is_bundle_member_path`) keeps
+  member (#2683; OKF north star: "The bundle the server presents is OKF's
+  rules applied to what the server sees"). The same predicate (`okf.is_bundle_member_path`) keeps
   it out of export, generated listings, listing and log upkeep, and the
   write stamp (#2451). On the interface the server presents the same
   bundle: a non-member's read or search result carries no `okf` annotation,
@@ -572,14 +572,14 @@ during migration it is a progress meter:
 - Completeness (#1442): `complete` is the content store's own flag for the
   walk the audit read. When a folder could not be read, every count above
   is partial, and the report says so rather than reporting a clean
-  partial bundle (storage north star: "unavailable, never empty"). A new
+  partial bundle (the storage contract: unavailable, never empty). A new
   vault, an empty folder with an empty index, is complete; a missing vault
   folder is not.
 - The audited notes are the content store's listing (#1442): what the
   server serves, without vault metadata. The conventions files, whatever
   their name (`_conventions.md` included), and the templates folder are
   metadata, never bundle members, so they are not audited, nor is a link
-  that leads to one (storage north star, "Content and metadata"; account
+  that leads to one (storage north star, "Data and metadata"; account
   holder, 29 November 2026, "2a"). No exclude pattern decides this.
 - Registered per the Tool Registration Checklist (title, `readOnlyHint`,
   icon, docstring, docs row, enforcement-test coverage).

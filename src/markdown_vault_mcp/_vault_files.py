@@ -1,8 +1,7 @@
 """The file operations the vault's units make, behind one interface (#2859).
 
-The file tree is the content store today (storage north star, "Content
-stores"), and its units have read and written it through :mod:`pathlib`
-directly. :class:`VaultFiles` names the operations they make, so a unit can
+The file tree is the content store today, and its units have read and written
+it through :mod:`pathlib` directly. :class:`VaultFiles` names the operations they make, so a unit can
 be handed another implementation through a seam: in tests, the in-memory
 double in ``tests/fixtures/vault_files.py``, which passes the same contract
 suite as :class:`DiskFiles`. This is the file store's own layer, below the

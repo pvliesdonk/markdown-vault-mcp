@@ -2,7 +2,7 @@
 
 Content is notes and attachments. What the server does not serve is not
 there (#2602), and vault metadata (the conventions files, the templates
-folder) is never content (storage north star, "Content and metadata").
+folder) is never content (storage north star, "Data and metadata").
 """
 
 from __future__ import annotations
