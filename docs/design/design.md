@@ -114,6 +114,8 @@ engine's own errors and types stop at the store, which restates them. And a
 caller chooses and configures the engines when it opens a vault, which is not
 the same as using them: after that, it works through the library.
 
+Which modules make up each layer: [`module-map.md`](module-map.md).
+
 This section is the rule, not a claim that all code already keeps to it. Code
 that reaches past a layer, or up, is decay: file it with the Decay form, and
 never take it as an example. Where another section describes such code, it

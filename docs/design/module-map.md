@@ -14,6 +14,21 @@ both directions, so a new module cannot land unlisted and a deleted one cannot
 linger. The annotations are not machine-checked; they are the point of the
 file, and keeping them true is part of the change that moves the code.
 
+The main modules of each layer ([`design.md`](design.md), "Layers"):
+
+- **Ways in:** `server.py`, `domain.py`, `_tools/`, `resources.py`,
+  `prompts.py`, `cli.py` and the `_cli_*.py` modules.
+- **Library:** `vault.py` and `facets/`.
+- **Vault:** `managers/`, `indexing/`, `scanner.py`, `inventory.py` and the OKF
+  modules.
+- **Store:** the contracts in `interfaces.py`, `stores/`, `fts_index.py`,
+  `source_probe.py`, and `git/` apart from the engine.
+- **Engines:** `git/_cli_engine.py`, behind the ports in `git/_engine.py`. The
+  file system, SQLite and PostgreSQL are not our code.
+
+A module can hold work of more than one layer. The layer of the work then
+decides what it may use, not the file it is in.
+
 ```
 src/markdown_vault_mcp/
   __init__.py        -- minimal template-skeleton root (docstring + __version__); import from submodules, not the root (#665, #903)
