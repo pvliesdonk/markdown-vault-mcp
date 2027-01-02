@@ -85,15 +85,16 @@ bottom:
 | Library | The public operations a Python program calls | What a caller can ask of a vault, and what it is promised |
 | Vault | Notes, links, search and OKF, with the embedding models and summarizers they use | What the content means |
 | Store and index | Two parts side by side. The store gives access to the vault's data and metadata. The index holds what is derived from them: keywords, vectors and links | How each is represented to the vault |
-| Engines | What does the keeping, such as the file system, Git, SQLite or PostgreSQL | How something is done |
+| Engines | The code that does the keeping with one technology, such as the file system, Git, SQLite or PostgreSQL | How something is done |
 
 **The store and the index are separate.** The vault uses both: it reads notes
 from the store and puts what it derives from them in the index. Neither knows
-of the other. Each runs on one or more engines of its own. The data can be in
-files and Git with the vectors in SQLite, or everything can be in PostgreSQL.
-The abstraction allows any combination, which does not mean that we have to
-offer them all. Elsewhere this document also calls the keyword index and the
-vector database "stores"; in this model they belong to the index.
+of the other. Each runs on one or more engines. The data can be in files and Git
+with the vectors in SQLite, and the model would equally allow everything in
+PostgreSQL, which holds only vectors today. It allows any combination, and that
+does not mean that we have to offer them all. Elsewhere this document also
+calls the keyword index and the vector database "stores"; in this model they
+belong to the index.
 
 **Nothing reaches past a layer.** The server never calls the store or the
 index: it goes through the library, as any other program does. The client runs
@@ -119,20 +120,21 @@ history, the library offers it to a program, and the server makes a tool of it.
 **Nothing crosses a layer.** What a layer hands up, errors included, is part of
 its own interface. An error from a store's engine may be a special case of one
 of the store's errors, because the vault then still sees a store error. The
-same goes for the index. SQLite's own exception is neither, so it is restated
-before the vault sees it. A caller that chooses and configures the engines when
-it opens a vault crosses nothing either: the library offers that choice.
+same goes for the index. The exceptions of Python's `sqlite3` module are
+neither, so the engine must restate them. A caller that chooses and configures
+the engines when it opens a vault crosses nothing either: the library offers
+that choice.
 
 Embedding models and summarizers are functions, not data. They work in the
-vault layer, as search does: search calls the model and puts the vectors in the
-index.
+vault layer, as search does. Indexing calls the model for the notes and puts
+their vectors in the index, and search calls it for the query.
 
 Which modules make up each layer: [`module-map.md`](module-map.md).
 
 This section is the rule, not a claim that all code already keeps to it. Code
-that reaches past a layer, or up, is decay: file it with the Decay form, and
-never take it as an example. Where another section describes such code, it
-records what is built, and is no example either.
+that reaches past a layer or up, or lets something cross one, is decay: file it
+with the Decay form, and never take it as an example. Where another section
+describes such code, it records what is built, and is no example either.
 
 ## Architecture
 

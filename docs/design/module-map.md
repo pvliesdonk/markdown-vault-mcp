@@ -21,12 +21,12 @@ The main modules of each layer ([`design.md`](design.md), "Layers"):
 - **Library:** `vault.py` and `facets/`.
 - **Vault:** `managers/`, `indexing/`, `scanner.py`, `inventory.py`,
   `providers.py`, `summarizer.py` and the OKF modules.
-- **Store:** `source_probe.py`, `_vault_files.py`, and `git/` apart from the
-  engine.
-- **Index:** `fts_index.py` and `stores/`, which holds the vector databases
-  despite its name.
-- **Engines:** `git/_cli_engine.py`, behind the ports in `git/_engine.py`. The
-  file system, SQLite and PostgreSQL are not our code.
+- **Store:** `source_probe.py`, and `git/` apart from its engines.
+- **Index:** `fts_index.py` and the registry in `stores/`.
+- **Engines:** `_vault_files.py` for the file system; `git/_cli_engine.py` with
+  its runner `git/_run.py`, and `git/_no_history.py`, behind the ports in
+  `git/_engine.py`; and the rest of `stores/`, which despite its name holds the
+  engines of the index.
 
 `interfaces.py` holds the contracts of both the store and the index.
 
