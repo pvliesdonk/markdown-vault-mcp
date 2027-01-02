@@ -2650,8 +2650,8 @@ into `sub/..`. Writing `z.md` as `z.md` is unchanged.
 A path the server does not serve is closed to clients (#2602). Which paths
 exist is decided in one place, and nothing above goes around that decision:
 clients, the index, the watcher, the history views and OKF all work on the
-served set. `PathPolicy.closes(path)` is true when the canonical spelling, or the
-path's real location relative to the real vault root (`os.path.realpath`),
+served set. `PathPolicy.closes(path)` is true when the canonical spelling, or
+the path's real location relative to the real vault root (`os.path.realpath`),
 matches one of `_path_policy.closed_patterns()`: the operator's
 `MARKDOWN_VAULT_MCP_NO_ACCESS` (`VaultSettings.no_access_patterns`), which
 replaces the default `DEFAULT_NO_ACCESS` (`.*`, `*/.*`, every dot path), and
@@ -2811,12 +2811,12 @@ direction.
   content listing (#1442). A link to such a
   file is a broken link. A dot
   path the operator serves is still no bundle member (OKF 0.3 §3.2 rule 4,
-  `okf.is_bundle_member_path`). This applies the OKF north star, as amended
-  with the storage north star: "The bundle the server presents is OKF's
-  rules applied to what the server sees." Its table puts "Does this file
-  exist in the selected scope? | Inventory and access-policy question" below
-  OKF, and "Local exclusion is not OKF" keeps `INDEX_EXCLUDE` out of it. This needs no `INDEX_SEMANTICS_VERSION`
-  bump either: the audit, `list_documents` and the generated listings walk
+  `okf.is_bundle_member_path`). This applies the OKF north star: "The bundle
+  the server presents is OKF's rules applied to what the server sees." Its
+  table answers "Does this file exist in the selected scope?" with "Storage
+  question: what the server sees", and "Local exclusion is not OKF" keeps
+  `INDEX_EXCLUDE` out of it. This needs no `INDEX_SEMANTICS_VERSION` bump
+  either: the audit, `list_documents` and the generated listings walk
   the disk on each call and store no row.
 
 Folder arguments that only filter a listing or search (`list_documents`,
@@ -4592,8 +4592,9 @@ attachment store (`ArtifactStore`) makes every read and write through the
 layer (#2865). A refused check is an error and never "absent" (#1625), as the
 storage contract requires: a store that cannot be read is unavailable, never
 empty. The layer is the file store's own encoding, below the store model: a
-database store would not implement it. The directory walk and path admission stay on `pathlib`,
-because their symlink and real-location rules are filesystem behaviour.
+database store would not implement it. The directory walk and path admission
+stay on `pathlib`, because their symlink and real-location rules are filesystem
+behaviour.
 
 #### Atomic file permissions
 
@@ -5431,7 +5432,8 @@ live under `stores/`.
   - A walk that was not `complete` leaves the notes the index holds and the
     walk did not reach `unavailable`, listed from their index rows when the
     store `serves` the path, instead of dropping them as absent (the storage
-    contract: unavailable, never empty). A complete walk drops an index row whose file is gone.
+    contract: unavailable, never empty). A complete walk drops an index row
+    whose file is gone.
   - Filters run over the frontmatter each entry carries, the OKF dimensions
     and `{"type": null}` included, so the untyped selector reaches notes
     the index has not admitted yet (#1421). An `unreadable` note, and one
@@ -5483,9 +5485,9 @@ live under `stores/`.
     write (a WARNING tool outcome: the request was fine, retry later), and
     the upkeep logs `okf_convention_skipped reason=store_unavailable` at
     WARNING and leaves the listing as it is (the storage contract:
-    unavailable, never empty). Completeness
-    is one flag per walk, so an unreadable folder anywhere in a subtree holds
-    back every listing above it until it can be read again. An empty vault
+    unavailable, never empty). Completeness is one flag per walk, so an
+    unreadable folder anywhere in a subtree holds back every listing above it
+    until it can be read again. An empty vault
     folder reads as an incomplete walk too (#1791); with an empty index as
     well it is a new vault, and gets an empty listing.
   The call still drains queued writes and needs a built index, for the

@@ -23,9 +23,8 @@ says how to write, revise or reopen a north star.
   and again on 25 November 2026
   ([#2476](https://github.com/pvliesdonk/markdown-vault-mcp/pull/2476)), after it was
   reopened ([#2459](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2459)).
-  Amended on 29 November 2026 with the storage north star, which separates
-  the stored bundle from the one the server presents
-  ([#2637](https://github.com/pvliesdonk/markdown-vault-mcp/pull/2637)).
+  Amended on 29 November 2026 to separate the stored bundle from the one the
+  server presents ([#2637](https://github.com/pvliesdonk/markdown-vault-mcp/pull/2637)).
 - **Under it:** [okf-roadmap.md](okf-roadmap.md) sequences the work.
   [okf.md](okf.md) records the earlier design; it is historical wherever it
   conflicts with the north star.
