@@ -19,8 +19,8 @@ The main modules of each layer ([`design.md`](design.md), "Layers"):
 - **Ways in:** `server.py`, `domain.py`, `_tools/`, `resources.py`,
   `prompts.py`, `cli.py` and the `_cli_*.py` modules.
 - **Library:** `vault.py` and `facets/`.
-- **Vault:** `managers/`, `indexing/`, `scanner.py`, `inventory.py` and the OKF
-  modules.
+- **Vault:** `managers/`, `indexing/`, `scanner.py`, `inventory.py`,
+  `providers.py`, `summarizer.py` and the OKF modules.
 - **Store:** the contracts in `interfaces.py`, `stores/`, `fts_index.py`,
   `source_probe.py`, and `git/` apart from the engine.
 - **Engines:** `git/_cli_engine.py`, behind the ports in `git/_engine.py`. The

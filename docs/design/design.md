@@ -83,7 +83,7 @@ bottom:
 |-|-|-|
 | Ways in | The server, the operator's command line and the client | What one kind of caller sees: its tools or commands, their wording and their limits |
 | Library | The public operations a Python program calls | What a caller can ask of a vault, and what it is promised |
-| Vault | Notes, links, search and OKF | What the content means |
+| Vault | Notes, links, search and OKF, with the embedding models and summarizers they use | What the content means |
 | Store | Access to the vault's data and metadata, and to the indexes made from them | How the data, the metadata and the indexes are represented to the layers above |
 | Engines | What does the keeping, such as the file system, Git, SQLite or PostgreSQL | How something is done |
 
@@ -108,11 +108,16 @@ recorded and found. The store represents the revisions as the vault's history,
 in the same terms whichever engine recorded them. The vault works with that
 history, the library offers it to a program, and the server makes a tool of it.
 
-Two things cross the layers without reaching past one. The project's own value
-types and exceptions are defined once, and every layer may use them; an
-engine's own errors and types stop at the store, which restates them. And a
-caller chooses and configures the engines when it opens a vault, which is not
-the same as using them: after that, it works through the library.
+**Nothing crosses a layer.** What a layer hands up, errors included, is part of
+its own interface. An engine's error may be a special case of one of the
+store's errors, because the vault then still sees a store error. SQLite's own
+exception is not one, so the store restates it. A caller that chooses and
+configures the engines when it opens a vault crosses nothing either: the
+library offers that choice.
+
+Embedding models and summarizers are functions, not data. They work in the
+vault layer, as search does. The store keeps the vectors a model makes, and
+never calls the model.
 
 Which modules make up each layer: [`module-map.md`](module-map.md).
 
