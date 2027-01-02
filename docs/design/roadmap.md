@@ -164,8 +164,8 @@ Two write paths depend on it: the bulk re-token
 
 `derived` — Many writers to one store ([#1812][1812]) sits under #1499 with
 no package. It needs an orderable source revision, which the [#1508][1508]
-contract's equality-only token does not provide, so it waits on the storage
-north star ([#2538][2538]).
+contract's equality-only token does not provide. The
+[storage north star](storage-north-star.md) leaves it open.
 
 ### First-class library
 
@@ -2216,7 +2216,9 @@ current. It is an end state".
 the vault's data and metadata and the store that gives access to them. Search
 is deliberately ungoverned, with `design.md` as its specification. The layered
 model that the 29 and 30 November entries place in the storage north star is no
-longer in it. [#2538][2538] records the owner's words on it.
+longer in it. The owner corrected its rule that every layer above the store can
+only narrow what the store decides: the store is an abstraction layer, and other
+subsystems should not go around it ([#3292][3292]).
 
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859

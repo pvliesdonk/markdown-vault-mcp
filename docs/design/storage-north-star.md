@@ -6,8 +6,8 @@ store, and so it works the same on a folder of files, on a database, or on
 anything else that can hold a vault.
 
 The store is an abstraction and no more than that. What a note means, and
-whether a search should find it, is decided elsewhere. The same goes for what a
-version is and how two versions are merged.
+whether a search should find it, is decided elsewhere. What a version is and
+how two versions are merged is up to version control.
 
 ## Data and metadata
 

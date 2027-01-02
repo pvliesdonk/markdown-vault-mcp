@@ -424,8 +424,9 @@ Domain-specific filtering (by cluster, topic, tag) happens via the
 
 ### Hybrid Search: Reciprocal Rank Fusion
 
-Search has no north star ([registry](north-stars.md)), so this section and the
-ones after it are its specification. Two rules hold for every change to it:
+Search has no north star ([registry](north-stars.md)), so this document is its
+specification: this section, the ones after it, and "Index exclusion" above.
+Two rules hold for every change to it:
 
 - Semantic search is exact. An approximation is only ever an option, with
   measured and documented limits (#1499).
@@ -5333,8 +5334,9 @@ live under `stores/`.
   `SourceProbe.probe(path)` answers `SourceState`: present with a token,
   absent, or unavailable. The embedding reconciler (#1768) consumes them;
   #1474 supplies the database-backed probe. An unreadable or unmounted store
-  is unavailable, never empty: only "absent" lets derived data be deleted
-  (#1508).
+  is unavailable, never empty. Of the probe's three answers only *absent* lets
+  derived data be deleted (#1508); a tombstone, an exclusion and a forced
+  rebuild delete without asking it.
 - **Content listing (#1442)**: the store's other answer, which content it
   serves. A `ContentListing` holds every `ContentEntry` (vault-relative
   path, `note` or `attachment`, size, and on request the content version
@@ -5349,7 +5351,7 @@ live under `stores/`.
   `_conventions.md` included) and nothing in `TEMPLATES_FOLDER`, judged by
   spelling and by where a link leads, as the served set is. On the
   file store those are metadata kept in files of reserved names (storage
-  north star, "Content and metadata"). The OKF audit is its first consumer
+  north star, "Data and metadata"). The OKF audit is its first consumer
   and `list_documents` the second; generated listings, export and citations
   follow (#1442). `interfaces.ContentEnumerator` is the contract a consumer
   picks a store by: `list_content`, `read_head`, and `serves(path)`, whether
@@ -7513,7 +7515,8 @@ they are metadata too … we will *eventually* get there, not that we are
 immediately changing everything", on #1610) and, for this bug, "small fix
 now. Review after north star" (#2608). In the
 [storage north star](storage-north-star.md) templates are metadata that the
-store gives access to. This listing stays until the store does.
+store gives access to, and this listing reads their folder directly; the review
+is #3303.
 
 **User-defined prompts**: when ``MARKDOWN_VAULT_MCP_PROMPTS_FOLDER`` is set,
 ``register_domain_prompts()`` scans the directory for ``.md`` files at startup
