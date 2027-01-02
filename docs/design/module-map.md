@@ -21,10 +21,14 @@ The main modules of each layer ([`design.md`](design.md), "Layers"):
 - **Library:** `vault.py` and `facets/`.
 - **Vault:** `managers/`, `indexing/`, `scanner.py`, `inventory.py`,
   `providers.py`, `summarizer.py` and the OKF modules.
-- **Store:** the contracts in `interfaces.py`, `stores/`, `fts_index.py`,
-  `source_probe.py`, and `git/` apart from the engine.
+- **Store:** `source_probe.py`, `_vault_files.py`, and `git/` apart from the
+  engine.
+- **Index:** `fts_index.py` and `stores/`, which holds the vector databases
+  despite its name.
 - **Engines:** `git/_cli_engine.py`, behind the ports in `git/_engine.py`. The
   file system, SQLite and PostgreSQL are not our code.
+
+`interfaces.py` holds the contracts of both the store and the index.
 
 A module can hold work of more than one layer. The layer of the work then
 decides what it may use, not the file it is in.
